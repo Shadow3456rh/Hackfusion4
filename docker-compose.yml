@@ -1,0 +1,37 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: civitas
+      POSTGRES_PASSWORD: civitas_local
+      POSTGRES_DB: civitas_lens
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U civitas -d civitas_lens"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  civitas-lens:
+    build: .
+    ports:
+      - "3000:3000"
+    env_file:
+      - .env.example
+    environment:
+      - DATABASE_URL=postgresql://civitas:civitas_local@db:5432/civitas_lens
+      - DIRECT_URL=postgresql://civitas:civitas_local@db:5432/civitas_lens
+      - NODE_ENV=production
+    volumes:
+      - civitas-uploads:/app/public/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  civitas-uploads:

@@ -1,0 +1,83 @@
+import { NextRequest, NextResponse } from "next/server";
+import { getFollowUp } from "@/lib/ai/followup";
+import { checkRateLimit } from "@/lib/utils/rateLimit";
+import {
+  flushLangfuse,
+  startGrievanceTrace,
+  withSpan,
+} from "@/lib/observability/langfuse";
+import { z } from "zod";
+
+const RequestSchema = z.object({
+  currentReport: z.record(z.unknown()),
+  conversationHistory: z.array(
+    z.object({
+      role: z.enum(["citizen", "assistant"]),
+      text: z.string(),
+    })
+  ),
+  questionsAsked: z.number().int().min(0),
+  traceId: z.string().nullable().optional(),
+});
+
+export async function POST(request: NextRequest) {
+  const ip = request.headers.get("x-forwarded-for") || "local";
+  const rl = checkRateLimit(`followup:${ip}`, 30, 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { success: false, error: "Too many requests. Please wait a moment." },
+      { status: 429 }
+    );
+  }
+  try {
+    const body = await request.json();
+    const { currentReport, conversationHistory, questionsAsked, traceId } =
+      RequestSchema.parse(body);
+
+    const trace = startGrievanceTrace("intake-followup", {
+      traceId,
+      name: "grievance-intake-pipeline",
+    });
+
+    try {
+      const result = await withSpan(
+        trace,
+        `followup-turn-${questionsAsked + 1}`,
+        () => getFollowUp(currentReport, conversationHistory, questionsAsked)
+      );
+      await flushLangfuse();
+      return NextResponse.json({
+        success: true,
+        data: result,
+        meta: { traceId: trace.traceId, langfuseEnabled: trace.enabled },
+      });
+    } catch (llmError) {
+      console.warn(
+        "[FollowUp API] LLM failed, marking follow-up complete:",
+        llmError
+      );
+      await flushLangfuse();
+      return NextResponse.json({
+        success: true,
+        data: {
+          question: null,
+          updatedReport: {},
+          isComplete: true,
+        },
+        meta: { traceId: trace.traceId, langfuseEnabled: trace.enabled },
+      });
+    }
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      return NextResponse.json(
+        { success: false, error: error.errors },
+        { status: 400 }
+      );
+    }
+    console.error("[FollowUp API] Error:", error);
+    return NextResponse.json(
+      { success: false, error: "Internal server error" },
+      { status: 500 }
+    );
+  }
+}

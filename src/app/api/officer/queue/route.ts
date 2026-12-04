@@ -1,0 +1,136 @@
+import { NextRequest, NextResponse } from "next/server";
+import { prisma } from "@/lib/db/prisma";
+import { computeBreachRisk } from "@/lib/grievances/policy";
+import {
+  BREACH_RISK_FORMULA_DOC,
+  BREACH_RISK_UNVERIFIED_LABEL,
+} from "@/lib/sla/predictor";
+import { buildLangfuseTraceUrl } from "@/lib/observability/langfuse";
+import { serializeReportForOfficer } from "@/lib/privacy/identity";
+
+function safeParseJsonArray(raw: string | null | undefined): unknown[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function GET(request: NextRequest) {
+  try {
+    const { searchParams } = new URL(request.url);
+    const filter = searchParams.get("filter")?.trim().toLowerCase() || "all";
+    const status = searchParams.get("status")?.trim();
+    const reportId = searchParams.get("reportId")?.trim();
+    const limitParam = Number(searchParams.get("limit") || 150);
+    const limit = Number.isFinite(limitParam)
+      ? Math.min(Math.max(limitParam, 1), 300)
+      : 150;
+
+    const reports = await prisma.report.findMany({
+      where: {
+        ...(reportId ? { OR: [{ id: reportId }, { trackingRef: reportId }] } : {}),
+        ...(status ? { status } : {}),
+        ...(filter === "human_review"
+          ? {
+              OR: [
+                { needsManualReview: true },
+                { policyDecision: "HUMAN_REVIEW" },
+                { status: "UNDER_REVIEW" },
+                { status: "REOPENED" },
+                { disputeCount: { gt: 0 } },
+              ],
+            }
+          : filter === "disputed"
+            ? {
+                OR: [{ status: "REOPENED" }, { disputeCount: { gt: 0 } }],
+              }
+            : {}),
+      },
+      orderBy: [{ needsManualReview: "desc" }, { disputeCount: "desc" }, { createdAt: "desc" }],
+      take: limit,
+      include: {
+        categoryMaster: true,
+        department: true,
+        cluster: true,
+        citizenIdentity: true,
+        statusUpdates: { orderBy: { createdAt: "desc" } },
+        auditLogs: { orderBy: { timestamp: "desc" } },
+      },
+    });
+
+    const data = reports.map((r) => {
+      const safe = serializeReportForOfficer({
+        ...r,
+        emotionTags: safeParseJsonArray(r.emotionTags) as string[],
+        photoUrls: safeParseJsonArray(r.photoUrls) as string[],
+        ragEvidence: safeParseJsonArray(r.ragEvidence),
+      });
+
+      const slaRiskBand = r.breachRisk || computeBreachRisk(r.slaDueAt, r.status);
+      const inHumanReviewQueue =
+        r.needsManualReview ||
+        r.policyDecision === "HUMAN_REVIEW" ||
+        r.status === "UNDER_REVIEW" ||
+        r.status === "REOPENED" ||
+        r.disputeCount > 0;
+
+      return {
+        ...safe,
+        aiSummary: safe.summary || safe.structuredDescription,
+        aiSummaryLabel: "AI-generated, unverified" as const,
+        sentiment: safe.sentiment ?? "neutral",
+        emotionTags: safe.emotionTags,
+        emotionIntensity: safe.emotionIntensity ?? "medium",
+        confidence: r.confidence,
+        policyDecision: r.policyDecision,
+        policyReason: r.policyReason,
+        policyNote: r.categoryMaster?.policy_note ?? null,
+        sensitive: r.categoryMaster?.sensitive ?? false,
+        departmentName: r.department?.department_name ?? null,
+        duplicateGroup: r.cluster
+          ? {
+              clusterId: r.cluster.id,
+              reportCount: r.cluster.reportCount,
+              clusterStatus: r.cluster.status,
+              isDuplicate: r.cluster.reportCount > 1,
+            }
+          : null,
+        slaDueAt: r.slaDueAt,
+        slaRisk: slaRiskBand,
+        breachRisk: r.breachRiskScore ?? null,
+        breachRiskBand: slaRiskBand,
+        breachRiskLabel: BREACH_RISK_UNVERIFIED_LABEL,
+        breachRiskFormula: BREACH_RISK_FORMULA_DOC,
+        chronicRecurrence: r.chronicRecurrence,
+        disputeCount: r.disputeCount,
+        needsManualReview: r.needsManualReview,
+        inHumanReviewQueue,
+        traceId: r.traceId,
+        traceUrl: buildLangfuseTraceUrl(r.traceId),
+        retrievedCases: safe.ragEvidence,
+      };
+    });
+
+    return NextResponse.json({
+      success: true,
+      counts: {
+        total: data.length,
+        humanReview: data.filter((d) => d.inHumanReviewQueue).length,
+        disputed: data.filter((d) => d.disputeCount > 0 || d.status === "REOPENED").length,
+        highSlaRisk: data.filter((d) =>
+          ["HIGH", "CRITICAL", "BREACHED"].includes(String(d.slaRisk))
+        ).length,
+      },
+      data,
+    });
+  } catch (error) {
+    console.error("[Officer Queue API] GET Error:", error);
+    return NextResponse.json(
+      { success: false, error: "Failed to load officer queue" },
+      { status: 500 }
+    );
+  }
+}

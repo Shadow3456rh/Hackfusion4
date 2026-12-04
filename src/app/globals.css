@@ -1,0 +1,280 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500;1,600;1,700&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --color-brand: #F97316;
+    --color-brand-light: #FFF7ED;
+    --color-cream: #FFFBF5;
+    --color-cream-dark: #FFF3E6;
+    --font-heading: 'Playfair Display', Georgia, serif;
+    --font-body: 'Inter', system-ui, sans-serif;
+  }
+
+  html {
+    scroll-behavior: smooth;
+    overflow-x: hidden;
+  }
+
+  body {
+    @apply bg-cream-100 text-gray-900 font-body antialiased overflow-x-hidden;
+  }
+
+  h1, h2, h3, h4, h5 {
+    @apply font-heading;
+  }
+}
+
+@layer components {
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 px-6 py-3 bg-brand-500 text-white font-medium rounded-xl
+           hover:bg-brand-600 active:bg-brand-700 transition-all duration-200 shadow-sm
+           focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2
+           disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 px-6 py-3 bg-white text-gray-900 font-medium rounded-xl
+           border border-gray-200 hover:bg-gray-50 active:bg-gray-100 transition-all duration-200
+           focus:outline-none focus:ring-2 focus:ring-brand-500 focus:ring-offset-2;
+  }
+
+  .btn-ghost {
+    @apply inline-flex items-center justify-center gap-2 px-4 py-2 text-gray-700 font-medium rounded-xl
+           hover:bg-cream-200 active:bg-cream-300 transition-all duration-200;
+  }
+
+  .card {
+    @apply bg-white rounded-2xl shadow-card p-6 border border-gray-100;
+  }
+
+  .card-hover {
+    @apply card hover:shadow-card-hover transition-shadow duration-200;
+  }
+
+  .badge {
+    @apply inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold;
+  }
+
+  .badge-severity-critical {
+    @apply badge bg-red-100 text-red-700;
+  }
+
+  .badge-severity-high {
+    @apply badge bg-orange-100 text-orange-700;
+  }
+
+  .badge-severity-medium {
+    @apply badge bg-amber-100 text-amber-700;
+  }
+
+  .badge-severity-low {
+    @apply badge bg-green-100 text-green-700;
+  }
+
+  .badge-status {
+    @apply badge;
+  }
+
+  .input-field {
+    @apply w-full px-4 py-3 bg-white border border-gray-200 rounded-xl text-gray-900
+           placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-brand-500
+           focus:border-brand-500 transition-all duration-200;
+  }
+
+  .kpi-card {
+    @apply card flex items-center gap-4 min-w-[200px];
+  }
+
+  /* Subtle radial watermark container */
+  .bg-watermark {
+    @apply relative overflow-hidden;
+  }
+
+  /* Chat bubble styles */
+  .chat-bubble-user {
+    @apply bg-cream-200 text-gray-900 rounded-2xl rounded-br-sm px-4 py-3 max-w-[80%] ml-auto;
+  }
+
+  .chat-bubble-ai {
+    @apply bg-white text-gray-900 rounded-2xl rounded-bl-sm px-4 py-3 max-w-[80%] border border-gray-100 shadow-sm;
+  }
+
+  /* Mic button */
+  .mic-button {
+    @apply w-16 h-16 rounded-full bg-brand-500 text-white flex items-center justify-center
+           shadow-lg hover:bg-brand-600 active:scale-95 transition-all duration-200;
+  }
+
+  .mic-button-active {
+    @apply mic-button animate-mic-pulse ring-4 ring-brand-200;
+  }
+
+  /* Progress timeline */
+  .timeline-step {
+    @apply flex flex-col items-center gap-1;
+  }
+
+  .timeline-line {
+    @apply h-1 bg-gray-200 flex-1;
+  }
+
+  .timeline-line-active {
+    @apply h-1 bg-brand-500 flex-1;
+  }
+}
+
+@layer utilities {
+  .text-brand-gradient {
+    @apply bg-gradient-to-r from-brand-500 to-brand-600 bg-clip-text text-transparent;
+  }
+
+  .scrollbar-hide {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  .scrollbar-hide::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* Leaflet map fixes */
+.leaflet-container {
+  @apply rounded-xl z-0;
+  font-family: inherit !important;
+}
+
+.leaflet-tooltip.cluster-count-tooltip {
+  background: #ffffff !important;
+  border: 1.5px solid #ea580c !important;
+  border-radius: 9999px !important;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2) !important;
+  color: #111827 !important;
+  font-weight: 700 !important;
+  font-size: 11px !important;
+  padding: 1px 6px !important;
+  min-width: 20px;
+  text-align: center;
+}
+
+.leaflet-tooltip.cluster-count-tooltip::before {
+  display: none !important;
+}
+
+@keyframes fadeSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-slide {
+  animation: fadeSlideIn 0.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes voiceWave {
+  0%, 100% {
+    transform: scaleY(0.3);
+    opacity: 0.55;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+.animate-voice-wave {
+  animation: voiceWave 1.35s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  transform-origin: center;
+  will-change: transform, opacity;
+}
+
+@keyframes gentleFloat {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-8px);
+  }
+}
+
+.animate-float {
+  animation: gentleFloat 5.5s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes softGlow {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(0.98);
+  }
+  50% {
+    opacity: 0.8;
+    transform: scale(1.04);
+  }
+}
+
+.animate-soft-glow {
+  animation: softGlow 6s ease-in-out infinite;
+}
+
+.reveal-section {
+  opacity: 0;
+  transform: translateY(36px) scale(0.985);
+  transition: opacity 0.65s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.65s cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: opacity, transform;
+}
+
+.reveal-section.is-visible {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+/* Clean 1-Page A4/Letter Print Styling for Official Reports */
+@page {
+  size: A4 portrait;
+  margin: 10mm;
+}
+
+@media print {
+  html,
+  body {
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  body > *:not(#civitas-print-root) {
+    display: none !important;
+  }
+
+  #civitas-print-root {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+  }
+
+  #civitas-printable-report {
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    border: none !important;
+    background: #ffffff !important;
+    break-inside: avoid;
+  }
+}

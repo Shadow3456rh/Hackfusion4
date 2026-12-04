@@ -1,0 +1,305 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model Report {
+  id                      String   @id @default(cuid())
+  trackingRef             String   @unique
+  originalText            String
+  originalLanguage        String   @default("en")
+  translatedText          String?
+  category                String
+  categoryId              String?
+  departmentId            String?
+  assigneeId              String?
+  subcategory             String?
+  summary                 String?
+  structuredDescription   String
+  structuredDescriptionHi String?
+  structuredDescriptionMr String?
+  citizenVoiceSummary     String?
+  locationText            String?
+  lat                     Float?
+  lng                     Float?
+  address                 String?
+  durationText            String?
+  severity                Int      @default(3)
+  urgencyReason           String?
+  sentiment               String?
+  emotionTags             String   @default("[]") // JSON array
+  emotionIntensity        String?  // low | medium | high
+  abusiveLanguage         Boolean  @default(false)
+  escalationFlag          Boolean  @default(false)
+  toneRewriteNote         String?
+  safetyRisk              Boolean  @default(false)
+  needsManualReview       Boolean  @default(false)
+  status                  String   @default("RECEIVED") // RECEIVED | ACKNOWLEDGED | UNDER_REVIEW | IN_PROGRESS | RESOLVED | REOPENED | CLOSED
+  policyDecision          String?  // AUTO_RESOLVE | HUMAN_REVIEW
+  policyReason            String?
+  confidence              Float?
+  slaDueAt                DateTime?
+  breachRisk              String?
+  breachRiskScore         Float?
+  chronicRecurrence       Boolean  @default(false)
+  lastSlaCheckedAt        DateTime?
+  identityHidden          Boolean  @default(false)
+  disputeCount            Int      @default(0)
+  traceId                 String?
+  ragEvidence             String?  // JSON array of retrieved historical cases
+  clusterId               String?
+  clusterGeoScore         Float?
+  clusterGeoDistanceMeters Float?
+  clusterTimeScore        Float?
+  clusterTimeHoursGap     Float?
+  clusterSemanticScore    Float?
+  clusterLinkReason       String?
+  textEmbedding           String?  // Cached JSON embedding vector
+  photoUrls               String   @default("[]") // JSON array
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+
+  cluster         Incident?        @relation(fields: [clusterId], references: [id])
+  categoryMaster  Category?        @relation(fields: [categoryId], references: [category_id])
+  department      Department?      @relation(fields: [departmentId], references: [department_id])
+  citizenIdentity CitizenIdentity?
+  statusUpdates   StatusUpdate[]
+  auditLogs       AuditLog[]
+  notifications   Notification[]
+  webhookEvents   WebhookEvent[]
+  escalations     Escalation[]
+
+  @@index([categoryId])
+  @@index([departmentId])
+  @@index([status])
+}
+
+model Incident {
+  id              String   @id @default(cuid())
+  category        String
+  centroidLat     Float
+  centroidLng     Float
+  reportCount     Int      @default(1)
+  maxSeverity     Int      @default(1)
+  hasEscalation   Boolean  @default(false)
+  firstReportedAt DateTime @default(now())
+  lastReportedAt  DateTime @default(now())
+  status          String   @default("RECEIVED")
+  aiSummary       String?
+
+  reports Report[]
+}
+
+model StatusUpdate {
+  id        String   @id @default(cuid())
+  reportId  String
+  status    String
+  actor     String   @default("AI_SYSTEM") // AI_SYSTEM | HUMAN_OFFICER
+  note      String?
+  createdAt DateTime @default(now())
+
+  report Report @relation(fields: [reportId], references: [id], onDelete: Cascade)
+}
+
+model Department {
+  department_id        String  @id
+  department_name      String
+  service_scope        String
+  jurisdiction_type    String
+  jurisdiction_mapping String
+  contact_email_demo   String
+  contact_channel      String
+  mock_webhook_id      String
+  is_real_contact      Boolean @default(false)
+  notes                String?
+
+  categories           Category[]
+  reports              Report[]
+  historicalGrievances HistoricalGrievance[]
+}
+
+model Category {
+  category_id               String  @id
+  category                  String
+  subcategory               String
+  responsible_department_id String
+  responsible_department    String
+  default_assignee          String
+  sla_days                  Int
+  sensitive                 Boolean @default(false)
+  identity_hiding           Boolean @default(false)
+  default_priority          String
+  auto_resolution_allowed   Boolean @default(true)
+  policy_note               String?
+
+  department           Department            @relation(fields: [responsible_department_id], references: [department_id])
+  reports              Report[]
+  historicalGrievances HistoricalGrievance[]
+
+  @@index([category])
+  @@index([responsible_department_id])
+}
+
+model HistoricalGrievance {
+  grievance_id            String    @id
+  complaint_text          String
+  category_id             String
+  category                String
+  subcategory             String
+  department_id           String
+  broad_location_taluka   String
+  broad_location_locality String
+  submission_date         DateTime
+  resolution_date         DateTime?
+  status                  String
+  resolution_text         String?
+  citizen_feedback        String?
+  priority                String
+  sla_days                Int
+  sensitive               Boolean   @default(false)
+  identity_hiding         Boolean   @default(false)
+  resolution_actor        String
+  ai_auto_closed          Boolean   @default(false)
+  data_origin             String
+  embedding               Unsupported("vector(768)")?
+  embeddingJson           String?
+  embeddingModel          String?
+  embeddedAt              DateTime?
+
+  categoryMaster Category   @relation(fields: [category_id], references: [category_id])
+  department     Department @relation(fields: [department_id], references: [department_id])
+
+  @@index([category_id])
+  @@index([category])
+  @@index([department_id])
+  @@index([broad_location_taluka])
+  @@index([status])
+}
+
+model CitizenIdentity {
+  id        String   @id @default(cuid())
+  reportId  String   @unique
+  name      String?
+  phone     String?
+  email     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  report Report @relation(fields: [reportId], references: [id], onDelete: Cascade)
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  actor       String   // AI_SYSTEM | HUMAN_OFFICER
+  userId      String?
+  model       String?
+  confidence  Float?
+  timestamp   DateTime @default(now())
+  reasoning   String
+  action      String
+  grievanceId String
+  metadata    String?
+
+  report Report @relation(fields: [grievanceId], references: [id], onDelete: Cascade)
+
+  @@index([grievanceId])
+  @@index([timestamp])
+}
+
+model Notification {
+  id             String    @id @default(cuid())
+  reportId       String
+  trackingRef    String
+  channel        String    // MOCK_EMAIL | MOCK_WHATSAPP | IN_APP
+  recipient      String
+  subject        String?
+  body           String
+  status         String    @default("QUEUED") // QUEUED | SIMULATED | SENT
+  identityMasked Boolean   @default(false)
+  isRealContact  Boolean   @default(false)
+  createdAt      DateTime  @default(now())
+  sentAt         DateTime?
+
+  report Report @relation(fields: [reportId], references: [id], onDelete: Cascade)
+
+  @@index([reportId])
+  @@index([trackingRef])
+}
+
+model WebhookEvent {
+  id              String   @id @default(cuid())
+  reportId        String?
+  departmentId    String?
+  mockWebhookId   String
+  eventType       String
+  requestPayload  String
+  responsePayload String?
+  status          String   @default("PENDING") // PENDING | DELIVERED | FAILED
+  httpStatus      Int?
+  isRealContact   Boolean  @default(false)
+  createdAt       DateTime @default(now())
+
+  report Report? @relation(fields: [reportId], references: [id], onDelete: SetNull)
+
+  @@index([reportId])
+  @@index([mockWebhookId])
+}
+
+model Escalation {
+  id            String   @id @default(cuid())
+  reportId      String
+  trackingRef   String
+  reason        String
+  severity      Int      @default(3)
+  level         String   @default("SUPERVISOR") // SUPERVISOR | DEPARTMENT_HEAD | DISTRICT_COMMISSIONER
+  departmentId  String?
+  mockWebhookId String?
+  actor         String   @default("AI_SYSTEM")
+  userId        String?
+  status        String   @default("OPEN") // OPEN | ACKNOWLEDGED | RESOLVED
+  createdAt     DateTime @default(now())
+
+  report Report @relation(fields: [reportId], references: [id], onDelete: Cascade)
+
+  @@index([reportId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model HistoricalSlaBenchmark {
+  id                     String   @id @default(cuid())
+  scope                  String   // CATEGORY | CATEGORY_TALUKA
+  benchmarkKey           String   @unique // e.g. CAT:C001 or CAT_TAL:C001:Kinwat
+  category_id            String
+  category               String
+  taluka                 String?
+  department_id          String
+  sample_count           Int
+  resolved_count         Int
+  sla_days               Int
+  median_resolution_days Float
+  p90_resolution_days    Float
+  predicted_breach_rate  Float
+  computedAt             DateTime @default(now())
+
+  @@index([scope])
+  @@index([category_id])
+  @@index([department_id])
+}
+
+model ClusterConfig {
+  id                    String   @id @default(cuid())
+  category_id           String   @unique
+  category              String
+  radiusMeters          Float    @default(150)
+  timeWindowDays        Int      @default(14)
+  minSemanticSimilarity Float    @default(0.87)
+  updatedAt             DateTime @updatedAt
+
+  @@index([category])
+}
