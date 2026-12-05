@@ -91,7 +91,12 @@ function formatNowTime(): string {
 
 export default function ReportIssuePage() {
   const router = useRouter();
-  const { distinctCategoryNames, getCategoryLabel } = useCatalog();
+  const {
+    categories,
+    distinctCategoryNames,
+    getCategoryLabel,
+    getDepartmentForCategory,
+  } = useCatalog();
   const [stage, setStage] = useState<Stage>(1);
 
   const [initialInput, setInitialInput] = useState("");
@@ -122,9 +127,17 @@ export default function ReportIssuePage() {
     category: "",
     subcategory: "",
     severity: 3,
+    urgencyReason: "",
+    durationText: "",
+    safetyRisk: false,
     locationText: "",
     structuredDescription: "",
   });
+
+  const subcategoriesForEditCategory = useMemo(() => {
+    if (!editDraft.category) return [];
+    return categories.filter((c) => c.category === editDraft.category);
+  }, [categories, editDraft.category]);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
@@ -219,6 +232,9 @@ export default function ReportIssuePage() {
         category: reportData.category || distinctCategoryNames[0] || "Uncategorized",
         subcategory: reportData.subcategory || "",
         severity: reportData.severity ?? 3,
+        urgencyReason: reportData.urgencyReason || "",
+        durationText: reportData.durationText || "",
+        safetyRisk: Boolean(reportData.safetyRisk),
         locationText: reportData.locationText || location?.address || "",
         structuredDescription: reportData.structuredDescription || "",
       });
@@ -290,6 +306,24 @@ export default function ReportIssuePage() {
       setTraceId(activeTraceId);
       setExtractionModel(extractJson.meta?.model ?? null);
       setReportData(extracted);
+
+      // Ask follow-up questions only when critical details are missing or uncertain
+      const hasCategory =
+        Boolean(extracted.category) &&
+        extracted.category !== "Uncategorized" &&
+        (extracted.confidence ?? 0) >= 0.65;
+      const hasLocation =
+        Boolean(extracted.locationText?.trim()) || Boolean(location?.address);
+      const hasCriticalMissing = (extracted.missingFields || []).some((f) =>
+        ["location", "category", "subcategory", "issue", "what"].some((k) =>
+          f.toLowerCase().includes(k)
+        )
+      );
+
+      if (hasCategory && hasLocation && !hasCriticalMissing) {
+        setStage(4);
+        return;
+      }
 
       // Check if follow-up details are genuinely missing (with 9s timeout)
       try {
@@ -461,15 +495,38 @@ export default function ReportIssuePage() {
   };
 
   const handleSaveEdit = () => {
-    setReportData((prev) => ({
-      ...(prev || {}),
-      categoryId: editDraft.categoryId || prev?.categoryId || null,
-      category: editDraft.category,
-      subcategory: editDraft.subcategory.trim() || null,
-      severity: editDraft.severity,
-      locationText: editDraft.locationText.trim() || null,
-      structuredDescription: editDraft.structuredDescription.trim(),
-    }));
+    const matchedCat = categories.find(
+      (c) =>
+        c.category === editDraft.category &&
+        (!editDraft.subcategory || c.subcategory === editDraft.subcategory)
+    );
+    const resolvedLocation = editDraft.locationText.trim() || null;
+    const resolvedSubcategory = editDraft.subcategory.trim() || null;
+    const resolvedDuration = editDraft.durationText.trim() || null;
+
+    setReportData((prev) => {
+      const updatedMissing = (prev?.missingFields || []).filter((f) => {
+        const lower = f.toLowerCase();
+        if (lower.includes("location") && resolvedLocation) return false;
+        if (lower.includes("category") && editDraft.category && editDraft.category !== "Uncategorized") return false;
+        if (lower.includes("subcategory") && resolvedSubcategory) return false;
+        if (lower.includes("duration") && resolvedDuration) return false;
+        return true;
+      });
+      return {
+        ...(prev || {}),
+        categoryId: matchedCat?.category_id || editDraft.categoryId || prev?.categoryId || null,
+        category: editDraft.category,
+        subcategory: resolvedSubcategory,
+        severity: editDraft.severity,
+        urgencyReason: editDraft.urgencyReason.trim() || null,
+        durationText: resolvedDuration,
+        safetyRisk: editDraft.safetyRisk,
+        locationText: resolvedLocation,
+        structuredDescription: editDraft.structuredDescription.trim(),
+        missingFields: updatedMissing,
+      };
+    });
     setIsEditingPreview(false);
   };
 
@@ -605,6 +662,43 @@ export default function ReportIssuePage() {
       : getCategoryLabel(categoryKey)
     : "Civic Issue";
 
+  const previewDiagnostics = useMemo(() => {
+    if (!reportData) {
+      return {
+        confidencePct: 0,
+        isLowConfidence: false,
+        hasLocation: false,
+        hasDuration: false,
+        hasSubcategory: false,
+        hasCategory: false,
+        issues: [] as string[],
+      };
+    }
+    const conf = reportData.confidence ?? 0.75;
+    const confidencePct = Math.round(conf * 100);
+    const isLowConfidence = conf < 0.7;
+    const hasCategory = Boolean(reportData.category && reportData.category !== "Uncategorized");
+    const hasSubcategory = Boolean(reportData.subcategory?.trim());
+    const hasLocation = Boolean(reportData.locationText?.trim() || location?.address?.trim());
+    const hasDuration = Boolean(reportData.durationText?.trim());
+
+    const issues: string[] = [];
+    if (!hasCategory || isLowConfidence) issues.push("Category uncertain");
+    if (!hasSubcategory) issues.push("Subcategory missing");
+    if (!hasLocation) issues.push("Location missing");
+    if (!hasDuration) issues.push("Duration not specified");
+
+    return {
+      confidencePct,
+      isLowConfidence,
+      hasLocation,
+      hasDuration,
+      hasSubcategory,
+      hasCategory,
+      issues,
+    };
+  }, [reportData, location?.address]);
+
   return (
     <div className="min-h-screen bg-cream-100 flex flex-col">
       <Header />
@@ -622,12 +716,6 @@ export default function ReportIssuePage() {
               >
                 <ArrowLeft className="w-4 h-4" />
                 <span>Back to Home</span>
-              </Link>
-              <Link
-                href="/chat"
-                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-brand-50 text-brand-700 border border-brand-200 hover:bg-brand-100 transition-colors"
-              >
-                <span>Open Chat Portal →</span>
               </Link>
             </div>
 
@@ -1020,10 +1108,19 @@ export default function ReportIssuePage() {
                     type="button"
                     onClick={handleUseLocation}
                     disabled={isLocating}
-                    className="btn-secondary py-2 px-4 text-xs font-semibold"
+                    className="btn-secondary py-2 px-4 text-xs font-semibold inline-flex items-center gap-2"
                   >
-                    <MapPin className="w-3.5 h-3.5 text-brand-500" />
-                    <span>{isLocating ? "Detecting GPS..." : "Use My GPS Location"}</span>
+                    {isLocating ? (
+                      <>
+                        <VoiceLoader size="sm" />
+                        <span>Detecting GPS...</span>
+                      </>
+                    ) : (
+                      <>
+                        <MapPin className="w-3.5 h-3.5 text-brand-500" />
+                        <span>Use My GPS Location</span>
+                      </>
+                    )}
                   </button>
                 </div>
 
@@ -1069,10 +1166,19 @@ export default function ReportIssuePage() {
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
                     disabled={isUploadingPhoto}
-                    className="btn-secondary py-2 px-4 text-xs font-semibold"
+                    className="btn-secondary py-2 px-4 text-xs font-semibold inline-flex items-center gap-2"
                   >
-                    <Camera className="w-3.5 h-3.5 text-brand-500" />
-                    <span>{isUploadingPhoto ? "Uploading..." : "Attach Photo"}</span>
+                    {isUploadingPhoto ? (
+                      <>
+                        <VoiceLoader size="sm" />
+                        <span>Uploading...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Camera className="w-3.5 h-3.5 text-brand-500" />
+                        <span>Attach Photo</span>
+                      </>
+                    )}
                   </button>
                 </div>
 
@@ -1139,13 +1245,18 @@ export default function ReportIssuePage() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  {detectedLanguage.code !== "auto" && (
-                    <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-orange-50 border border-orange-200 text-xs font-semibold text-brand-700">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                      Detected: {detectedLanguage.name}
-                      {detectedLanguage.nativeName !== detectedLanguage.name
-                        ? ` (${detectedLanguage.nativeName})`
-                        : ""}
+                  {typeof reportData.confidence === "number" && (
+                    <span
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-semibold ${
+                        previewDiagnostics.confidencePct >= 80
+                          ? "bg-emerald-50 border-emerald-200 text-emerald-700"
+                          : previewDiagnostics.confidencePct >= 65
+                          ? "bg-amber-50 border-amber-200 text-amber-800"
+                          : "bg-red-50 border-red-200 text-red-700"
+                      }`}
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      Confidence {previewDiagnostics.confidencePct}%
                     </span>
                   )}
                   <button
@@ -1156,12 +1267,12 @@ export default function ReportIssuePage() {
                     {isSpeakingTTS ? (
                       <>
                         <Square className="w-3.5 h-3.5 fill-current text-brand-600" />
-                        <span>Stop Audio</span>
+                        <span>Stop</span>
                       </>
                     ) : (
                       <>
                         <Volume2 className="w-3.5 h-3.5 text-brand-500" />
-                        <span>Read Aloud</span>
+                        <span>Listen</span>
                       </>
                     )}
                   </button>
@@ -1185,9 +1296,19 @@ export default function ReportIssuePage() {
                       </label>
                       <select
                         value={editDraft.category}
-                        onChange={(e) =>
-                          setEditDraft((d) => ({ ...d, category: e.target.value }))
-                        }
+                        onChange={(e) => {
+                          const nextCategory = e.target.value;
+                          const matchingRows = categories.filter(
+                            (c) => c.category === nextCategory
+                          );
+                          const firstMatch = matchingRows[0];
+                          setEditDraft((d) => ({
+                            ...d,
+                            category: nextCategory,
+                            subcategory: firstMatch?.subcategory || "",
+                            categoryId: firstMatch?.category_id || "",
+                          }));
+                        }}
                         className="input-field py-2 text-sm"
                       >
                         {distinctCategoryNames.map((catName) => (
@@ -1199,7 +1320,38 @@ export default function ReportIssuePage() {
                     </div>
                     <div>
                       <label className="block text-xs font-semibold text-gray-600 mb-1">
-                        Priority ({editDraft.severity}/5)
+                        Subcategory
+                      </label>
+                      <select
+                        value={editDraft.subcategory}
+                        onChange={(e) => {
+                          const nextSub = e.target.value;
+                          const matched = categories.find(
+                            (c) =>
+                              c.category === editDraft.category &&
+                              c.subcategory === nextSub
+                          );
+                          setEditDraft((d) => ({
+                            ...d,
+                            subcategory: nextSub,
+                            categoryId: matched?.category_id || d.categoryId,
+                          }));
+                        }}
+                        className="input-field py-2 text-sm"
+                      >
+                        <option value="">Select subcategory</option>
+                        {subcategoriesForEditCategory.map((item) => (
+                          <option key={item.category_id} value={item.subcategory}>
+                            {item.subcategory}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-600 mb-1">
+                        Priority / Severity ({editDraft.severity}/5)
                       </label>
                       <select
                         value={editDraft.severity}
@@ -1215,20 +1367,61 @@ export default function ReportIssuePage() {
                         <option value={5}>5 — Critical</option>
                       </select>
                     </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-600 mb-1">
+                        Duration (How long?)
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="e.g. 3 days, since last week"
+                        value={editDraft.durationText}
+                        onChange={(e) =>
+                          setEditDraft((d) => ({ ...d, durationText: e.target.value }))
+                        }
+                        className="input-field py-2 text-sm"
+                      />
+                    </div>
                   </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-gray-600 mb-1">
-                      Location
-                    </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-600 mb-1">
+                        Location
+                      </label>
+                      <input
+                        type="text"
+                        value={editDraft.locationText}
+                        onChange={(e) =>
+                          setEditDraft((d) => ({ ...d, locationText: e.target.value }))
+                        }
+                        className="input-field py-2 text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-600 mb-1">
+                        Urgency Reason
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="Why is this urgent?"
+                        value={editDraft.urgencyReason}
+                        onChange={(e) =>
+                          setEditDraft((d) => ({ ...d, urgencyReason: e.target.value }))
+                        }
+                        className="input-field py-2 text-sm"
+                      />
+                    </div>
+                  </div>
+                  <label className="inline-flex items-center gap-2 text-xs font-medium text-gray-700 cursor-pointer">
                     <input
-                      type="text"
-                      value={editDraft.locationText}
+                      type="checkbox"
+                      checked={editDraft.safetyRisk}
                       onChange={(e) =>
-                        setEditDraft((d) => ({ ...d, locationText: e.target.value }))
+                        setEditDraft((d) => ({ ...d, safetyRisk: e.target.checked }))
                       }
-                      className="input-field py-2 text-sm"
+                      className="rounded border-gray-300 text-brand-500 focus:ring-brand-500"
                     />
-                  </div>
+                    <span>This issue poses an immediate safety or accident risk</span>
+                  </label>
                   <div>
                     <label className="block text-xs font-semibold text-gray-600 mb-1">
                       Official Description
@@ -1255,7 +1448,7 @@ export default function ReportIssuePage() {
                 </div>
               ) : (
                 <div className="space-y-5">
-                  {/* Title & Badges */}
+                  {/* Title & Priority */}
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <h3 className="text-xl font-bold text-gray-900 flex items-center gap-2">
                       <CategoryIcon category={categoryKey} className="w-5 h-5 text-brand-500" />
@@ -1264,23 +1457,102 @@ export default function ReportIssuePage() {
                     <div className="flex flex-wrap items-center gap-2">
                       <span className={`${priorityMeta.badgeClass} inline-flex items-center gap-1`}>
                         <ArrowUp className="w-3 h-3" />
-                        {priorityMeta.label}
+                        {priorityMeta.label} ({reportData.severity ?? 3}/5)
                       </span>
                       {reportData.safetyRisk && (
                         <span className="badge bg-red-50 text-red-700 border border-red-200 inline-flex items-center gap-1">
                           <AlertTriangle className="w-3.5 h-3.5" />
-                          Safety Risk (AI-generated, unverified)
+                          Safety Risk
                         </span>
                       )}
                     </div>
                   </div>
 
+                  {/* Unified Extracted Details Card */}
+                  <dl className="rounded-2xl bg-cream-50/80 border border-gray-100 p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-3.5">
+                    <div>
+                      <dt className="text-[10px] font-mono uppercase tracking-wider text-gray-500">
+                        Category &amp; Department
+                      </dt>
+                      <dd
+                        className={`mt-0.5 text-xs font-semibold ${
+                          !previewDiagnostics.hasCategory || previewDiagnostics.isLowConfidence
+                            ? "text-amber-800"
+                            : "text-gray-900"
+                        }`}
+                      >
+                        {getCategoryLabel(categoryKey)}
+                        <span className="block font-normal text-gray-500 truncate">
+                          {getDepartmentForCategory(reportData.categoryId || categoryKey)}
+                        </span>
+                      </dd>
+                    </div>
+
+                    <div>
+                      <dt className="text-[10px] font-mono uppercase tracking-wider text-gray-500">
+                        Subcategory
+                      </dt>
+                      <dd
+                        className={`mt-0.5 text-xs font-semibold ${
+                          !previewDiagnostics.hasSubcategory ? "text-amber-700" : "text-gray-900"
+                        }`}
+                      >
+                        {reportData.subcategory || "Missing — tap Edit to select"}
+                      </dd>
+                    </div>
+
+                    <div>
+                      <dt className="text-[10px] font-mono uppercase tracking-wider text-gray-500">
+                        Location
+                      </dt>
+                      <dd
+                        className={`mt-0.5 text-xs font-semibold flex items-start gap-1 ${
+                          !previewDiagnostics.hasLocation ? "text-amber-700" : "text-gray-900"
+                        }`}
+                      >
+                        <MapPin className="w-3.5 h-3.5 text-brand-500 shrink-0 mt-0.5" />
+                        <span>
+                          {reportData.locationText || location?.address || "Missing — tap Edit to add"}
+                        </span>
+                      </dd>
+                    </div>
+
+                    <div>
+                      <dt className="text-[10px] font-mono uppercase tracking-wider text-gray-500">
+                        Duration
+                      </dt>
+                      <dd
+                        className={`mt-0.5 text-xs font-semibold ${
+                          !previewDiagnostics.hasDuration ? "text-amber-700" : "text-gray-900"
+                        }`}
+                      >
+                        {reportData.durationText || "Not specified"}
+                      </dd>
+                    </div>
+
+                    <div className="sm:col-span-2">
+                      <dt className="text-[10px] font-mono uppercase tracking-wider text-gray-500">
+                        Urgency Assessment
+                      </dt>
+                      <dd className="mt-0.5 text-xs font-medium text-gray-800">
+                        {reportData.urgencyReason || `${priorityMeta.label} (${reportData.severity ?? 3}/5)`}
+                      </dd>
+                    </div>
+                  </dl>
+
                   {/* Side-by-Side Original Voice vs Authority Version */}
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div className="rounded-2xl bg-cream-100 border border-orange-100 p-4 space-y-2">
-                      <span className="text-[10px] font-mono uppercase tracking-wider text-brand-700 font-semibold">
-                        Your Original Voice (Preserved)
-                      </span>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-mono uppercase tracking-wider text-brand-700 font-semibold">
+                          Your Original Voice
+                        </span>
+                        {detectedLanguage.code !== "auto" && (
+                          <span className="text-[10px] font-medium text-brand-700">
+                            {detectedLanguage.name}
+                          </span>
+                        )}
+                      </div>
                       <p className="text-sm italic text-gray-800 leading-relaxed">
                         &ldquo;{originalTexts.join(" ")}&rdquo;
                       </p>
@@ -1303,8 +1575,8 @@ export default function ReportIssuePage() {
                         <span className="text-[10px] font-mono uppercase tracking-wider text-gray-500 font-semibold">
                           Authority-Ready Summary
                         </span>
-                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
-                          AI-generated, unverified
+                        <span className="text-[10px] font-medium text-gray-500">
+                          AI-generated
                         </span>
                       </div>
                       <p className="text-sm text-gray-800 leading-relaxed">
@@ -1316,14 +1588,6 @@ export default function ReportIssuePage() {
                         </p>
                       )}
                     </div>
-                  </div>
-
-                  {/* Location & Photos */}
-                  <div className="flex items-center gap-2 text-sm text-gray-700 bg-cream-50 rounded-xl px-4 py-2.5 border border-gray-100">
-                    <MapPin className="w-4 h-4 text-brand-500 shrink-0" />
-                    <span>
-                      {reportData.locationText || location?.address || "Location not specified"}
-                    </span>
                   </div>
 
                   {photos.length > 0 && (
@@ -1342,24 +1606,33 @@ export default function ReportIssuePage() {
                 </div>
               )}
 
-              <div className="flex items-center justify-between pt-4 border-t border-gray-100">
-                <button
-                  type="button"
-                  onClick={() => setStage(4)}
-                  className="btn-secondary px-5 py-2.5 text-sm"
-                >
-                  <ArrowLeft className="w-4 h-4" />
-                  <span>Back to Location</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleConfirmReport}
-                  disabled={isSubmitting}
-                  className="btn-primary px-7 py-3 text-sm sm:text-base"
-                >
-                  {isSubmitting ? "Submitting Report..." : "Confirm & Submit →"}
-                </button>
-              </div>
+              {isSubmitting ? (
+                <div className="pt-6 pb-2 border-t border-gray-100 flex flex-col items-center justify-center">
+                  <VoiceLoader
+                    size="lg"
+                    label="Submitting report & routing to the responsible department..."
+                  />
+                </div>
+              ) : (
+                <div className="flex items-center justify-between pt-4 border-t border-gray-100">
+                  <button
+                    type="button"
+                    onClick={() => setStage(4)}
+                    className="btn-secondary px-5 py-2.5 text-sm"
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                    <span>Back to Location</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleConfirmReport}
+                    disabled={isSubmitting}
+                    className="btn-primary px-7 py-3 text-sm sm:text-base"
+                  >
+                    Confirm &amp; Submit →
+                  </button>
+                </div>
+              )}
             </section>
           )}
 
@@ -1367,49 +1640,130 @@ export default function ReportIssuePage() {
           {/* STAGE 6: SUBMISSION SUCCESS                            */}
           {/* ====================================================== */}
           {stage === 6 && trackingRef && (
-            <section className="card p-8 sm:p-10 text-center space-y-6 animate-fade-slide">
-              <div className="w-16 h-16 mx-auto rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center">
-                <Check className="w-8 h-8 stroke-[2.5]" />
-              </div>
+            <section className="card relative overflow-hidden p-7 sm:p-10 text-center space-y-6 animate-fade-slide">
+              {/* Subtle warm ambient accent */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 w-80 h-44 rounded-full bg-brand-500/5 blur-3xl"
+              />
 
-              <div>
-                <h2 className="text-2xl sm:text-3xl font-heading font-bold text-gray-900">
+              {/* Success Emblem with Animated Tick */}
+              <div className="relative z-10 flex flex-col items-center">
+                <div className="relative flex items-center justify-center">
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-0 rounded-full bg-emerald-400/25 animate-tick-ring"
+                  />
+                  <div className="relative w-16 h-16 rounded-full bg-gradient-to-br from-emerald-50 to-emerald-100/90 text-emerald-600 flex items-center justify-center ring-8 ring-emerald-50/70 border border-emerald-200/80 shadow-sm animate-tick-pop">
+                    <svg
+                      viewBox="0 0 28 28"
+                      fill="none"
+                      className="w-8 h-8"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d="M6.5 14.5L11.5 19.5L21.5 9"
+                        stroke="currentColor"
+                        strokeWidth="2.6"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        className="animate-tick-draw"
+                      />
+                    </svg>
+                  </div>
+                </div>
+
+                {/* Subtle Voice-Wave Accent + Status Pill */}
+                <div className="mt-4 inline-flex items-center gap-2.5">
+                  <span className="hidden sm:inline-flex items-center gap-[2px] opacity-50" aria-hidden="true">
+                    <span className="w-[2px] h-2 rounded-full bg-brand-400" />
+                    <span className="w-[2px] h-3.5 rounded-full bg-brand-500" />
+                    <span className="w-[2px] h-2.5 rounded-full bg-brand-400" />
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50/90 border border-emerald-200/80 text-[11px] font-medium text-emerald-700">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                    Logged &amp; Routed for Action
+                  </span>
+                  <span className="hidden sm:inline-flex items-center gap-[2px] opacity-50" aria-hidden="true">
+                    <span className="w-[2px] h-2.5 rounded-full bg-brand-400" />
+                    <span className="w-[2px] h-3.5 rounded-full bg-brand-500" />
+                    <span className="w-[2px] h-2 rounded-full bg-brand-400" />
+                  </span>
+                </div>
+
+                <h2 className="mt-3 text-2xl sm:text-3xl font-heading font-bold text-gray-900">
                   Report Submitted Successfully
                 </h2>
-                <p className="mt-1.5 text-sm text-gray-600">
-                  Your voice has been logged and routed for action.
+                <p className="mt-1.5 text-sm text-gray-600 max-w-md mx-auto">
+                  Thank you for speaking up. Your civic report is now queued with the{" "}
+                  <span className="font-medium text-gray-800">
+                    {getDepartmentForCategory(reportData?.categoryId || categoryKey)}
+                  </span>
+                  .
                 </p>
               </div>
 
-              <div className="bg-cream-200 border border-brand-200 rounded-2xl p-5 max-w-md mx-auto">
-                <p className="text-[11px] font-mono uppercase tracking-wider text-gray-500">
-                  Tracking Reference
-                </p>
-                <div className="mt-2 flex items-center justify-center gap-3">
-                  <span className="text-xl sm:text-2xl font-mono font-bold text-brand-700">
-                    {trackingRef}
-                  </span>
+              {/* Editorial Dispatch Ticket */}
+              <div className="relative z-10 max-w-lg mx-auto rounded-2xl bg-gradient-to-br from-cream-50 via-cream-100 to-cream-200/70 border border-orange-200/80 shadow-sm">
+                <div className="px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="text-left">
+                    <p className="text-[10px] font-mono uppercase tracking-widest text-gray-500">
+                      Tracking Reference
+                    </p>
+                    <p className="mt-0.5 text-xl sm:text-2xl font-mono font-bold text-brand-700 tracking-tight">
+                      {trackingRef}
+                    </p>
+                  </div>
                   <button
                     type="button"
                     onClick={handleCopyTrackingRef}
-                    className="btn-secondary py-1.5 px-3 text-xs"
+                    className="btn-secondary py-2 px-3.5 text-xs font-semibold bg-white/90 shrink-0"
                   >
-                    <Copy className="w-3.5 h-3.5" />
-                    <span>{copiedRef ? "Copied!" : "Copy"}</span>
+                    <Copy className="w-3.5 h-3.5 text-brand-500" />
+                    <span>{copiedRef ? "Copied!" : "Copy ID"}</span>
                   </button>
+                </div>
+
+                {/* Subtle Ticket Perforation with Side Notches + Mini Progress */}
+                <div className="relative border-t border-dashed border-orange-200/90 bg-white/60 rounded-b-2xl px-5 py-3 flex items-center justify-between text-[11px] text-gray-600">
+                  <span
+                    aria-hidden="true"
+                    className="absolute -left-2 -top-2 w-4 h-4 rounded-full bg-white border-r border-orange-200/80"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="absolute -right-2 -top-2 w-4 h-4 rounded-full bg-white border-l border-orange-200/80"
+                  />
+                  <span className="inline-flex items-center gap-1.5 font-medium text-emerald-700">
+                    <Check className="w-3.5 h-3.5" />
+                    Received
+                  </span>
+                  <span className="h-px flex-1 mx-2 bg-orange-200/80" />
+                  <span className="inline-flex items-center gap-1.5 font-medium text-brand-700">
+                    <span className="w-1.5 h-1.5 rounded-full bg-brand-500" />
+                    Routed
+                  </span>
+                  <span className="h-px flex-1 mx-2 bg-gray-200" />
+                  <span className="text-gray-400">In Review</span>
                 </div>
               </div>
 
               {reportData && (
-                <div className="text-left bg-cream-50 rounded-2xl p-4 border border-gray-100 space-y-2 text-sm max-w-xl mx-auto">
-                  <div className="flex items-center justify-between gap-2">
+                <div className="relative z-10 text-left bg-white/90 rounded-2xl p-4 sm:p-5 border border-gray-100 space-y-2.5 text-sm max-w-lg mx-auto">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 font-semibold text-gray-900">
                       <CategoryIcon category={categoryKey} className="w-4 h-4 text-brand-500" />
                       <span>{issueTitle}</span>
                     </span>
                     <span className={priorityMeta.badgeClass}>{priorityMeta.label}</span>
                   </div>
-                  <p className="text-gray-700 text-xs sm:text-sm">
+                  {(reportData.locationText || location?.address) && (
+                    <p className="text-xs text-gray-500 flex items-center gap-1.5">
+                      <MapPin className="w-3.5 h-3.5 text-brand-500 shrink-0" />
+                      <span>{reportData.locationText || location?.address}</span>
+                    </p>
+                  )}
+                  <p className="text-gray-700 text-xs sm:text-sm leading-relaxed">
                     {reportData.structuredDescription}
                   </p>
                   {photos.length > 0 && (
@@ -1420,7 +1774,7 @@ export default function ReportIssuePage() {
                           key={`${url}-${idx}`}
                           src={url}
                           alt={`Evidence ${idx + 1}`}
-                          className="w-24 h-20 object-cover rounded-lg border border-gray-200"
+                          className="w-20 h-16 object-cover rounded-lg border border-gray-200"
                         />
                       ))}
                     </div>
@@ -1428,7 +1782,7 @@ export default function ReportIssuePage() {
                 </div>
               )}
 
-              <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+              <div className="relative z-10 flex flex-wrap items-center justify-center gap-2.5 pt-2">
                 <button
                   type="button"
                   onClick={() => setShowPrintReport(true)}

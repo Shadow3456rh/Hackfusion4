@@ -16,6 +16,8 @@ import {
   Clock,
   SlidersHorizontal,
   X,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from "lucide-react";
 import { PrintableReportModal } from "@/components/ui/PrintableReport";
 import { SignOutConfirmModal } from "@/components/ui/SignOutConfirmModal";
@@ -227,19 +229,6 @@ interface TrendPoint {
 const DEFAULT_CITY_CENTER: [number, number] = [
   Number(process.env.NEXT_PUBLIC_DEFAULT_LAT ?? 20.5937),
   Number(process.env.NEXT_PUBLIC_DEFAULT_LNG ?? 78.9629),
-];
-
-const BASELINE_TREND_30D: TrendPoint[] = [
-  { date: "Oct 29", reports: 24, incidents: 9 },
-  { date: "Nov 01", reports: 31, incidents: 12 },
-  { date: "Nov 04", reports: 28, incidents: 10 },
-  { date: "Nov 07", reports: 42, incidents: 15 },
-  { date: "Nov 10", reports: 38, incidents: 14 },
-  { date: "Nov 13", reports: 54, incidents: 19 },
-  { date: "Nov 16", reports: 49, incidents: 17 },
-  { date: "Nov 19", reports: 63, incidents: 22 },
-  { date: "Nov 22", reports: 58, incidents: 20 },
-  { date: "Nov 26", reports: 72, incidents: 25 },
 ];
 
 const STATUS_META: Record<
@@ -604,6 +593,7 @@ export default function AuthorityDashboardPage() {
   // Navigation & UI state
   const [activeTab, setActiveTab] = useState<NavTab>("overview");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
   const [categoryFilter, setCategoryFilter] = useState<string>("ALL");
@@ -859,6 +849,82 @@ export default function AuthorityDashboardPage() {
     }
   };
 
+  const [drawerOfficerActionMode, setDrawerOfficerActionMode] = useState<
+    "NONE" | "REJECT" | "REQUEST_INFO"
+  >("NONE");
+  const [drawerOfficerReason, setDrawerOfficerReason] = useState("");
+  const [drawerOfficerBusy, setDrawerOfficerBusy] = useState(false);
+
+  const handleDrawerOfficerAction = async (
+    action: "APPROVE" | "REJECT" | "REQUEST_INFO",
+    reason?: string
+  ) => {
+    const primaryReport = selectedIncident?.reports?.[0];
+    if (!primaryReport) return;
+
+    setDrawerOfficerBusy(true);
+    setUpdateFeedback(null);
+    try {
+      const res = await fetch("/api/officer/review", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          reportId: primaryReport.id,
+          action,
+          userId: adminUser?.email || adminUser?.name || "officer-console",
+          reason:
+            reason?.trim() ||
+            (action === "APPROVE"
+              ? "Officer approved complaint routing from Reports view."
+              : undefined),
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || "Officer action failed");
+      }
+
+      const nextStatus = json.data?.report?.status || selectedIncident.status;
+      setStatusInput(toUpdatableStatus(nextStatus));
+      setSelectedIncident((prev) =>
+        prev
+          ? {
+              ...prev,
+              status: nextStatus,
+              reports: prev.reports.map((r, idx) =>
+                idx === 0
+                  ? {
+                      ...r,
+                      status: nextStatus,
+                      needsManualReview: json.data?.report?.needsManualReview ?? false,
+                    }
+                  : r
+              ),
+            }
+          : null
+      );
+      setDrawerOfficerActionMode("NONE");
+      setDrawerOfficerReason("");
+      await loadDashboardData();
+      setUpdateFeedback({
+        type: "success",
+        message:
+          action === "APPROVE"
+            ? "Complaint approved."
+            : action === "REJECT"
+            ? "Complaint rejected and closed."
+            : "More information requested.",
+      });
+    } catch (err) {
+      setUpdateFeedback({
+        type: "error",
+        message: err instanceof Error ? err.message : "Officer action failed.",
+      });
+    } finally {
+      setDrawerOfficerBusy(false);
+    }
+  };
+
   const handleStatusUpdate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedIncident) return;
@@ -1008,39 +1074,50 @@ export default function AuthorityDashboardPage() {
   }, [reports]);
 
   const trendData = useMemo(() => {
-    if (trendRange === "7d") {
-      return BASELINE_TREND_30D.slice(-5).map((pt) => ({ ...pt }));
-    }
-    if (trendRange === "90d") {
-      return [
-        { date: "Sep 15", reports: 18, incidents: 6 },
-        { date: "Sep 29", reports: 22, incidents: 8 },
-        { date: "Oct 13", reports: 29, incidents: 11 },
-        ...BASELINE_TREND_30D,
-      ];
+    const days = trendRange === "7d" ? 7 : trendRange === "30d" ? 30 : 90;
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    const toDayKey = (d: Date) => {
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, "0");
+      const day = String(d.getDate()).padStart(2, "0");
+      return `${y}-${m}-${day}`;
+    };
+
+    const buckets = new Map<string, TrendPoint>();
+    const orderedKeys: string[] = [];
+
+    for (let i = days - 1; i >= 0; i--) {
+      const d = new Date(today);
+      d.setDate(today.getDate() - i);
+      const key = toDayKey(d);
+      const label = d.toLocaleDateString("en-US", {
+        month: "short",
+        day: "2-digit",
+      });
+      buckets.set(key, { date: label, reports: 0, incidents: 0 });
+      orderedKeys.push(key);
     }
 
-    // Last 30 Days (Oct 29 - Nov 26) augmented with live report counts if any match
-    const base = BASELINE_TREND_30D.map((pt) => ({ ...pt }));
-    if (reports.length > 0) {
-      const countsByDate = new Map<string, number>();
-      for (const r of reports) {
-        const d = new Date(r.createdAt);
-        if (!Number.isNaN(d.getTime())) {
-          const key = d.toLocaleDateString("en-US", {
-            month: "short",
-            day: "2-digit",
-          });
-          countsByDate.set(key, (countsByDate.get(key) || 0) + 1);
-        }
-      }
-      for (const pt of base) {
-        const extra = countsByDate.get(pt.date);
-        if (extra) pt.reports += extra;
-      }
+    for (const r of reports) {
+      const d = new Date(r.createdAt);
+      if (Number.isNaN(d.getTime())) continue;
+      const bucket = buckets.get(toDayKey(d));
+      if (bucket) bucket.reports += 1;
     }
-    return base;
-  }, [trendRange, reports]);
+
+    for (const inc of incidents) {
+      const rawDate = inc.firstReportedAt || inc.lastReportedAt;
+      if (!rawDate) continue;
+      const d = new Date(rawDate);
+      if (Number.isNaN(d.getTime())) continue;
+      const bucket = buckets.get(toDayKey(d));
+      if (bucket) bucket.incidents += 1;
+    }
+
+    return orderedKeys.map((k) => buckets.get(k)!);
+  }, [trendRange, reports, incidents]);
 
   const priorityIncidents = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -1536,7 +1613,7 @@ export default function AuthorityDashboardPage() {
     },
     {
       id: "outbox",
-      label: "Outbox",
+      label: "System Activity",
       icon: (
         <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path
@@ -1900,14 +1977,49 @@ export default function AuthorityDashboardPage() {
       {/* LEFT SIDEBAR (~210px wide, white/cream bg)   */}
       {/* ============================================ */}
       <aside
-        className={`fixed md:sticky top-0 left-0 z-50 h-screen w-[212px] shrink-0 bg-cream-50 border-r border-orange-100/90 flex flex-col justify-between transition-transform duration-200 ease-out ${
+        className={`fixed md:sticky top-0 left-0 self-start z-50 h-screen overflow-y-auto shrink-0 bg-cream-50 border-r border-orange-100/90 flex flex-col justify-between transition-all duration-200 ease-out ${
+          sidebarCollapsed ? "w-[212px] md:w-[76px]" : "w-[212px]"
+        } ${
           mobileMenuOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0"
         }`}
       >
         <div>
           {/* Logo Header (no external nav links for admin) */}
-          <div className="h-16 px-5 flex items-center justify-between border-b border-orange-100/70">
-            <CivitasLogo size="sm" />
+          <div
+            className={`h-16 flex items-center border-b border-orange-100/70 ${
+              sidebarCollapsed
+                ? "px-5 md:px-3 justify-between md:justify-center"
+                : "px-5 justify-between"
+            }`}
+          >
+            <div className={sidebarCollapsed ? "md:hidden" : ""}>
+              <CivitasLogo size="sm" />
+            </div>
+
+            {sidebarCollapsed ? (
+              <button
+                type="button"
+                onClick={() => setSidebarCollapsed(false)}
+                className="group hidden md:inline-flex items-center justify-center w-9 h-9 rounded-lg text-gray-600 hover:bg-cream-200 hover:text-gray-900 transition-colors"
+                aria-label="Expand sidebar"
+                title="Expand sidebar"
+              >
+                <span className="inline-flex items-center justify-center group-hover:hidden group-focus-visible:hidden">
+                  <CivitasLogo size="sm" showText={false} />
+                </span>
+                <PanelLeftOpen className="w-4 h-4 hidden group-hover:block group-focus-visible:block" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setSidebarCollapsed(true)}
+                className="hidden md:inline-flex items-center justify-center p-1.5 rounded-lg text-gray-500 hover:bg-cream-200 hover:text-gray-800 transition-colors"
+                aria-label="Collapse sidebar"
+                title="Collapse sidebar"
+              >
+                <PanelLeftClose className="w-4 h-4" />
+              </button>
+            )}
 
             <button
               type="button"
@@ -1938,7 +2050,12 @@ export default function AuthorityDashboardPage() {
                     setActiveTab(item.id);
                     setMobileMenuOpen(false);
                   }}
-                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all ${
+                  title={sidebarCollapsed ? item.label : undefined}
+                  className={`relative w-full flex items-center rounded-xl text-sm font-medium transition-all ${
+                    sidebarCollapsed
+                      ? "justify-between md:justify-center px-3.5 md:px-2.5 py-2.5"
+                      : "justify-between px-3.5 py-2.5"
+                  } ${
                     isActive
                       ? "bg-brand-500 text-white shadow-sm"
                       : "text-gray-700 hover:bg-cream-200 hover:text-gray-900"
@@ -1946,11 +2063,17 @@ export default function AuthorityDashboardPage() {
                 >
                   <span className="flex items-center gap-2.5">
                     {item.icon}
-                    <span>{item.label}</span>
+                    <span className={sidebarCollapsed ? "md:hidden" : ""}>
+                      {item.label}
+                    </span>
                   </span>
                   {item.badge !== undefined && (
                     <span
                       className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
+                        sidebarCollapsed
+                          ? "md:absolute md:top-1 md:right-1 md:px-1 md:py-0 md:text-[9px] md:leading-tight"
+                          : ""
+                      } ${
                         isActive
                           ? "bg-white/20 text-white"
                           : "bg-cream-300 text-gray-700"
@@ -1966,7 +2089,11 @@ export default function AuthorityDashboardPage() {
         </div>
 
         {/* Bottom Tagline + Monument Illustration */}
-        <div className="p-4 m-3 rounded-2xl bg-gradient-to-b from-cream-200/70 to-cream-300/70 border border-orange-100/80 text-center">
+        <div
+          className={`p-4 m-3 rounded-2xl bg-gradient-to-b from-cream-200/70 to-cream-300/70 border border-orange-100/80 text-center ${
+            sidebarCollapsed ? "md:hidden" : ""
+          }`}
+        >
           <IndianMonumentWatermark className="w-28 h-20 mx-auto text-brand-600 opacity-75" />
           <p className="mt-1.5 font-heading italic text-xs font-semibold text-gray-800 leading-snug">
             Smarter Cities.
@@ -2089,7 +2216,7 @@ export default function AuthorityDashboardPage() {
                     onClick={() => setShowNotifications(false)}
                     aria-hidden="true"
                   />
-                  <div className="absolute right-0 mt-2 w-[calc(100vw-1.5rem)] max-w-sm sm:w-96 bg-white rounded-2xl shadow-drawer border border-gray-100 py-2 z-50">
+                  <div className="fixed inset-x-3 top-[4.25rem] sm:inset-x-auto sm:absolute sm:right-0 sm:top-full sm:mt-2 sm:w-96 bg-white rounded-2xl shadow-drawer border border-gray-100 py-2 z-50">
                     <div className="px-4 py-2 border-b border-gray-100 flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <span className="text-xs font-semibold text-gray-900">
@@ -2451,16 +2578,28 @@ export default function AuthorityDashboardPage() {
                       </p>
                     </div>
 
-                    <select
-                      value={trendRange}
-                      onChange={(e) => setTrendRange(e.target.value as TrendRange)}
-                      aria-label="Trend time range"
-                      className="px-3 py-1.5 bg-cream-100 border border-orange-100 rounded-xl text-xs font-medium text-gray-700 focus:outline-none focus:ring-2 focus:ring-brand-500/40"
-                    >
-                      <option value="7d">Last 7 Days</option>
-                      <option value="30d">Last 30 Days</option>
-                      <option value="90d">Last 90 Days</option>
-                    </select>
+                    <div className="flex items-center gap-3">
+                      <div className="hidden sm:flex items-center gap-3 text-xs text-gray-600">
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="w-2.5 h-2.5 rounded-full bg-brand-500" />
+                          Reports
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="w-2.5 h-2.5 rounded-full bg-teal-600" />
+                          Incidents
+                        </span>
+                      </div>
+                      <select
+                        value={trendRange}
+                        onChange={(e) => setTrendRange(e.target.value as TrendRange)}
+                        aria-label="Trend time range"
+                        className="px-3 py-1.5 bg-cream-100 border border-orange-100 rounded-xl text-xs font-medium text-gray-700 focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+                      >
+                        <option value="7d">Last 7 Days</option>
+                        <option value="30d">Last 30 Days</option>
+                        <option value="90d">Last 90 Days</option>
+                      </select>
+                    </div>
                   </div>
 
                   <div className="h-[260px] w-full">
@@ -2485,11 +2624,13 @@ export default function AuthorityDashboardPage() {
                           tick={{ fill: "#6B7280", fontSize: 11 }}
                           axisLine={false}
                           tickLine={false}
+                          minTickGap={24}
                         />
                         <YAxis
                           tick={{ fill: "#6B7280", fontSize: 11 }}
                           axisLine={false}
                           tickLine={false}
+                          allowDecimals={false}
                         />
                         <Tooltip
                           contentStyle={{
@@ -2513,8 +2654,17 @@ export default function AuthorityDashboardPage() {
                           name="Reports"
                           stroke="#F97316"
                           strokeWidth={2.5}
-                          dot={{ r: 3.5, fill: "#F97316", strokeWidth: 2, stroke: "#FFF" }}
+                          dot={trendRange === "7d" ? { r: 3.5, fill: "#F97316", strokeWidth: 2, stroke: "#FFF" } : false}
                           activeDot={{ r: 6, fill: "#EA580C" }}
+                        />
+                        <Line
+                          type="monotone"
+                          dataKey="incidents"
+                          name="Incidents"
+                          stroke="#0D9488"
+                          strokeWidth={2}
+                          dot={trendRange === "7d" ? { r: 3, fill: "#0D9488", strokeWidth: 2, stroke: "#FFF" } : false}
+                          activeDot={{ r: 5, fill: "#0F766E" }}
                         />
                       </ComposedChart>
                     </ResponsiveContainer>
@@ -4230,6 +4380,97 @@ export default function AuthorityDashboardPage() {
                 </div>
                 )}
               </div>
+
+              {/* Officer Approval Actions (synced with Human Review Queue) */}
+              {selectedIncident.reports.length > 0 && (
+                <div className="rounded-2xl border border-orange-100 bg-cream-50/70 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-gray-700">
+                        Officer Verification Actions
+                      </h4>
+                      <p className="text-[11px] text-gray-500">
+                        Updates this complaint across both Reports and Human Review Queue.
+                      </p>
+                    </div>
+                    {selectedIncident.reports[0]?.sensitive && (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-red-100 text-red-800 border border-red-200">
+                        Sensitive · Human Only
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={drawerOfficerBusy}
+                      onClick={() => handleDrawerOfficerAction("APPROVE")}
+                      className="px-3.5 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-50"
+                    >
+                      Approve
+                    </button>
+                    <button
+                      type="button"
+                      disabled={drawerOfficerBusy}
+                      onClick={() => {
+                        setDrawerOfficerActionMode(
+                          drawerOfficerActionMode === "REJECT" ? "NONE" : "REJECT"
+                        );
+                        setDrawerOfficerReason("");
+                      }}
+                      className="px-3.5 py-1.5 rounded-xl bg-red-50 text-red-700 border border-red-200 text-xs font-semibold hover:bg-red-100 disabled:opacity-50"
+                    >
+                      Reject
+                    </button>
+                    <button
+                      type="button"
+                      disabled={drawerOfficerBusy}
+                      onClick={() => {
+                        setDrawerOfficerActionMode(
+                          drawerOfficerActionMode === "REQUEST_INFO"
+                            ? "NONE"
+                            : "REQUEST_INFO"
+                        );
+                        setDrawerOfficerReason("");
+                      }}
+                      className="px-3.5 py-1.5 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 text-xs font-semibold hover:bg-amber-100 disabled:opacity-50"
+                    >
+                      Request More Info
+                    </button>
+                  </div>
+
+                  {drawerOfficerActionMode !== "NONE" && (
+                    <div className="flex flex-col sm:flex-row gap-2 pt-1">
+                      <input
+                        type="text"
+                        value={drawerOfficerReason}
+                        onChange={(e) => setDrawerOfficerReason(e.target.value)}
+                        placeholder={
+                          drawerOfficerActionMode === "REJECT"
+                            ? "Reason for rejection (min 3 chars)..."
+                            : "What additional info is needed from citizen?"
+                        }
+                        className="flex-1 px-3 py-2 bg-white border border-gray-200 rounded-xl text-xs"
+                      />
+                      <button
+                        type="button"
+                        disabled={drawerOfficerBusy || drawerOfficerReason.trim().length < 3}
+                        onClick={() =>
+                          handleDrawerOfficerAction(
+                            drawerOfficerActionMode,
+                            drawerOfficerReason
+                          )
+                        }
+                        className="px-4 py-2 rounded-xl bg-gray-900 text-white text-xs font-semibold hover:bg-gray-800 disabled:opacity-50"
+                      >
+                        {drawerOfficerActionMode === "REJECT"
+                          ? "Confirm Reject"
+                          : "Send Request"}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Sticky Status Update Control Footer */}

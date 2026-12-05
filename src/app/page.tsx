@@ -54,28 +54,28 @@ const howItWorksSteps = [
   {
     number: "01",
     id: 1,
-    eyebrow: "Voice-First Capture",
+    eyebrow: "Voice & Text",
     title: "Speak Naturally",
     description:
-      "Tap the mic and speak in any Indian language or Hinglish. Your language is auto-detected, and raw emotion and urgency are captured as signal.",
+      "Speak or type in any Indian language or Hinglish. We automatically understand your language and how urgent your problem is.",
     icon: Mic,
   },
   {
     number: "02",
     id: 2,
-    eyebrow: "Two-Layer Intelligence",
-    title: "AI Structures & Preserves",
+    eyebrow: "Smart Check & Preview",
+    title: "We Fill In the Details",
     description:
-      "Civitas Lens extracts category, severity, and location into an authority-ready brief while keeping your verbatim words intact.",
+      "We find the issue type, location, and urgency for you—only asking a quick question if something is missing. You can check and edit everything before submitting.",
     icon: Sparkles,
   },
   {
     number: "03",
     id: 3,
-    eyebrow: "Collective Impact",
-    title: "Clustered & Resolved",
+    eyebrow: "Tracked Until Fixed",
+    title: "Reviewed & Resolved",
     description:
-      "Nearby reports within 150m auto-merge to amplify community urgency. Track every municipal milestone in real time.",
+      "Similar reports nearby are grouped together so they get fixed faster, sensitive complaints are checked by an officer, and deadlines are tracked until resolved.",
     icon: ShieldCheck,
   },
 ];
@@ -399,14 +399,14 @@ export default function HomePage() {
             </p>
           </div>
 
-          {/* Asymmetric 12-Col Split */}
+          {/* Process Steps + Visual Stage (stacked on mobile, split on desktop) */}
           <div
-            className="mt-12 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center"
+            className="mt-10 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center"
             onMouseEnter={() => setIsStagePaused(true)}
             onMouseLeave={() => setIsStagePaused(false)}
           >
-            {/* Left: Editorial Numbered Index */}
-            <div className="lg:col-span-5 divide-y divide-orange-200/70 border-y border-orange-200/70">
+            {/* Left: Stacked Numbered Steps */}
+            <div className="lg:col-span-5 flex flex-col divide-y divide-orange-200/70 border-y border-orange-200/70">
               {howItWorksSteps.map((step) => {
                 const isSelected = activeStep === step.id;
                 return (
@@ -415,12 +415,12 @@ export default function HomePage() {
                     type="button"
                     onClick={() => setActiveStep(step.id)}
                     onMouseEnter={() => setActiveStep(step.id)}
-                    className={`w-full text-left py-7 px-3 sm:px-4 transition-all duration-300 group flex items-start gap-5 ${
+                    className={`w-full text-left py-5 sm:py-6 px-3 sm:px-4 transition-all duration-300 group flex items-start gap-4 sm:gap-5 ${
                       isSelected ? "bg-white/80" : "hover:bg-white/40"
                     }`}
                   >
                     <span
-                      className={`font-heading text-3xl sm:text-4xl font-bold leading-none transition-colors duration-300 ${
+                      className={`font-heading text-2xl sm:text-3xl font-bold leading-none transition-colors duration-300 ${
                         isSelected
                           ? "text-brand-500"
                           : "text-gray-300 group-hover:text-brand-300"
@@ -429,7 +429,7 @@ export default function HomePage() {
                       {step.number}
                     </span>
 
-                    <div className="flex-1 space-y-1.5">
+                    <div className="flex-1 space-y-1">
                       <div className="flex items-center justify-between">
                         <span className="text-[11px] font-mono uppercase tracking-widest text-gray-400">
                           {step.eyebrow}
@@ -443,7 +443,7 @@ export default function HomePage() {
                         />
                       </div>
                       <h3
-                        className={`font-heading text-xl sm:text-2xl font-bold transition-colors ${
+                        className={`font-heading text-lg sm:text-xl font-bold transition-colors ${
                           isSelected ? "text-gray-900" : "text-gray-600 group-hover:text-gray-900"
                         }`}
                       >
@@ -462,27 +462,20 @@ export default function HomePage() {
               })}
             </div>
 
-            {/* Right: Dark Editorial Interactive Stage (fixed uniform height) */}
+            {/* Right: Simple, Uncluttered Visual Stage */}
             <div className="lg:col-span-7">
-              <div className="relative rounded-[2rem] bg-gray-950 text-white p-6 sm:p-8 shadow-2xl border border-gray-800 overflow-hidden h-[470px] sm:h-[450px] flex flex-col justify-between">
-                {/* Ambient Orange Spotlight */}
+              <div className="relative rounded-3xl bg-gray-950 text-white p-6 sm:p-8 shadow-2xl border border-gray-800 overflow-hidden min-h-[340px] sm:h-[400px] flex flex-col justify-between">
+                {/* Subtle Ambient Glow */}
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute -top-24 -right-24 w-80 h-80 rounded-full bg-brand-500/20 blur-3xl"
-                />
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute -bottom-24 -left-24 w-72 h-72 rounded-full bg-amber-500/10 blur-3xl"
+                  className="pointer-events-none absolute -top-24 -right-24 w-72 h-72 rounded-full bg-brand-500/15 blur-3xl"
                 />
 
-                {/* Stage Top Chrome */}
-                <div className="relative z-10 flex items-center justify-between pb-6 border-b border-white/10">
-                  <div className="flex items-center gap-2">
-                    <span className="w-2.5 h-2.5 rounded-full bg-brand-500 animate-pulse" />
-                    <span className="text-xs font-mono uppercase tracking-[0.18em] text-gray-400">
-                      Stage 0{activeStep} · Live Simulation
-                    </span>
-                  </div>
+                {/* Stage Top Header */}
+                <div className="relative z-10 flex items-center justify-between pb-4 border-b border-white/10">
+                  <span className="text-xs font-mono uppercase tracking-[0.18em] text-gray-400">
+                    Step 0{activeStep} of 03
+                  </span>
                   <div className="flex items-center gap-1.5">
                     {[1, 2, 3].map((n) => (
                       <button
@@ -502,102 +495,80 @@ export default function HomePage() {
 
                 {/* Stage 01: Voice Capture */}
                 {activeStep === 1 && (
-                  <div key="stage-1" className="relative z-10 my-auto py-2 space-y-4 animate-fade-slide">
-                    <div className="flex items-center justify-between">
-                      <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-brand-500/15 border border-brand-500/30 text-brand-300 text-xs font-medium">
-                        <Mic className="w-3.5 h-3.5 animate-pulse" />
-                        Auto-detecting Indian speech
-                      </span>
-                      <span className="px-2.5 py-0.5 rounded text-[10px] font-mono bg-white/5 border border-white/10 text-gray-300">
-                        AUTO · IN
-                      </span>
-                    </div>
+                  <div key="stage-1" className="relative z-10 my-auto py-4 space-y-5 animate-fade-slide">
+                    <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-brand-500/15 border border-brand-500/30 text-brand-300 text-xs font-medium">
+                      <Mic className="w-3.5 h-3.5" />
+                      Listening in Hindi / Hinglish
+                    </span>
 
-                    {/* High-Craft Multi-Bar Audio Visualizer */}
-                    <div className="flex items-center justify-center gap-1.5 h-20 px-4 rounded-2xl bg-white/[0.03] border border-white/10">
-                      {[
-                        24, 48, 72, 36, 92, 60, 100, 44, 80, 32, 88, 56, 40, 96,
-                        64, 76, 38, 84, 52, 68, 30, 62,
-                      ].map((h, i) => (
+                    <div className="flex items-center justify-center gap-2 h-14 px-4 rounded-2xl bg-white/[0.03] border border-white/10">
+                      {[32, 60, 88, 48, 96, 68, 84, 44, 72, 52, 36].map((h, i) => (
                         <span
                           key={i}
-                          className="w-1.5 rounded-full bg-gradient-to-t from-brand-600 via-brand-400 to-amber-300 animate-pulse"
+                          className="w-1.5 rounded-full bg-brand-400 animate-pulse"
                           style={{
                             height: `${h}%`,
-                            animationDelay: `${i * 65}ms`,
-                            animationDuration: `${680 + (i % 4) * 160}ms`,
+                            animationDelay: `${i * 80}ms`,
                           }}
                         />
                       ))}
                     </div>
 
-                    <div className="rounded-2xl bg-white/[0.04] border border-white/10 p-4">
-                      <p className="font-heading italic text-base sm:text-lg text-gray-100 leading-relaxed">
-                        &ldquo;Main Market Crossing ke paas teen hafte se samasya
-                        hai, koi sun hi nahi raha, turant madad chahiye!&rdquo;
-                      </p>
-                    </div>
+                    <p className="font-heading italic text-base sm:text-lg text-gray-100 leading-relaxed">
+                      &ldquo;Main Market Crossing ke paas teen hafte se bada gaddha
+                      hai, turant madad chahiye!&rdquo;
+                    </p>
                   </div>
                 )}
 
-                {/* Stage 02: Two-Layer AI Rewrite */}
+                {/* Stage 02: We Fill In the Details */}
                 {activeStep === 2 && (
                   <div key="stage-2" className="relative z-10 my-auto py-4 space-y-4 animate-fade-slide">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <div className="rounded-2xl bg-white/[0.04] border border-white/10 p-4 space-y-3">
+                      <div className="rounded-2xl bg-white/[0.04] border border-white/10 p-4 space-y-2">
                         <span className="text-[10px] font-mono uppercase tracking-widest text-amber-400">
-                          Layer 1 · Citizen Voice
+                          Your Words
                         </span>
                         <p className="text-xs text-gray-300 italic leading-relaxed">
                           &ldquo;3 hafte se bada gaddha hai, kisi ka accident ho jayega!&rdquo;
                         </p>
-                        <div className="flex flex-wrap gap-1.5 pt-1">
-                          <span className="px-2 py-0.5 rounded-full text-[10px] bg-red-500/20 text-red-300 border border-red-500/30">
-                            Anger: High
-                          </span>
-                          <span className="px-2 py-0.5 rounded-full text-[10px] bg-amber-500/20 text-amber-300 border border-amber-500/30">
-                            Safety Risk
-                          </span>
-                        </div>
                       </div>
 
-                      <div className="rounded-2xl bg-brand-500/10 border border-brand-500/30 p-4 space-y-3">
-                        <div className="flex items-center justify-between">
+                      <div className="rounded-2xl bg-brand-500/10 border border-brand-500/30 p-4 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
                           <span className="text-[10px] font-mono uppercase tracking-widest text-brand-300">
-                            Layer 2 · Authority Brief
+                            Editable Preview
                           </span>
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-brand-500 text-white">
-                            Sev 4/5
+                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-brand-500 text-white">
+                            High Priority
                           </span>
                         </div>
                         <p className="text-xs text-gray-100 leading-relaxed">
-                          Urgent civic issue near Main Market Crossing unresolved for
-                          ~3 weeks; citizen reports high safety risk.
+                          Road damage near Main Market Crossing for 3 weeks; safety risk reported.
                         </p>
-                        <div className="flex items-center gap-1.5 text-[11px] text-gray-300 pt-1">
+                        <p className="text-[11px] text-gray-300 flex items-center gap-1 pt-1">
                           <MapPin className="w-3.5 h-3.5 text-brand-400" />
-                          <span>Main Market Crossing</span>
-                        </div>
+                          Main Market Crossing
+                        </p>
                       </div>
                     </div>
                   </div>
                 )}
 
-                {/* Stage 03: Geo-Cluster & Resolution */}
+                {/* Stage 03: Reviewed & Resolved */}
                 {activeStep === 3 && (
                   <div key="stage-3" className="relative z-10 my-auto py-4 space-y-5 animate-fade-slide">
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-3">
                       <div className="flex items-center gap-3">
-                        <div className="relative w-12 h-12 rounded-full bg-brand-500/20 border border-brand-500/40 flex items-center justify-center">
-                          <span className="absolute inset-0 rounded-full border border-brand-400/40 animate-ping" />
+                        <div className="w-10 h-10 rounded-full bg-brand-500/20 border border-brand-500/40 flex items-center justify-center">
                           <Layers className="w-5 h-5 text-brand-400" />
                         </div>
                         <div>
                           <p className="text-sm font-semibold text-white">
-                            7 Reports Merged (150m Radius)
+                            7 Nearby Reports Grouped
                           </p>
                           <p className="text-xs text-gray-400">
-                            Severity × Urgency × Pop Score · Priority Escalated
+                            Officer verified · Priority raised
                           </p>
                         </div>
                       </div>
@@ -609,14 +580,14 @@ export default function HomePage() {
                     <div className="rounded-2xl bg-white/[0.04] border border-white/10 p-4 space-y-3">
                       <div className="flex justify-between text-xs text-gray-400 font-mono">
                         <span>CL-2026-CIV-00001</span>
-                        <span className="text-emerald-400">100% Complete</span>
+                        <span className="text-emerald-400">Completed</span>
                       </div>
                       <div className="w-full h-2 rounded-full bg-white/10 overflow-hidden">
-                        <div className="h-full w-full rounded-full bg-brand-500 transition-all duration-500" />
+                        <div className="h-full w-full rounded-full bg-brand-500" />
                       </div>
                       <div className="grid grid-cols-4 text-[10px] text-gray-400">
                         <span>Received</span>
-                        <span className="text-center">Acknowledged</span>
+                        <span className="text-center">Reviewed</span>
                         <span className="text-center">In Progress</span>
                         <span className="text-right text-emerald-400 font-semibold">
                           Resolved
@@ -627,11 +598,11 @@ export default function HomePage() {
                 )}
 
                 {/* Stage Bottom Footer */}
-                <div className="relative z-10 pt-5 border-t border-white/10 flex items-center justify-between text-xs text-gray-400">
-                  <span>Hover or click any step on the left to inspect</span>
+                <div className="relative z-10 pt-4 border-t border-white/10 flex items-center justify-between text-xs text-gray-400">
+                  <span className="hidden sm:inline">Click any step to preview</span>
                   <Link
                     href="/report"
-                    className="inline-flex items-center gap-1.5 text-brand-400 hover:text-brand-300 font-semibold"
+                    className="inline-flex items-center gap-1.5 text-brand-400 hover:text-brand-300 font-semibold ml-auto"
                   >
                     <span>Try it live</span>
                     <ArrowRight className="w-3.5 h-3.5" />
@@ -1073,31 +1044,6 @@ export default function HomePage() {
                     </span>
                   </div>
                 </div>
-
-                {/* Interactive Level Selector */}
-                <div className="mt-4 inline-flex items-center gap-1.5 p-1.5 rounded-full bg-white border border-orange-200 shadow-sm">
-                  {[
-                    { lvl: 1 as const, label: "1 Report" },
-                    { lvl: 2 as const, label: "3 Neighbours" },
-                    { lvl: 3 as const, label: "7+ Cluster" },
-                  ].map((opt) => (
-                    <button
-                      key={opt.lvl}
-                      type="button"
-                      onClick={() => {
-                        setImpactLevel(opt.lvl);
-                        setIsImpactPaused(true);
-                      }}
-                      className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all ${
-                        impactLevel === opt.lvl
-                          ? "bg-brand-500 text-white shadow-sm"
-                          : "text-gray-600 hover:text-gray-900"
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
               </div>
 
               {/* Right: Impact Breakdown */}
@@ -1282,7 +1228,7 @@ export default function HomePage() {
             {/* Bottom Copyright Bar */}
             <div className="flex flex-row items-center justify-between gap-3 text-[11px] sm:text-xs text-gray-500">
               <p>© {new Date().getFullYear()} Civitas Lens. All rights reserved.</p>
-              <p className="text-right">Built for the Scaler × Wispr Hackathon</p>
+              <p className="text-right">Speak naturally. Be understood better.</p>
             </div>
 
             {/* Oversized Editorial Footer Wordmark (Solid Theme Colors) */}

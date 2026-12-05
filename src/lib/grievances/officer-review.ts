@@ -20,7 +20,7 @@ import { serializeReportForOfficer } from "@/lib/privacy/identity";
 export const OfficerReviewSchema = z
   .object({
     reportId: z.string().min(1, "reportId is required"),
-    action: z.enum(["APPROVE", "OVERRIDE", "REASSIGN"]),
+    action: z.enum(["APPROVE", "OVERRIDE", "REASSIGN", "REJECT", "REQUEST_INFO"]),
     userId: z.string().trim().min(1).default("officer-console"),
     reason: z.string().trim().optional(),
     targetStatus: z.enum(VALID_GRIEVANCE_STATUSES).optional(),
@@ -28,14 +28,22 @@ export const OfficerReviewSchema = z
     departmentId: z.string().trim().optional(),
     assigneeId: z.string().trim().nullable().optional(),
     note: z.string().trim().optional(),
+    category: z.string().trim().optional(),
+    subcategory: z.string().trim().nullable().optional(),
+    locationText: z.string().trim().nullable().optional(),
+    severity: z.number().int().min(1).max(5).optional(),
+    structuredDescription: z.string().trim().optional(),
   })
   .superRefine((val, ctx) => {
-    if (val.action === "OVERRIDE" && (!val.reason || val.reason.trim().length < 3)) {
+    if (
+      (val.action === "OVERRIDE" || val.action === "REJECT" || val.action === "REQUEST_INFO") &&
+      (!val.reason || val.reason.trim().length < 3)
+    ) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["reason"],
         message:
-          "A reason (at least 3 characters) is required when overriding a decision or status.",
+          "A reason (at least 3 characters) is required for this officer action.",
       });
     }
     if (val.action === "REASSIGN" && !val.departmentId && !val.assigneeId) {
@@ -57,6 +65,13 @@ export async function executeOfficerReview(input: OfficerReviewInput) {
 
   if (!existing) {
     throw new StatusTransitionError("Grievance report not found", 404);
+  }
+
+  if (existing.categoryMaster?.sensitive && input.policyDecision === "AUTO_RESOLVE") {
+    throw new StatusTransitionError(
+      "Sensitive complaints require human verification and cannot be automatically closed by AI.",
+      400
+    );
   }
 
   let reassignedDeptName: string | null = null;
@@ -195,12 +210,25 @@ export async function executeOfficerReview(input: OfficerReviewInput) {
           const updatedReport = await tx.report.update({
             where: { id: existing.id },
             data: {
-              policyDecision: nextPolicyDecision,
+              policyDecision: existing.categoryMaster?.sensitive
+                ? "HUMAN_REVIEW"
+                : nextPolicyDecision,
               policyReason: "HUMAN_OVERRIDE",
               needsManualReview: false,
               ...(input.departmentId ? { departmentId: input.departmentId } : {}),
               ...(input.assigneeId !== undefined
                 ? { assigneeId: input.assigneeId }
+                : {}),
+              ...(input.category ? { category: input.category } : {}),
+              ...(input.subcategory !== undefined
+                ? { subcategory: input.subcategory }
+                : {}),
+              ...(input.locationText !== undefined
+                ? { locationText: input.locationText }
+                : {}),
+              ...(input.severity !== undefined ? { severity: input.severity } : {}),
+              ...(input.structuredDescription
+                ? { structuredDescription: input.structuredDescription }
                 : {}),
             },
           });
@@ -214,10 +242,26 @@ export async function executeOfficerReview(input: OfficerReviewInput) {
               reasoning: reason,
               metadata: {
                 previousPolicyDecision: existing.policyDecision,
-                newPolicyDecision: nextPolicyDecision,
+                newPolicyDecision: updatedReport.policyDecision,
                 previousStatus: existing.status,
                 newStatus: updatedReport.status,
                 previousRule: existing.policyReason,
+                correctedFields: {
+                  ...(input.category && input.category !== existing.category
+                    ? { category: { from: existing.category, to: input.category } }
+                    : {}),
+                  ...(input.subcategory !== undefined &&
+                  input.subcategory !== existing.subcategory
+                    ? { subcategory: { from: existing.subcategory, to: input.subcategory } }
+                    : {}),
+                  ...(input.locationText !== undefined &&
+                  input.locationText !== existing.locationText
+                    ? { locationText: { from: existing.locationText, to: input.locationText } }
+                    : {}),
+                  ...(input.severity !== undefined && input.severity !== existing.severity
+                    ? { severity: { from: existing.severity, to: input.severity } }
+                    : {}),
+                },
               },
             },
             tx
@@ -270,6 +314,132 @@ export async function executeOfficerReview(input: OfficerReviewInput) {
             auditLog,
             webhook,
             notifications,
+          };
+        }
+
+        if (input.action === "REJECT") {
+          const reason = input.reason!.trim();
+          const statusRes = await updateStatusTool({
+            reportId: existing.id,
+            newStatus: "CLOSED",
+            actor: "HUMAN_OFFICER",
+            userId: input.userId,
+            reasoning: `Rejected by officer: ${reason}`,
+            note: input.note || `Rejected: ${reason}`,
+            needsManualReview: false,
+            trace,
+            tx,
+          });
+
+          const updatedReport = await tx.report.update({
+            where: { id: existing.id },
+            data: {
+              policyReason: "OFFICER_REJECTED",
+              needsManualReview: false,
+            },
+          });
+
+          const auditLog = await writeAudit(
+            {
+              actor: "HUMAN_OFFICER",
+              userId: input.userId,
+              action: "HUMAN_REVIEW_REJECTED",
+              grievanceId: existing.id,
+              reasoning: reason,
+              metadata: {
+                previousStatus: existing.status,
+                newStatus: "CLOSED",
+              },
+            },
+            tx
+          );
+
+          const notifRes = await sendNotificationTool({
+            reportId: existing.id,
+            trackingRef: existing.trackingRef,
+            status: "CLOSED",
+            category: existing.category,
+            note: input.note || `Complaint rejected after review: ${reason}`,
+            departmentId: existing.departmentId,
+            identityHidden: existing.identityHidden,
+            channels: ["MOCK_WHATSAPP"],
+            actor: "HUMAN_OFFICER",
+            userId: input.userId,
+            trace,
+            tx,
+          });
+
+          return {
+            report: updatedReport,
+            auditLog,
+            webhook: statusRes.webhook,
+            notifications: [
+              statusRes.transition.notification,
+              ...notifRes.notifications,
+            ],
+          };
+        }
+
+        if (input.action === "REQUEST_INFO") {
+          const reason = input.reason!.trim();
+          const statusRes = await updateStatusTool({
+            reportId: existing.id,
+            newStatus: "UNDER_REVIEW",
+            actor: "HUMAN_OFFICER",
+            userId: input.userId,
+            reasoning: `More information requested: ${reason}`,
+            note: input.note || `More information required: ${reason}`,
+            needsManualReview: true,
+            trace,
+            tx,
+          });
+
+          const updatedReport = await tx.report.update({
+            where: { id: existing.id },
+            data: {
+              policyReason: "MORE_INFO_REQUIRED",
+              needsManualReview: true,
+            },
+          });
+
+          const auditLog = await writeAudit(
+            {
+              actor: "HUMAN_OFFICER",
+              userId: input.userId,
+              action: "HUMAN_REVIEW_MORE_INFO_REQUESTED",
+              grievanceId: existing.id,
+              reasoning: reason,
+              metadata: {
+                previousStatus: existing.status,
+                newStatus: "UNDER_REVIEW",
+              },
+            },
+            tx
+          );
+
+          const notifRes = await sendNotificationTool({
+            reportId: existing.id,
+            trackingRef: existing.trackingRef,
+            status: "UNDER_REVIEW",
+            category: existing.category,
+            note: input.note || `More information requested by officer: ${reason}`,
+            departmentId: existing.departmentId,
+            identityHidden: existing.identityHidden,
+            channels: ["MOCK_WHATSAPP"],
+            actor: "HUMAN_OFFICER",
+            userId: input.userId,
+            trace,
+            tx,
+          });
+
+          return {
+            report: updatedReport,
+            auditLog,
+            webhook: statusRes.webhook,
+            notifications: [
+              statusRes.transition.notification,
+              ...notifRes.notifications,
+            ],
           };
         }
 

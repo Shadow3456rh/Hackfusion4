@@ -111,6 +111,15 @@ export async function GET(request: NextRequest) {
         traceId: r.traceId,
         traceUrl: buildLangfuseTraceUrl(r.traceId),
         retrievedCases: safe.ragEvidence,
+        auditHistory: r.auditLogs.map((a) => ({
+          id: a.id,
+          actor: a.actor,
+          userId: a.userId,
+          action: a.action,
+          reasoning: a.reasoning,
+          metadata: a.metadata,
+          timestamp: a.timestamp,
+        })),
       };
     });
 

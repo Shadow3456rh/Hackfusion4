@@ -13,7 +13,6 @@ import {
   Mic,
   FileText,
   Search,
-  MessageSquare,
 } from "lucide-react";
 import { CivitasLogo } from "@/components/ui/CivitasLogo";
 import { SignOutConfirmModal } from "@/components/ui/SignOutConfirmModal";
@@ -27,7 +26,6 @@ import {
 const citizenNavLinks = [
   { href: "/", label: "Home", icon: Home },
   { href: "/report", label: "Report Issue", icon: Mic },
-  { href: "/chat", label: "Chat Portal", icon: MessageSquare },
   { href: "/my-reports", label: "My Reports", icon: FileText },
   { href: "/track", label: "Track Report", icon: Search },
 ];
@@ -46,8 +44,8 @@ function ScrollAudioPill({
 }) {
   return (
     <div
-      className={`inline-flex items-center justify-between gap-[3.5px] px-5 py-2 rounded-full bg-cream-100 border border-gray-200/80 shadow-sm h-9 ${
-        wide ? "w-64" : "w-48"
+      className={`inline-flex items-center justify-between gap-[1px] sm:gap-[3.5px] px-2 sm:px-5 py-1.5 sm:py-2 rounded-full bg-cream-100 border border-gray-200/80 shadow-sm h-7 sm:h-9 shrink-0 ${
+        wide ? "w-24 sm:w-64" : "w-24 sm:w-48"
       }`}
       title={`Scroll progress: ${progress}%`}
       aria-label={`Page scroll progress ${progress}%`}
@@ -61,7 +59,7 @@ function ScrollAudioPill({
         return (
           <span
             key={idx}
-            className={`w-[2.5px] rounded-full transition-all duration-300 ease-out ${
+            className={`w-[1.5px] sm:w-[2.5px] rounded-full transition-all duration-300 ease-out ${
               isLeading
                 ? "bg-brand-600 scale-y-110 animate-pulse"
                 : isFilled
@@ -170,9 +168,9 @@ export default function Header() {
     <>
     <header className="sticky top-0 z-50 bg-white/80 backdrop-blur-md border-b border-gray-100">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-16">
+        <div className="flex items-center justify-between gap-2 h-16">
           {/* Logo */}
-          <Link href="/" className="flex items-center">
+          <Link href="/" className="flex items-center shrink-0">
             <CivitasLogo size="md" />
           </Link>
 
@@ -195,15 +193,15 @@ export default function Header() {
               ))}
             </nav>
           ) : (
-            <div className="hidden sm:flex items-center justify-center">
+            <div className="flex items-center justify-center">
               <ScrollAudioPill progress={scrollProgress} wide />
             </div>
           )}
 
           {/* Right side: Audio Pill beside profile icon (if signed in) + Profile or Sign In */}
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             {user?.role === "user" && (
-              <div className="hidden sm:flex items-center">
+              <div className="flex items-center">
                 <ScrollAudioPill progress={scrollProgress} />
               </div>
             )}

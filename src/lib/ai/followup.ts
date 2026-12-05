@@ -3,6 +3,7 @@ import { createFollowUpSchema, type FollowUpResult, type ExtractionResult } from
 import {
   buildCategoryPromptBlock,
   getCategories,
+  resolveCategory,
 } from "@/lib/catalog/categories";
 
 async function buildFollowUpSystemPrompt(): Promise<string> {
@@ -70,7 +71,30 @@ Return a single JSON object with EXACTLY these keys:
   "isComplete": boolean
 }`;
 
-  return generateJson(systemPrompt, userPrompt, runtimeSchema, {
+  const result = await generateJson(systemPrompt, userPrompt, runtimeSchema, {
     temperature: 0.4,
   });
+
+  if (
+    result.updatedReport?.categoryId ||
+    result.updatedReport?.category ||
+    result.updatedReport?.subcategory
+  ) {
+    const matched = await resolveCategory({
+      categoryId: result.updatedReport.categoryId ?? currentReport.categoryId,
+      category: result.updatedReport.category ?? currentReport.category,
+      subcategory: result.updatedReport.subcategory ?? currentReport.subcategory,
+    }).catch(() => null);
+
+    if (matched) {
+      result.updatedReport = {
+        ...result.updatedReport,
+        categoryId: matched.category_id,
+        category: matched.category,
+        subcategory: matched.subcategory,
+      };
+    }
+  }
+
+  return result;
 }
