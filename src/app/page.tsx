@@ -127,6 +127,22 @@ export default function HomePage() {
   const [impactLevel, setImpactLevel] = useState<1 | 2 | 3>(1);
   const [isImpactPaused, setIsImpactPaused] = useState<boolean>(false);
   const [heroParallax, setHeroParallax] = useState<number>(0);
+  const [heroLangIdx, setHeroLangIdx] = useState<number>(0);
+
+  const HERO_LANG_PROMPTS = [
+    { native: "हिंदी में बोलें", label: "Hindi" },
+    { native: "मराठीत बोला", label: "Marathi" },
+    { native: "தமிழில் பேசுங்கள்", label: "Tamil" },
+    { native: "বাংলায় বলুন", label: "Bengali" },
+    { native: "Speak naturally", label: "English" },
+  ];
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setHeroLangIdx((prev) => (prev + 1) % 5);
+    }, 2600);
+    return () => clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -177,7 +193,7 @@ export default function HomePage() {
         );
         setLiveReports(mapped);
       })
-      .catch(() => {});
+      .catch(() => { });
     return () => {
       active = false;
     };
@@ -264,6 +280,113 @@ export default function HomePage() {
       : sourceReports.filter((r) => r.categoryKey === reportFilter)
   ).slice(0, 4);
 
+  const renderProcessVisual = (stepId: number) => {
+    if (stepId === 1) {
+      return (
+        <div key="stage-1" className="relative z-10 my-auto py-3 space-y-4 animate-fade-slide">
+          <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-brand-500/15 border border-brand-500/30 text-brand-300 text-xs font-medium">
+            <Mic className="w-3.5 h-3.5" />
+            Listening in Hindi / Hinglish
+          </span>
+
+          <div className="flex items-center justify-center gap-2 h-14 px-4 rounded-2xl bg-white/[0.03] border border-white/10">
+            {[32, 60, 88, 48, 96, 68, 84, 44, 72, 52, 36].map((h, i) => (
+              <span
+                key={i}
+                className="w-1.5 rounded-full bg-brand-400 animate-pulse"
+                style={{
+                  height: `${h}%`,
+                  animationDelay: `${i * 80}ms`,
+                }}
+              />
+            ))}
+          </div>
+
+          <p className="font-heading italic text-base sm:text-lg text-gray-100 leading-relaxed">
+            &ldquo;Main Market Crossing ke paas teen hafte se bada gaddha
+            hai, turant madad chahiye!&rdquo;
+          </p>
+        </div>
+      );
+    }
+
+    if (stepId === 2) {
+      return (
+        <div key="stage-2" className="relative z-10 my-auto py-3 space-y-4 animate-fade-slide">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="rounded-2xl bg-white/[0.04] border border-white/10 p-4 space-y-2">
+              <span className="text-[10px] font-mono uppercase tracking-widest text-amber-400">
+                Your Words
+              </span>
+              <p className="text-xs text-gray-300 italic leading-relaxed">
+                &ldquo;3 hafte se bada gaddha hai, kisi ka accident ho jayega!&rdquo;
+              </p>
+            </div>
+
+            <div className="rounded-2xl bg-brand-500/10 border border-brand-500/30 p-4 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-mono uppercase tracking-widest text-brand-300">
+                  Editable Preview
+                </span>
+                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-brand-500 text-white">
+                  High Priority
+                </span>
+              </div>
+              <p className="text-xs text-gray-100 leading-relaxed">
+                Road damage near Main Market Crossing for 3 weeks; safety risk reported.
+              </p>
+              <p className="text-[11px] text-gray-300 flex items-center gap-1 pt-1">
+                <MapPin className="w-3.5 h-3.5 text-brand-400" />
+                Main Market Crossing
+              </p>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div key="stage-3" className="relative z-10 my-auto py-3 space-y-4 animate-fade-slide">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-full bg-brand-500/20 border border-brand-500/40 flex items-center justify-center">
+              <Layers className="w-5 h-5 text-brand-400" />
+            </div>
+            <div>
+              <p className="text-sm font-semibold text-white">
+                7 Nearby Reports Grouped
+              </p>
+              <p className="text-xs text-gray-400">
+                Officer verified · Priority raised
+              </p>
+            </div>
+          </div>
+          <span className="px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-xs font-semibold">
+            Resolved
+          </span>
+        </div>
+
+        <div className="rounded-2xl bg-white/[0.04] border border-white/10 p-4 space-y-3">
+          <div className="flex justify-between text-xs text-gray-400 font-mono">
+            <span>CL-2026-CIV-00001</span>
+            <span className="text-emerald-400">Completed</span>
+          </div>
+          <div className="w-full h-2 rounded-full bg-white/10 overflow-hidden">
+            <div className="h-full w-full rounded-full bg-brand-500" />
+          </div>
+          <div className="grid grid-cols-4 text-[10px] text-gray-400">
+            <span>Received</span>
+            <span className="text-center">Reviewed</span>
+            <span className="text-center">In Progress</span>
+            <span className="text-right text-emerald-400 font-semibold">
+              Resolved
+            </span>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   return (
     <>
       <Header />
@@ -285,8 +408,13 @@ export default function HomePage() {
                 speaking naturally.
               </p>
 
-              {/* CTA Buttons */}
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3.5 pt-1">
+              {/* Mobile-only Hero Image between subheading and buttons */}
+              <div className="lg:hidden py-1 max-w-[300px] sm:max-w-[400px] mx-auto">
+                <HeroCivicIllustration />
+              </div>
+
+              {/* CTA Button + Subtle Multilingual Voice Pill */}
+              <div className="flex flex-wrap items-center gap-3 pt-1">
                 <Link
                   href="/report"
                   prefetch={false}
@@ -297,16 +425,34 @@ export default function HomePage() {
                   <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-1" />
                 </Link>
 
-                <Link
-                  href="/report?mode=text"
-                  prefetch={false}
-                  className="btn-secondary group px-6 py-3.5 text-base hover:border-brand-300 hover:bg-cream-50 hover:-translate-y-0.5 shadow-sm"
+                <button
+                  type="button"
+                  onClick={() => setHeroLangIdx((prev) => (prev + 1) % HERO_LANG_PROMPTS.length)}
+                  title="Click to preview supported Indian languages"
+                  className="inline-flex items-center gap-2.5 px-4 py-3 rounded-xl bg-white/80 hover:bg-white border border-orange-200/80 text-xs text-gray-700 shadow-2xs transition-all cursor-pointer select-none"
                 >
-                  <span className="w-6 h-6 rounded-full bg-brand-50 text-brand-500 flex items-center justify-center transition-colors duration-200 group-hover:bg-brand-100">
-                    <Play className="w-3 h-3 fill-current ml-0.5" />
+                  <span className="inline-flex items-center gap-[2.5px] h-3.5" aria-hidden="true">
+                    <span className="w-[2.5px] h-2 rounded-full bg-brand-400 animate-voice-wave" />
+                    <span
+                      className="w-[2.5px] h-3.5 rounded-full bg-brand-500 animate-voice-wave"
+                      style={{ animationDelay: "150ms" }}
+                    />
+                    <span
+                      className="w-[2.5px] h-2.5 rounded-full bg-brand-500 animate-voice-wave"
+                      style={{ animationDelay: "300ms" }}
+                    />
+                    <span
+                      className="w-[2.5px] h-2 rounded-full bg-brand-400 animate-voice-wave"
+                      style={{ animationDelay: "450ms" }}
+                    />
                   </span>
-                  <span>Type a Report</span>
-                </Link>
+                  <span key={heroLangIdx} className="font-medium text-gray-800 animate-fade-slide">
+                    &ldquo;{HERO_LANG_PROMPTS[heroLangIdx].native}&rdquo;
+                  </span>
+                  <span className="text-[10px] font-mono uppercase tracking-wider text-brand-600">
+                    {HERO_LANG_PROMPTS[heroLangIdx].label}
+                  </span>
+                </button>
               </div>
 
               {/* Genuine Capability Note */}
@@ -317,9 +463,9 @@ export default function HomePage() {
               </div>
             </div>
 
-            {/* Right Column: Theme Civic Illustration with subtle scroll parallax */}
+            {/* Right Column: Theme Civic Illustration with subtle scroll parallax (Desktop) */}
             <div
-              className="lg:col-span-6 transition-transform duration-150 ease-out"
+              className="hidden lg:block lg:col-span-6 transition-transform duration-150 ease-out"
               style={{ transform: `translateY(${heroParallax}px)` }}
             >
               <HeroCivicIllustration />
@@ -399,9 +545,41 @@ export default function HomePage() {
             </p>
           </div>
 
-          {/* Process Steps + Visual Stage (stacked on mobile, split on desktop) */}
+          {/* Mobile Layout: Step Content -> Step Visual stacked for each step */}
+          <div className="mt-8 space-y-8 lg:hidden">
+            {howItWorksSteps.map((step) => (
+              <div key={step.id} className="space-y-4">
+                <div className="rounded-2xl bg-white/80 border border-orange-200/70 p-5 flex items-start gap-4">
+                  <span className="font-heading text-2xl font-bold leading-none text-brand-500">
+                    {step.number}
+                  </span>
+                  <div className="flex-1 space-y-1">
+                    <span className="text-[11px] font-mono uppercase tracking-widest text-gray-400">
+                      {step.eyebrow}
+                    </span>
+                    <h3 className="font-heading text-lg font-bold text-gray-900">
+                      {step.title}
+                    </h3>
+                    <p className="font-body text-sm leading-relaxed text-gray-600">
+                      {step.description}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="relative rounded-3xl bg-gray-950 text-white p-5 shadow-xl border border-gray-800 overflow-hidden">
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -top-20 -right-20 w-56 h-56 rounded-full bg-brand-500/15 blur-3xl"
+                  />
+                  {renderProcessVisual(step.id)}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Desktop Layout: Interactive Split Stage */}
           <div
-            className="mt-10 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center"
+            className="hidden lg:grid mt-10 lg:grid-cols-12 gap-12 items-center"
             onMouseEnter={() => setIsStagePaused(true)}
             onMouseLeave={() => setIsStagePaused(false)}
           >
@@ -415,16 +593,14 @@ export default function HomePage() {
                     type="button"
                     onClick={() => setActiveStep(step.id)}
                     onMouseEnter={() => setActiveStep(step.id)}
-                    className={`w-full text-left py-5 sm:py-6 px-3 sm:px-4 transition-all duration-300 group flex items-start gap-4 sm:gap-5 ${
-                      isSelected ? "bg-white/80" : "hover:bg-white/40"
-                    }`}
+                    className={`w-full text-left py-6 px-4 transition-all duration-300 group flex items-start gap-5 ${isSelected ? "bg-white/80" : "hover:bg-white/40"
+                      }`}
                   >
                     <span
-                      className={`font-heading text-2xl sm:text-3xl font-bold leading-none transition-colors duration-300 ${
-                        isSelected
-                          ? "text-brand-500"
-                          : "text-gray-300 group-hover:text-brand-300"
-                      }`}
+                      className={`font-heading text-3xl font-bold leading-none transition-colors duration-300 ${isSelected
+                        ? "text-brand-500"
+                        : "text-gray-300 group-hover:text-brand-300"
+                        }`}
                     >
                       {step.number}
                     </span>
@@ -435,24 +611,21 @@ export default function HomePage() {
                           {step.eyebrow}
                         </span>
                         <ArrowRight
-                          className={`w-4 h-4 transition-all duration-300 ${
-                            isSelected
-                              ? "text-brand-500 translate-x-0 opacity-100"
-                              : "text-gray-300 -translate-x-2 opacity-0 group-hover:opacity-60 group-hover:translate-x-0"
-                          }`}
+                          className={`w-4 h-4 transition-all duration-300 ${isSelected
+                            ? "text-brand-500 translate-x-0 opacity-100"
+                            : "text-gray-300 -translate-x-2 opacity-0 group-hover:opacity-60 group-hover:translate-x-0"
+                            }`}
                         />
                       </div>
                       <h3
-                        className={`font-heading text-lg sm:text-xl font-bold transition-colors ${
-                          isSelected ? "text-gray-900" : "text-gray-600 group-hover:text-gray-900"
-                        }`}
+                        className={`font-heading text-xl font-bold transition-colors ${isSelected ? "text-gray-900" : "text-gray-600 group-hover:text-gray-900"
+                          }`}
                       >
                         {step.title}
                       </h3>
                       <p
-                        className={`font-body text-sm leading-relaxed transition-all duration-300 ${
-                          isSelected ? "text-gray-600" : "text-gray-500"
-                        }`}
+                        className={`font-body text-sm leading-relaxed transition-all duration-300 ${isSelected ? "text-gray-600" : "text-gray-500"
+                          }`}
                       >
                         {step.description}
                       </p>
@@ -464,7 +637,7 @@ export default function HomePage() {
 
             {/* Right: Simple, Uncluttered Visual Stage */}
             <div className="lg:col-span-7">
-              <div className="relative rounded-3xl bg-gray-950 text-white p-6 sm:p-8 shadow-2xl border border-gray-800 overflow-hidden min-h-[340px] sm:h-[400px] flex flex-col justify-between">
+              <div className="relative rounded-3xl bg-gray-950 text-white p-8 shadow-2xl border border-gray-800 overflow-hidden h-[400px] flex flex-col justify-between">
                 {/* Subtle Ambient Glow */}
                 <div
                   aria-hidden="true"
@@ -483,123 +656,20 @@ export default function HomePage() {
                         type="button"
                         onClick={() => setActiveStep(n)}
                         aria-label={`View step ${n}`}
-                        className={`h-1.5 rounded-full transition-all duration-300 ${
-                          activeStep === n
-                            ? "w-8 bg-brand-500"
-                            : "w-2 bg-white/20 hover:bg-white/40"
-                        }`}
+                        className={`h-1.5 rounded-full transition-all duration-300 ${activeStep === n
+                          ? "w-8 bg-brand-500"
+                          : "w-2 bg-white/20 hover:bg-white/40"
+                          }`}
                       />
                     ))}
                   </div>
                 </div>
 
-                {/* Stage 01: Voice Capture */}
-                {activeStep === 1 && (
-                  <div key="stage-1" className="relative z-10 my-auto py-4 space-y-5 animate-fade-slide">
-                    <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-brand-500/15 border border-brand-500/30 text-brand-300 text-xs font-medium">
-                      <Mic className="w-3.5 h-3.5" />
-                      Listening in Hindi / Hinglish
-                    </span>
-
-                    <div className="flex items-center justify-center gap-2 h-14 px-4 rounded-2xl bg-white/[0.03] border border-white/10">
-                      {[32, 60, 88, 48, 96, 68, 84, 44, 72, 52, 36].map((h, i) => (
-                        <span
-                          key={i}
-                          className="w-1.5 rounded-full bg-brand-400 animate-pulse"
-                          style={{
-                            height: `${h}%`,
-                            animationDelay: `${i * 80}ms`,
-                          }}
-                        />
-                      ))}
-                    </div>
-
-                    <p className="font-heading italic text-base sm:text-lg text-gray-100 leading-relaxed">
-                      &ldquo;Main Market Crossing ke paas teen hafte se bada gaddha
-                      hai, turant madad chahiye!&rdquo;
-                    </p>
-                  </div>
-                )}
-
-                {/* Stage 02: We Fill In the Details */}
-                {activeStep === 2 && (
-                  <div key="stage-2" className="relative z-10 my-auto py-4 space-y-4 animate-fade-slide">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <div className="rounded-2xl bg-white/[0.04] border border-white/10 p-4 space-y-2">
-                        <span className="text-[10px] font-mono uppercase tracking-widest text-amber-400">
-                          Your Words
-                        </span>
-                        <p className="text-xs text-gray-300 italic leading-relaxed">
-                          &ldquo;3 hafte se bada gaddha hai, kisi ka accident ho jayega!&rdquo;
-                        </p>
-                      </div>
-
-                      <div className="rounded-2xl bg-brand-500/10 border border-brand-500/30 p-4 space-y-2">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-[10px] font-mono uppercase tracking-widest text-brand-300">
-                            Editable Preview
-                          </span>
-                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-brand-500 text-white">
-                            High Priority
-                          </span>
-                        </div>
-                        <p className="text-xs text-gray-100 leading-relaxed">
-                          Road damage near Main Market Crossing for 3 weeks; safety risk reported.
-                        </p>
-                        <p className="text-[11px] text-gray-300 flex items-center gap-1 pt-1">
-                          <MapPin className="w-3.5 h-3.5 text-brand-400" />
-                          Main Market Crossing
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* Stage 03: Reviewed & Resolved */}
-                {activeStep === 3 && (
-                  <div key="stage-3" className="relative z-10 my-auto py-4 space-y-5 animate-fade-slide">
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-full bg-brand-500/20 border border-brand-500/40 flex items-center justify-center">
-                          <Layers className="w-5 h-5 text-brand-400" />
-                        </div>
-                        <div>
-                          <p className="text-sm font-semibold text-white">
-                            7 Nearby Reports Grouped
-                          </p>
-                          <p className="text-xs text-gray-400">
-                            Officer verified · Priority raised
-                          </p>
-                        </div>
-                      </div>
-                      <span className="px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-xs font-semibold">
-                        Resolved
-                      </span>
-                    </div>
-
-                    <div className="rounded-2xl bg-white/[0.04] border border-white/10 p-4 space-y-3">
-                      <div className="flex justify-between text-xs text-gray-400 font-mono">
-                        <span>CL-2026-CIV-00001</span>
-                        <span className="text-emerald-400">Completed</span>
-                      </div>
-                      <div className="w-full h-2 rounded-full bg-white/10 overflow-hidden">
-                        <div className="h-full w-full rounded-full bg-brand-500" />
-                      </div>
-                      <div className="grid grid-cols-4 text-[10px] text-gray-400">
-                        <span>Received</span>
-                        <span className="text-center">Reviewed</span>
-                        <span className="text-center">In Progress</span>
-                        <span className="text-right text-emerald-400 font-semibold">
-                          Resolved
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                )}
+                {renderProcessVisual(activeStep)}
 
                 {/* Stage Bottom Footer */}
                 <div className="relative z-10 pt-4 border-t border-white/10 flex items-center justify-between text-xs text-gray-400">
-                  <span className="hidden sm:inline">Click any step to preview</span>
+                  <span>Click any step to preview</span>
                   <Link
                     href="/report"
                     className="inline-flex items-center gap-1.5 text-brand-400 hover:text-brand-300 font-semibold ml-auto"
@@ -641,11 +711,10 @@ export default function HomePage() {
                     key={f.key}
                     type="button"
                     onClick={() => setReportFilter(f.key)}
-                    className={`px-4 py-2 rounded-full text-xs font-semibold transition-all duration-200 border ${
-                      active
-                        ? "bg-gray-900 text-white border-gray-900 shadow-sm"
-                        : "bg-white/80 text-gray-600 border-orange-200/80 hover:border-brand-400 hover:text-gray-900"
-                    }`}
+                    className={`px-4 py-2 rounded-full text-xs font-semibold transition-all duration-200 border ${active
+                      ? "bg-gray-900 text-white border-gray-900 shadow-sm"
+                      : "bg-white/80 text-gray-600 border-orange-200/80 hover:border-brand-400 hover:text-gray-900"
+                      }`}
                   >
                     {f.label}
                   </button>
@@ -662,11 +731,10 @@ export default function HomePage() {
                 <Link
                   key={report.id}
                   href={`/track?ref=${report.trackingRef}`}
-                  className={`group relative overflow-hidden rounded-[1.75rem] border transition-all duration-300 hover:-translate-y-1 flex flex-col justify-between ${
-                    isFeatured
-                      ? "lg:col-span-12 bg-gray-950 text-white border-gray-800 p-7 sm:p-10 shadow-2xl"
-                      : "lg:col-span-4 bg-white border-orange-100 p-6 shadow-card hover:shadow-card-hover hover:border-brand-300"
-                  }`}
+                  className={`group relative overflow-hidden rounded-[1.75rem] border transition-all duration-300 hover:-translate-y-1 flex flex-col justify-between ${isFeatured
+                    ? "lg:col-span-12 bg-gray-950 text-white border-gray-800 p-7 sm:p-10 shadow-2xl"
+                    : "lg:col-span-4 bg-white border-orange-100 p-6 shadow-card hover:shadow-card-hover hover:border-brand-300"
+                    }`}
                 >
                   {isFeatured && (
                     <div
@@ -680,31 +748,27 @@ export default function HomePage() {
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div className="flex items-center gap-3">
                         <span
-                          className={`w-10 h-10 rounded-xl flex items-center justify-center ${
-                            isFeatured
-                              ? "bg-brand-500/20 border border-brand-500/30"
-                              : "bg-cream-200 border border-orange-100 group-hover:bg-brand-50"
-                          }`}
+                          className={`w-10 h-10 rounded-xl flex items-center justify-center ${isFeatured
+                            ? "bg-brand-500/20 border border-brand-500/30"
+                            : "bg-cream-200 border border-orange-100 group-hover:bg-brand-50"
+                            }`}
                         >
                           <CategoryIcon
                             category={report.categoryKey}
-                            className={`w-5 h-5 ${
-                              isFeatured ? "text-brand-400" : "text-brand-500"
-                            }`}
+                            className={`w-5 h-5 ${isFeatured ? "text-brand-400" : "text-brand-500"
+                              }`}
                           />
                         </span>
                         <div>
                           <span
-                            className={`text-xs font-semibold block ${
-                              isFeatured ? "text-white" : "text-gray-900"
-                            }`}
+                            className={`text-xs font-semibold block ${isFeatured ? "text-white" : "text-gray-900"
+                              }`}
                           >
                             {report.category}
                           </span>
                           <span
-                            className={`text-[11px] font-mono ${
-                              isFeatured ? "text-gray-400" : "text-gray-400"
-                            }`}
+                            className={`text-[11px] font-mono ${isFeatured ? "text-gray-400" : "text-gray-400"
+                              }`}
                           >
                             {report.trackingRef}
                           </span>
@@ -712,11 +776,10 @@ export default function HomePage() {
                       </div>
 
                       <span
-                        className={`badge ${
-                          isFeatured
-                            ? "bg-brand-500/20 text-brand-300 border border-brand-500/30"
-                            : report.statusStyle
-                        }`}
+                        className={`badge ${isFeatured
+                          ? "bg-brand-500/20 text-brand-300 border border-brand-500/30"
+                          : report.statusStyle
+                          }`}
                       >
                         <span
                           className={`w-1.5 h-1.5 rounded-full ${report.statusDot}`}
@@ -740,46 +803,41 @@ export default function HomePage() {
                           </span>
                         )}
                         <h3
-                          className={`font-heading font-bold leading-snug transition-colors ${
-                            isFeatured
-                              ? "text-2xl sm:text-3xl text-white group-hover:text-brand-300"
-                              : "text-xl text-gray-900 group-hover:text-brand-600"
-                          }`}
+                          className={`font-heading font-bold leading-snug transition-colors ${isFeatured
+                            ? "text-2xl sm:text-3xl text-white group-hover:text-brand-300"
+                            : "text-xl text-gray-900 group-hover:text-brand-600"
+                            }`}
                         >
                           {report.title}
                         </h3>
                       </div>
 
                       <div
-                        className={`rounded-2xl p-4 border space-y-1.5 ${
-                          isFeatured
-                            ? "lg:col-span-5 bg-white/[0.04] border-white/10"
-                            : "bg-cream-100/90 border-orange-100/80"
-                        }`}
+                        className={`rounded-2xl p-4 border space-y-1.5 ${isFeatured
+                          ? "lg:col-span-5 bg-white/[0.04] border-white/10"
+                          : "bg-cream-100/90 border-orange-100/80"
+                          }`}
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span
-                            className={`inline-flex items-center gap-1 text-[10px] font-mono uppercase tracking-wider ${
-                              isFeatured ? "text-brand-300" : "text-brand-700"
-                            }`}
+                            className={`inline-flex items-center gap-1 text-[10px] font-mono uppercase tracking-wider ${isFeatured ? "text-brand-300" : "text-brand-700"
+                              }`}
                           >
                             <Quote className="w-3 h-3" />
                             Citizen Voice
                           </span>
                           <span
-                            className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
-                              isFeatured
-                                ? "bg-amber-500/20 text-amber-300"
-                                : "bg-amber-100 text-amber-800"
-                            }`}
+                            className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${isFeatured
+                              ? "bg-amber-500/20 text-amber-300"
+                              : "bg-amber-100 text-amber-800"
+                              }`}
                           >
                             {report.emotionBadge}
                           </span>
                         </div>
                         <p
-                          className={`text-xs sm:text-sm italic leading-relaxed ${
-                            isFeatured ? "text-gray-200" : "text-gray-700 line-clamp-2"
-                          }`}
+                          className={`text-xs sm:text-sm italic leading-relaxed ${isFeatured ? "text-gray-200" : "text-gray-700 line-clamp-2"
+                            }`}
                         >
                           &ldquo;{report.citizenQuote}&rdquo;
                         </p>
@@ -789,11 +847,10 @@ export default function HomePage() {
 
                   {/* Bottom Meta Row */}
                   <div
-                    className={`relative z-10 mt-6 pt-4 border-t flex items-center justify-between gap-3 text-xs ${
-                      isFeatured
-                        ? "border-white/10 text-gray-400"
-                        : "border-gray-100 text-gray-500"
-                    }`}
+                    className={`relative z-10 mt-6 pt-4 border-t flex items-center justify-between gap-3 text-xs ${isFeatured
+                      ? "border-white/10 text-gray-400"
+                      : "border-gray-100 text-gray-500"
+                      }`}
                   >
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 min-w-0">
                       <span className="inline-flex items-center gap-1.5 truncate">
@@ -808,21 +865,19 @@ export default function HomePage() {
 
                     <div className="flex items-center gap-2.5 shrink-0">
                       <span
-                        className={`inline-flex items-center gap-1.5 font-semibold px-3 py-1 rounded-full ${
-                          isFeatured
-                            ? "bg-white/10 text-white"
-                            : "bg-cream-100 text-gray-700 border border-cream-300"
-                        }`}
+                        className={`inline-flex items-center gap-1.5 font-semibold px-3 py-1 rounded-full ${isFeatured
+                          ? "bg-white/10 text-white"
+                          : "bg-cream-100 text-gray-700 border border-cream-300"
+                          }`}
                       >
                         <Users className="w-3.5 h-3.5 text-brand-500" />
                         {report.clusterCount}
                       </span>
                       <span
-                        className={`w-9 h-9 rounded-full flex items-center justify-center transition-all duration-200 ${
-                          isFeatured
-                            ? "bg-brand-500 text-white group-hover:bg-brand-400"
-                            : "bg-cream-200 text-gray-700 group-hover:bg-brand-500 group-hover:text-white"
-                        }`}
+                        className={`w-9 h-9 rounded-full flex items-center justify-center transition-all duration-200 ${isFeatured
+                          ? "bg-brand-500 text-white group-hover:bg-brand-400"
+                          : "bg-cream-200 text-gray-700 group-hover:bg-brand-500 group-hover:text-white"
+                          }`}
                       >
                         <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-0.5" />
                       </span>
@@ -1012,19 +1067,17 @@ export default function HomePage() {
 
                   {/* Outer Ring (Active at Level 3) */}
                   <div
-                    className={`absolute inset-0 rounded-full border-2 border-dashed transition-all duration-700 ${
-                      impactLevel === 3
-                        ? "border-brand-500/75 bg-brand-500/5 scale-100 opacity-100"
-                        : "border-orange-200/60 scale-90 opacity-40"
-                    }`}
+                    className={`absolute inset-0 rounded-full border-2 border-dashed transition-all duration-700 ${impactLevel === 3
+                      ? "border-brand-500/75 bg-brand-500/5 scale-100 opacity-100"
+                      : "border-orange-200/60 scale-90 opacity-40"
+                      }`}
                   />
                   {/* Middle Ring (Active at Level 2+) */}
                   <div
-                    className={`absolute inset-7 rounded-full border-2 transition-all duration-700 ${
-                      impactLevel >= 2
-                        ? "border-brand-500/85 bg-brand-500/10 scale-100 opacity-100"
-                        : "border-orange-200/60 scale-90 opacity-45"
-                    }`}
+                    className={`absolute inset-7 rounded-full border-2 transition-all duration-700 ${impactLevel >= 2
+                      ? "border-brand-500/85 bg-brand-500/10 scale-100 opacity-100"
+                      : "border-orange-200/60 scale-90 opacity-45"
+                      }`}
                   />
                   {/* Inner Core (Always Active) */}
                   <div
@@ -1039,8 +1092,8 @@ export default function HomePage() {
                       {impactLevel === 1
                         ? "Voice"
                         : impactLevel === 2
-                        ? "Neighbours"
-                        : "Cluster"}
+                          ? "Neighbours"
+                          : "Cluster"}
                     </span>
                   </div>
                 </div>
@@ -1095,18 +1148,16 @@ export default function HomePage() {
                           setImpactLevel(tier.lvl);
                           setIsImpactPaused(true);
                         }}
-                        className={`w-full text-left rounded-2xl p-4 border transition-all duration-300 flex items-start gap-3.5 ${
-                          active
-                            ? "bg-white border-brand-400 shadow-card-hover ring-2 ring-brand-500/15"
-                            : "bg-white/60 border-orange-100 hover:bg-white"
-                        }`}
+                        className={`w-full text-left rounded-2xl p-4 border transition-all duration-300 flex items-start gap-3.5 ${active
+                          ? "bg-white border-brand-400 shadow-card-hover ring-2 ring-brand-500/15"
+                          : "bg-white/60 border-orange-100 hover:bg-white"
+                          }`}
                       >
                         <span
-                          className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 mt-0.5 transition-colors ${
-                            active
-                              ? "bg-brand-500 text-white"
-                              : "bg-cream-200 text-brand-600"
-                          }`}
+                          className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 mt-0.5 transition-colors ${active
+                            ? "bg-brand-500 text-white"
+                            : "bg-cream-200 text-brand-600"
+                            }`}
                         >
                           <TrendingUp className="w-4 h-4" />
                         </span>
@@ -1116,11 +1167,10 @@ export default function HomePage() {
                               {tier.title}
                             </p>
                             <span
-                              className={`text-[10px] font-semibold px-2.5 py-0.5 rounded-full ${
-                                active
-                                  ? "bg-brand-50 text-brand-700 border border-brand-200"
-                                  : "bg-gray-100 text-gray-600"
-                              }`}
+                              className={`text-[10px] font-semibold px-2.5 py-0.5 rounded-full ${active
+                                ? "bg-brand-50 text-brand-700 border border-brand-200"
+                                : "bg-gray-100 text-gray-600"
+                                }`}
                             >
                               {tier.badge}
                             </span>

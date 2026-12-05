@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useMemo } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -11,6 +11,10 @@ import {
   ChevronDown,
   ChevronUp,
   MapPin,
+  Building2,
+  ArrowRight,
+  CheckCircle2,
+  ClipboardList,
 } from "lucide-react";
 
 interface DepartmentBottleneck {
@@ -51,7 +55,6 @@ interface PendingEscalation {
   status: string;
   severity: number;
   departmentId: string | null;
-  mockWebhookId: string | null;
   actor: string;
   reason: string;
   createdAt: string;
@@ -61,9 +64,7 @@ interface PendingEscalation {
   slaDueAt: string | null;
   breachRisk: number | null;
   breachRiskBand: string | null;
-  breachRiskLabel: string;
   chronicRecurrence: boolean;
-  identityHidden: boolean;
 }
 
 interface ChronicHotspot {
@@ -74,69 +75,109 @@ interface ChronicHotspot {
   refs: string[];
 }
 
+export interface SupervisorReportSummary {
+  id: string;
+  trackingRef: string;
+  category: string;
+  subcategory?: string | null;
+  summary?: string | null;
+  structuredDescription: string;
+  locationText?: string | null;
+  address?: string | null;
+  departmentId?: string | null;
+  status: string;
+  severity: number;
+  escalationFlag?: boolean;
+  slaDueAt?: string | null;
+  breachRisk?: string | null;
+  breachRiskScore?: number | null;
+  slaRisk?: string | null;
+  chronicRecurrence?: boolean;
+  createdAt: string;
+}
+
+interface DepartmentOption {
+  department_id: string;
+  department_name: string;
+}
+
 interface SupervisorPanelProps {
+  reports?: SupervisorReportSummary[];
   onSweepComplete?: () => Promise<void> | void;
+  onOpenReport?: (reportIdOrRef: string) => void;
 }
 
-function getDeadlineStatusMeta(esc: PendingEscalation): {
-  label: "Overdue" | "At Risk" | "On Track";
-  badgeClass: string;
+type ActualDeadlineStatus = "Overdue" | "Due Soon" | "On Track";
+
+const DUE_SOON_WINDOW_MS = 48 * 60 * 60 * 1000;
+
+function getActualDeadlineInfo(
+  slaDueAt: string | null | undefined,
+  nowMs: number
+): {
+  status: ActualDeadlineStatus;
+  timeText: string;
+  msRemaining: number | null;
 } {
-  const dueMs = esc.slaDueAt ? new Date(esc.slaDueAt).getTime() : null;
-  const isOverdue =
-    esc.breachRiskBand === "BREACHED" || (dueMs !== null && dueMs < Date.now());
-  if (isOverdue) {
+  if (!slaDueAt) {
+    return { status: "On Track", timeText: "No deadline set", msRemaining: null };
+  }
+  const dueMs = new Date(slaDueAt).getTime();
+  if (Number.isNaN(dueMs)) {
+    return { status: "On Track", timeText: "No deadline set", msRemaining: null };
+  }
+  const diffMs = dueMs - nowMs;
+  const absHours = Math.max(1, Math.round(Math.abs(diffMs) / (60 * 60 * 1000)));
+  const absDays = Math.round(Math.abs(diffMs) / (24 * 60 * 60 * 1000));
+
+  const durationLabel =
+    absHours < 48 ? `${absHours} hour${absHours === 1 ? "" : "s"}` : `${absDays} day${absDays === 1 ? "" : "s"}`;
+
+  if (diffMs < 0) {
     return {
-      label: "Overdue",
-      badgeClass: "bg-red-100 text-red-800 border border-red-200",
+      status: "Overdue",
+      timeText: `Overdue by ${durationLabel}`,
+      msRemaining: diffMs,
     };
   }
-  if (
-    esc.breachRiskBand === "HIGH" ||
-    esc.breachRiskBand === "CRITICAL" ||
-    (esc.breachRisk ?? 0) >= 0.65
-  ) {
+  if (diffMs <= DUE_SOON_WINDOW_MS) {
     return {
-      label: "At Risk",
-      badgeClass: "bg-amber-100 text-amber-900 border border-amber-200",
+      status: "Due Soon",
+      timeText: `Due in ${durationLabel}`,
+      msRemaining: diffMs,
     };
   }
   return {
-    label: "On Track",
-    badgeClass: "bg-emerald-50 text-emerald-700 border border-emerald-200",
+    status: "On Track",
+    timeText: `Due in ${durationLabel}`,
+    msRemaining: diffMs,
   };
 }
 
-function getDepartmentStatusMeta(d: DepartmentBottleneck): {
-  label: "Overdue" | "At Risk" | "On Track";
-  badgeClass: string;
-} {
-  if (d.highRiskOpenCount > 0 && (d.avgLiveBreachRisk ?? 0) >= 0.85) {
-    return {
-      label: "Overdue",
-      badgeClass: "bg-red-100 text-red-800 border border-red-200",
-    };
+function getDeadlineBadgeClass(status: ActualDeadlineStatus): string {
+  if (status === "Overdue") {
+    return "bg-red-100 text-red-800 border border-red-200";
   }
-  if (d.highRiskOpenCount > 0 || d.historicalPredictedBreachRate >= 0.3) {
-    return {
-      label: "At Risk",
-      badgeClass: "bg-amber-100 text-amber-900 border border-amber-200",
-    };
+  if (status === "Due Soon") {
+    return "bg-amber-100 text-amber-900 border border-amber-200";
   }
-  return {
-    label: "On Track",
-    badgeClass: "bg-emerald-50 text-emerald-700 border border-emerald-200",
-  };
+  return "bg-emerald-50 text-emerald-700 border border-emerald-200";
 }
 
-export function SupervisorPanel({ onSweepComplete }: SupervisorPanelProps) {
+export function SupervisorPanel({
+  reports = [],
+  onSweepComplete,
+  onOpenReport,
+}: SupervisorPanelProps) {
   const [loading, setLoading] = useState(true);
   const [runningCron, setRunningCron] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [cronResult, setCronResult] = useState<string | null>(null);
   const [formulaDoc, setFormulaDoc] = useState("");
   const [queryDesc, setQueryDesc] = useState("");
-  const [showTechnicalNotes, setShowTechnicalNotes] = useState(false);
+  const [showInsights, setShowInsights] = useState(false);
+  const [showTechnicalDetails, setShowTechnicalDetails] = useState(false);
+  const [departments, setDepartments] = useState<DepartmentOption[]>([]);
   const [worstDepartments, setWorstDepartments] = useState<DepartmentBottleneck[]>(
     []
   );
@@ -152,15 +193,20 @@ export function SupervisorPanel({ onSweepComplete }: SupervisorPanelProps) {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(
-        `/api/sla/bottlenecks${forceRefresh ? "?refresh=true" : ""}`,
-        { cache: "no-store" }
-      );
-      const json = await res.json();
-      if (!res.ok || !json.success) {
-        throw new Error(json.error || "Failed to load supervisor insights");
+      const [slaRes, deptRes] = await Promise.all([
+        fetch(`/api/sla/bottlenecks${forceRefresh ? "?refresh=true" : ""}`, {
+          cache: "no-store",
+        }),
+        fetch("/api/mock/departments", { cache: "no-store" }),
+      ]);
+      const [slaJson, deptJson] = await Promise.all([
+        slaRes.json(),
+        deptRes.json(),
+      ]);
+      if (!slaRes.ok || !slaJson.success) {
+        throw new Error(slaJson.error || "Failed to load supervisor deadlines");
       }
-      const d = json.data;
+      const d = slaJson.data;
       setFormulaDoc(d.breachRiskFormula || "");
       setQueryDesc(d.queryDescription || "");
       setWorstDepartments(Array.isArray(d.worstDepartments) ? d.worstDepartments : []);
@@ -169,9 +215,12 @@ export function SupervisorPanel({ onSweepComplete }: SupervisorPanelProps) {
         Array.isArray(d.pendingEscalations) ? d.pendingEscalations : []
       );
       setChronicHotspots(Array.isArray(d.chronicHotspots) ? d.chronicHotspots : []);
+      if (deptRes.ok && deptJson.success && Array.isArray(deptJson.data)) {
+        setDepartments(deptJson.data);
+      }
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Failed to load supervisor insights"
+        err instanceof Error ? err.message : "Failed to load supervisor deadlines"
       );
     } finally {
       setLoading(false);
@@ -181,6 +230,198 @@ export function SupervisorPanel({ onSweepComplete }: SupervisorPanelProps) {
   useEffect(() => {
     loadInsights(false);
   }, [loadInsights]);
+
+  const deptNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const d of departments) {
+      map.set(d.department_id, d.department_name);
+    }
+    for (const d of worstDepartments) {
+      map.set(d.department_id, d.department_name);
+    }
+    return map;
+  }, [departments, worstDepartments]);
+
+  const nowMs = Date.now();
+
+  const activeReports = useMemo(
+    () =>
+      reports.filter((r) => r.status !== "RESOLVED" && r.status !== "CLOSED"),
+    [reports]
+  );
+
+  const summaryCounts = useMemo(() => {
+    let dueSoon = 0;
+    let overdue = 0;
+    for (const r of activeReports) {
+      const info = getActualDeadlineInfo(r.slaDueAt, nowMs);
+      if (info.status === "Overdue") overdue += 1;
+      else if (info.status === "Due Soon") dueSoon += 1;
+    }
+    return {
+      active: activeReports.length,
+      dueSoon,
+      overdue,
+    };
+  }, [activeReports, nowMs]);
+
+  const escalationByReportId = useMemo(() => {
+    const map = new Map<string, PendingEscalation>();
+    for (const esc of pendingEscalations) {
+      if (!map.has(esc.reportId)) map.set(esc.reportId, esc);
+    }
+    return map;
+  }, [pendingEscalations]);
+
+  // Prioritised list of complaints needing supervisor attention
+  const attentionList = useMemo(() => {
+    const seen = new Set<string>();
+    const items: Array<{
+      id: string;
+      trackingRef: string;
+      title: string;
+      departmentName: string;
+      location: string;
+      slaDueAt: string | null;
+      deadlineStatus: ActualDeadlineStatus;
+      timeText: string;
+      msRemaining: number | null;
+      attentionReason: string;
+      predictedRiskPct: number | null;
+      chronicRecurrence: boolean;
+    }> = [];
+
+    for (const r of activeReports) {
+      const info = getActualDeadlineInfo(r.slaDueAt, nowMs);
+      const esc = escalationByReportId.get(r.id);
+      const riskScore = r.breachRiskScore ?? esc?.breachRisk ?? null;
+      const riskBand = r.breachRisk || r.slaRisk || esc?.breachRiskBand || null;
+      const hasHighPredictedRisk =
+        (riskScore !== null && riskScore >= 0.7) ||
+        riskBand === "HIGH" ||
+        riskBand === "CRITICAL" ||
+        riskBand === "BREACHED";
+
+      const needsAttention =
+        info.status === "Overdue" ||
+        info.status === "Due Soon" ||
+        Boolean(esc) ||
+        Boolean(r.escalationFlag) ||
+        hasHighPredictedRisk;
+
+      if (!needsAttention) continue;
+      seen.add(r.id);
+
+      let attentionReason = "";
+      if (info.status === "Overdue") {
+        attentionReason = "Resolution deadline has passed and needs immediate follow-up.";
+      } else if (info.status === "Due Soon") {
+        attentionReason = "Approaching resolution deadline within 48 hours.";
+      } else if (esc?.reason) {
+        attentionReason = esc.reason;
+      } else if (r.escalationFlag) {
+        attentionReason = "Flagged for urgent supervisor attention.";
+      } else {
+        attentionReason = "Estimated high risk of missing upcoming deadline.";
+      }
+
+      const rawTitle =
+        r.summary ||
+        r.structuredDescription ||
+        (r.subcategory ? `${r.category} — ${r.subcategory}` : r.category);
+
+      items.push({
+        id: r.id,
+        trackingRef: r.trackingRef,
+        title: rawTitle,
+        departmentName:
+          (r.departmentId && deptNameById.get(r.departmentId)) ||
+          r.departmentId ||
+          "Unassigned",
+        location: r.locationText || r.address || "Location not specified",
+        slaDueAt: r.slaDueAt ?? null,
+        deadlineStatus: info.status,
+        timeText: info.timeText,
+        msRemaining: info.msRemaining,
+        attentionReason,
+        predictedRiskPct: riskScore !== null ? Math.round(riskScore * 100) : null,
+        chronicRecurrence: Boolean(r.chronicRecurrence || esc?.chronicRecurrence),
+      });
+    }
+
+    // Fallback: include any pendingEscalation whose report wasn't in activeReports
+    for (const esc of pendingEscalations) {
+      if (seen.has(esc.reportId)) continue;
+      const info = getActualDeadlineInfo(esc.slaDueAt, nowMs);
+      items.push({
+        id: esc.reportId,
+        trackingRef: esc.trackingRef,
+        title: esc.category || "Escalated Complaint",
+        departmentName:
+          (esc.departmentId && deptNameById.get(esc.departmentId)) ||
+          esc.departmentId ||
+          "Unassigned",
+        location: esc.locationText || "Location not specified",
+        slaDueAt: esc.slaDueAt,
+        deadlineStatus: info.status,
+        timeText: info.timeText,
+        msRemaining: info.msRemaining,
+        attentionReason: esc.reason,
+        predictedRiskPct:
+          esc.breachRisk !== null ? Math.round(esc.breachRisk * 100) : null,
+        chronicRecurrence: esc.chronicRecurrence,
+      });
+    }
+
+    const rank: Record<ActualDeadlineStatus, number> = {
+      Overdue: 0,
+      "Due Soon": 1,
+      "On Track": 2,
+    };
+
+    return items.sort((a, b) => {
+      if (rank[a.deadlineStatus] !== rank[b.deadlineStatus]) {
+        return rank[a.deadlineStatus] - rank[b.deadlineStatus];
+      }
+      if (a.msRemaining !== null && b.msRemaining !== null) {
+        return a.msRemaining - b.msRemaining;
+      }
+      if (a.msRemaining !== null) return -1;
+      if (b.msRemaining !== null) return 1;
+      return 0;
+    });
+  }, [activeReports, escalationByReportId, pendingEscalations, deptNameById, nowMs]);
+
+  // Simple Department Workload from live active complaints
+  const departmentWorkload = useMemo(() => {
+    const stats = new Map<
+      string,
+      { id: string; name: string; active: number; delayed: number }
+    >();
+
+    for (const r of activeReports) {
+      const deptId = r.departmentId || "UNASSIGNED";
+      const deptName =
+        (r.departmentId && deptNameById.get(r.departmentId)) ||
+        (r.departmentId ? r.departmentId : "Unassigned");
+      const entry = stats.get(deptId) || {
+        id: deptId,
+        name: deptName,
+        active: 0,
+        delayed: 0,
+      };
+      entry.active += 1;
+      const info = getActualDeadlineInfo(r.slaDueAt, nowMs);
+      if (info.status === "Overdue" || info.status === "Due Soon") {
+        entry.delayed += 1;
+      }
+      stats.set(deptId, entry);
+    }
+
+    return Array.from(stats.values()).sort(
+      (a, b) => b.delayed - a.delayed || b.active - a.active
+    );
+  }, [activeReports, deptNameById, nowMs]);
 
   async function runSlaSweep() {
     setRunningCron(true);
@@ -196,7 +437,7 @@ export function SupervisorPanel({ onSweepComplete }: SupervisorPanelProps) {
       }
       const s = json.data;
       setCronResult(
-        `Checked ${s.evaluatedCount} open complaints: ${s.highRiskCount} approaching or past deadline, ${s.escalationsCreated} new supervisor alert(s) created, ${s.chronicRecurrences} recurring area(s) flagged.`
+        `Checked ${s.evaluatedCount} active complaints: ${s.highRiskCount} need deadline attention, ${s.escalationsCreated} new supervisor alert(s) created.`
       );
       await loadInsights(false);
       await onSweepComplete?.();
@@ -216,8 +457,8 @@ export function SupervisorPanel({ onSweepComplete }: SupervisorPanelProps) {
             Supervisor SLA &amp; Deadlines
           </h1>
           <p className="text-sm text-gray-600 mt-1">
-            Monitor complaints approaching their resolution deadlines, overdue cases,
-            pending supervisor escalations, and department performance.
+            Track active complaint deadlines, see what is overdue or due soon, and
+            open cases that need supervisor action.
           </p>
         </div>
 
@@ -229,7 +470,7 @@ export function SupervisorPanel({ onSweepComplete }: SupervisorPanelProps) {
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-gray-200 text-xs font-semibold text-gray-700 hover:bg-cream-200"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
-            <span>Refresh Data</span>
+            <span>Refresh</span>
           </button>
           <button
             type="button"
@@ -239,7 +480,7 @@ export function SupervisorPanel({ onSweepComplete }: SupervisorPanelProps) {
           >
             <Activity className={`w-3.5 h-3.5 ${runningCron ? "animate-pulse" : ""}`} />
             <span>
-              {runningCron ? "Checking Deadlines..." : "Check Deadlines & Escalations"}
+              {runningCron ? "Checking Deadlines..." : "Check Deadlines Now"}
             </span>
           </button>
         </div>
@@ -256,263 +497,323 @@ export function SupervisorPanel({ onSweepComplete }: SupervisorPanelProps) {
         </div>
       )}
 
-      {/* Section 1: Cases Requiring Supervisor Attention / Pending Escalations */}
-      <div className="bg-white rounded-2xl shadow-card border border-red-100 p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 text-red-600" />
-            <h2 className="font-heading text-lg font-bold text-gray-900">
-              Cases Requiring Supervisor Attention
-            </h2>
+      {/* 3 Clear Summary Cards */}
+      <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="bg-white rounded-2xl shadow-card border border-gray-100 p-5 flex items-center justify-between">
+          <div>
+            <p className="text-xs font-medium text-gray-500">Active Complaints</p>
+            <p className="mt-1 text-2xl font-bold text-gray-900 tabular-nums">
+              {summaryCounts.active}
+            </p>
           </div>
-          <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-red-50 text-red-700 border border-red-200">
-            {pendingEscalations.length} open
+          <div className="w-10 h-10 rounded-2xl bg-brand-50 text-brand-600 flex items-center justify-center">
+            <ClipboardList className="w-5 h-5" />
+          </div>
+        </div>
+
+        <div className="bg-white rounded-2xl shadow-card border border-amber-100 p-5 flex items-center justify-between">
+          <div>
+            <p className="text-xs font-medium text-gray-500">Due Soon (48h)</p>
+            <p className="mt-1 text-2xl font-bold text-amber-700 tabular-nums">
+              {summaryCounts.dueSoon}
+            </p>
+          </div>
+          <div className="w-10 h-10 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center">
+            <Clock className="w-5 h-5" />
+          </div>
+        </div>
+
+        <div className="bg-white rounded-2xl shadow-card border border-red-100 p-5 flex items-center justify-between">
+          <div>
+            <p className="text-xs font-medium text-gray-500">Overdue</p>
+            <p className="mt-1 text-2xl font-bold text-red-600 tabular-nums">
+              {summaryCounts.overdue}
+            </p>
+          </div>
+          <div className="w-10 h-10 rounded-2xl bg-red-50 text-red-600 flex items-center justify-center">
+            <AlertTriangle className="w-5 h-5" />
+          </div>
+        </div>
+      </section>
+
+      {/* Prioritised List of Complaints Needing Attention */}
+      <section className="bg-white rounded-2xl shadow-card border border-gray-100 p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-heading text-lg font-bold text-gray-900">
+              Complaints Needing Attention
+            </h2>
+            <p className="text-xs text-gray-500">
+              Ordered by urgency: overdue cases first, followed by upcoming deadlines and supervisor alerts.
+            </p>
+          </div>
+          <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-cream-200 text-gray-800">
+            {attentionList.length} case{attentionList.length === 1 ? "" : "s"}
           </span>
         </div>
 
-        {pendingEscalations.length === 0 ? (
-          <p className="text-xs text-gray-500 py-4 text-center">
-            All complaints are currently on track with no pending supervisor alerts.
-          </p>
+        {attentionList.length === 0 ? (
+          <div className="py-8 text-center space-y-2">
+            <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto" />
+            <p className="text-sm font-medium text-gray-800">
+              All active complaints are on track.
+            </p>
+            <p className="text-xs text-gray-500">
+              No overdue cases, upcoming 48-hour deadlines, or open escalations.
+            </p>
+          </div>
         ) : (
           <div className="space-y-3">
-            {pendingEscalations.map((esc) => {
-              const statusMeta = getDeadlineStatusMeta(esc);
-              return (
-                <div
-                  key={esc.id}
-                  className="rounded-xl border border-gray-200 bg-cream-50/70 p-4 space-y-2"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-xs font-bold text-gray-900 bg-white px-2.5 py-0.5 rounded-lg border border-gray-200">
-                        {esc.trackingRef}
-                      </span>
-                      <span
-                        className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${statusMeta.badgeClass}`}
-                      >
-                        {statusMeta.label}
-                      </span>
-                      <span className="text-xs font-medium text-gray-700">
-                        {esc.category || "Civic Complaint"}
-                      </span>
-                      {esc.chronicRecurrence && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-purple-100 text-purple-800">
-                          <Flame className="w-3 h-3" /> Recurring Issue
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                      {esc.breachRisk != null && (
-                        <span className="px-2 py-0.5 rounded-full font-medium bg-amber-50 text-amber-900 border border-amber-200">
-                          Estimated delay risk: {Math.round(esc.breachRisk * 100)}% (estimate)
-                        </span>
-                      )}
-                      {esc.slaDueAt && (
-                        <span className="inline-flex items-center gap-1 text-gray-600 font-medium">
-                          <Clock className="w-3 h-3 text-brand-500" />
-                          Deadline: {new Date(esc.slaDueAt).toLocaleDateString("en-IN")}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-600">
-                    <span>
-                      Department:{" "}
-                      <span className="font-medium text-gray-800">
-                        {esc.departmentId || "Unassigned"}
-                      </span>
+            {attentionList.map((item) => (
+              <div
+                key={item.id}
+                className="rounded-xl border border-gray-200 bg-cream-50/60 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+              >
+                <div className="space-y-2 flex-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-xs font-bold text-gray-900 bg-white px-2.5 py-0.5 rounded-lg border border-gray-200">
+                      {item.trackingRef}
                     </span>
-                    {esc.locationText && (
-                      <span className="inline-flex items-center gap-1">
-                        <MapPin className="w-3 h-3 text-brand-500" />
-                        {esc.locationText}
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${getDeadlineBadgeClass(
+                        item.deadlineStatus
+                      )}`}
+                    >
+                      {item.deadlineStatus}
+                    </span>
+                    <span className="text-xs font-semibold text-gray-700">
+                      {item.timeText}
+                    </span>
+                    {item.chronicRecurrence && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-purple-100 text-purple-800">
+                        <Flame className="w-3 h-3" /> Recurring Area
+                      </span>
+                    )}
+                    {item.predictedRiskPct !== null && (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-white border border-gray-200 text-gray-600">
+                        Predicted delay risk: {item.predictedRiskPct}% (estimate)
                       </span>
                     )}
                   </div>
 
-                  <p className="text-xs text-gray-800">
-                    <span className="font-semibold text-gray-700">Reason for alert: </span>
-                    {esc.reason}
+                  <p className="text-sm font-semibold text-gray-900 line-clamp-1">
+                    {item.title}
+                  </p>
+
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-600">
+                    <span className="inline-flex items-center gap-1">
+                      <Building2 className="w-3.5 h-3.5 text-gray-400" />
+                      {item.departmentName}
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <MapPin className="w-3.5 h-3.5 text-brand-500" />
+                      {item.location}
+                    </span>
+                    {item.slaDueAt && (
+                      <span className="inline-flex items-center gap-1">
+                        <Clock className="w-3.5 h-3.5 text-gray-400" />
+                        Deadline: {new Date(item.slaDueAt).toLocaleDateString("en-IN")}
+                      </span>
+                    )}
+                  </div>
+
+                  <p className="text-xs text-gray-700">
+                    <span className="font-semibold">Why it needs attention: </span>
+                    {item.attentionReason}
                   </p>
                 </div>
-              );
-            })}
+
+                {onOpenReport && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenReport(item.id)}
+                    className="btn-secondary py-2 px-4 text-xs font-semibold shrink-0 self-start sm:self-center"
+                  >
+                    <span>Open &amp; Review</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            ))}
           </div>
         )}
-      </div>
+      </section>
 
-      {/* Section 2: Department Performance */}
-      <div className="bg-white rounded-2xl shadow-card border border-gray-100 p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="font-heading text-lg font-bold text-gray-900">
-              Department Performance
-            </h2>
-            <p className="text-xs text-gray-500 mt-0.5">
-              Current open workload and estimated deadline risk based on past resolution speed.
-            </p>
-          </div>
-          <span className="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
-            Estimates based on historical trends
-          </span>
+      {/* Simple Department Workload Section */}
+      <section className="bg-white rounded-2xl shadow-card border border-gray-100 p-5 space-y-4">
+        <div>
+          <h2 className="font-heading text-lg font-bold text-gray-900">
+            Department Workload
+          </h2>
+          <p className="text-xs text-gray-500">
+            Active and deadline-sensitive complaints currently assigned to each department.
+          </p>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="bg-cream-100 border-b border-gray-200 text-[11px] uppercase tracking-wider text-gray-600">
-                <th className="py-2.5 px-3">Department</th>
-                <th className="py-2.5 px-3">Status</th>
-                <th className="py-2.5 px-3">Open Cases</th>
-                <th className="py-2.5 px-3">At-Risk Open</th>
-                <th className="py-2.5 px-3">Typical Resolution</th>
-                <th className="py-2.5 px-3">Estimated Delay Rate</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100">
-              {worstDepartments.slice(0, 10).map((d) => {
-                const deptStatus = getDepartmentStatusMeta(d);
-                return (
-                  <tr key={d.department_id} className="hover:bg-cream-50">
-                    <td className="py-2.5 px-3 font-medium text-gray-900">
-                      {d.department_name}
-                    </td>
-                    <td className="py-2.5 px-3">
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${deptStatus.badgeClass}`}
-                      >
-                        {deptStatus.label}
-                      </span>
-                    </td>
-                    <td className="py-2.5 px-3">{d.openBacklogCount}</td>
-                    <td className="py-2.5 px-3 font-semibold text-amber-800">
-                      {d.highRiskOpenCount}
-                    </td>
-                    <td className="py-2.5 px-3 text-gray-700">
-                      ~{d.historicalMedianDays} days (up to {d.historicalMaxP90Days}d)
-                    </td>
-                    <td className="py-2.5 px-3 text-gray-700">
-                      {(d.historicalPredictedBreachRate * 100).toFixed(0)}% estimate
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* Section 3: Resolution Trends & Recurring Hotspots */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="bg-white rounded-2xl shadow-card border border-gray-100 p-5 space-y-3">
-          <div>
-            <h3 className="font-heading text-base font-bold text-gray-900">
-              Resolution Trends by Issue Type
-            </h3>
-            <p className="text-xs text-gray-500">
-              Categories taking longer than their target deadline (estimated from past cases).
-            </p>
-          </div>
-          <div className="space-y-2 max-h-80 overflow-y-auto">
-            {worstCategories.slice(0, 10).map((c) => (
+        {departmentWorkload.length === 0 ? (
+          <p className="text-xs text-gray-500 py-4 text-center">
+            No active complaints assigned to departments right now.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {departmentWorkload.map((dept) => (
               <div
-                key={c.benchmarkKey}
-                className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-cream-50 border border-gray-100 text-xs"
+                key={dept.id}
+                className="rounded-xl border border-gray-200 bg-cream-50/70 p-4 flex items-center justify-between gap-3"
               >
-                <div>
-                  <p className="font-semibold text-gray-900">{c.category}</p>
-                  <p className="text-[11px] text-gray-500">
-                    Typical: {c.median_resolution_days}d · Target deadline: {c.sla_days}d ({c.resolved_count} past cases)
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-gray-900 truncate">
+                    {dept.name}
+                  </p>
+                  <p className="text-[11px] text-gray-500 mt-0.5">
+                    {dept.active} active complaint{dept.active === 1 ? "" : "s"}
                   </p>
                 </div>
-                <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-900 border border-amber-200 shrink-0">
-                  {(c.predicted_breach_rate * 100).toFixed(0)}% delay est.
+                <span
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-semibold shrink-0 ${
+                    dept.delayed > 0
+                      ? "bg-amber-100 text-amber-900 border border-amber-200"
+                      : "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                  }`}
+                >
+                  {dept.delayed} delayed / due soon
                 </span>
               </div>
             ))}
           </div>
-        </div>
+        )}
+      </section>
 
-        <div className="bg-white rounded-2xl shadow-card border border-gray-100 p-5 space-y-3">
+      {/* Secondary Expandable Section: Department Insights */}
+      <section className="bg-white rounded-2xl shadow-card border border-gray-200 overflow-hidden">
+        <button
+          type="button"
+          onClick={() => setShowInsights((prev) => !prev)}
+          className="w-full px-5 py-4 flex items-center justify-between gap-3 text-left hover:bg-cream-50 transition-colors"
+        >
           <div>
-            <h3 className="font-heading text-base font-bold text-gray-900">
-              Recurring Issue Hotspots
-            </h3>
-            <p className="text-xs text-gray-500">
-              Areas with 3 or more similar complaints in the last 30 days.
+            <h2 className="font-heading text-base font-bold text-gray-900">
+              Department Insights
+            </h2>
+            <p className="text-xs text-gray-500 mt-0.5">
+              Historical resolution trends, recurring issue hotspots, and AI delay estimates.
             </p>
           </div>
-          {chronicHotspots.length === 0 ? (
-            <p className="text-xs text-gray-500 py-8 text-center">
-              No recurring area hotspots detected in open complaints.
-            </p>
+          {showInsights ? (
+            <ChevronUp className="w-5 h-5 text-gray-500 shrink-0" />
           ) : (
-            <div className="space-y-2">
-              {chronicHotspots.map((h) => (
-                <div
-                  key={`${h.categoryId}-${h.locality}`}
-                  className="p-3 rounded-xl bg-purple-50 border border-purple-200 text-xs flex items-center justify-between gap-2"
-                >
-                  <div>
-                    <p className="font-semibold text-purple-950">
-                      {h.category} — {h.locality}
-                    </p>
-                    <p className="text-[11px] text-purple-800">
-                      Complaints: {h.refs.join(", ")}
-                    </p>
-                  </div>
-                  <span className="px-2.5 py-0.5 rounded-full bg-white text-purple-900 font-bold border border-purple-200 shrink-0">
-                    {h.count} open
-                  </span>
-                </div>
-              ))}
-            </div>
+            <ChevronDown className="w-5 h-5 text-gray-500 shrink-0" />
           )}
-        </div>
-      </div>
+        </button>
 
-      {/* Expandable Technical & Formula Explanation */}
-      {(formulaDoc || queryDesc) && (
-        <div className="rounded-2xl border border-gray-200 bg-white overflow-hidden">
-          <button
-            type="button"
-            onClick={() => setShowTechnicalNotes((prev) => !prev)}
-            className="w-full px-5 py-3.5 flex items-center justify-between gap-3 text-left text-xs font-semibold text-gray-700 hover:bg-cream-50 transition-colors"
-          >
-            <span className="inline-flex items-center gap-2">
-              <Info className="w-4 h-4 text-brand-500" />
-              <span>How Deadline Risk Estimates Are Calculated (Technical Details)</span>
-            </span>
-            {showTechnicalNotes ? (
-              <ChevronUp className="w-4 h-4 text-gray-500" />
-            ) : (
-              <ChevronDown className="w-4 h-4 text-gray-500" />
-            )}
-          </button>
-          {showTechnicalNotes && (
-            <div className="px-5 pb-4 pt-1 border-t border-gray-100 text-xs text-gray-600 space-y-2">
-              <p className="text-[11px] font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-1.5 inline-block">
-                Note: All risk scores and breach rates are AI/statistical estimates, not confirmed outcomes.
-              </p>
-              {formulaDoc && (
-                <p>
-                  <span className="font-semibold text-gray-800">Formula: </span>
-                  {formulaDoc}
-                </p>
-              )}
-              {queryDesc && (
-                <p>
-                  <span className="font-semibold text-gray-800">Benchmark Query: </span>
-                  {queryDesc}
-                </p>
-              )}
+        {showInsights && (
+          <div className="px-5 pb-5 pt-2 border-t border-gray-100 space-y-5">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              {/* Historical Resolution Trends */}
+              <div className="space-y-2.5">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500">
+                  Historical Resolution Trends
+                </h3>
+                {worstCategories.length === 0 ? (
+                  <p className="text-xs text-gray-500">No historical benchmark data.</p>
+                ) : (
+                  <div className="space-y-2 max-h-64 overflow-y-auto">
+                    {worstCategories.slice(0, 8).map((c) => (
+                      <div
+                        key={c.benchmarkKey}
+                        className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-cream-50 border border-gray-100 text-xs"
+                      >
+                        <div>
+                          <p className="font-semibold text-gray-900">{c.category}</p>
+                          <p className="text-[11px] text-gray-500">
+                            Typical: {c.median_resolution_days}d · Target: {c.sla_days}d
+                          </p>
+                        </div>
+                        <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-50 text-amber-900 border border-amber-200 shrink-0">
+                          {(c.predicted_breach_rate * 100).toFixed(0)}% delay estimate
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Recurring Issue Hotspots */}
+              <div className="space-y-2.5">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500">
+                  Recurring Issue Hotspots
+                </h3>
+                {chronicHotspots.length === 0 ? (
+                  <p className="text-xs text-gray-500 bg-cream-50 rounded-xl p-4 border border-gray-100">
+                    No recurring area hotspots detected in open complaints.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {chronicHotspots.map((h) => (
+                      <div
+                        key={`${h.categoryId}-${h.locality}`}
+                        className="p-3 rounded-xl bg-purple-50 border border-purple-200 text-xs flex items-center justify-between gap-2"
+                      >
+                        <div>
+                          <p className="font-semibold text-purple-950">
+                            {h.category} — {h.locality}
+                          </p>
+                          <p className="text-[11px] text-purple-800">
+                            Complaints: {h.refs.join(", ")}
+                          </p>
+                        </div>
+                        <span className="px-2.5 py-0.5 rounded-full bg-white text-purple-900 font-bold border border-purple-200 shrink-0">
+                          {h.count} open
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
-          )}
-        </div>
-      )}
+
+            {/* Technical Details (Nested inside Department Insights) */}
+            {(formulaDoc || queryDesc) && (
+              <div className="rounded-xl border border-gray-200 bg-cream-50/70">
+                <button
+                  type="button"
+                  onClick={() => setShowTechnicalDetails((prev) => !prev)}
+                  className="w-full px-4 py-2.5 flex items-center justify-between text-xs font-semibold text-gray-700"
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <Info className="w-3.5 h-3.5 text-brand-500" />
+                    <span>Technical Details (Prediction Formula &amp; Query)</span>
+                  </span>
+                  {showTechnicalDetails ? (
+                    <ChevronUp className="w-3.5 h-3.5" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  )}
+                </button>
+                {showTechnicalDetails && (
+                  <div className="px-4 pb-3 pt-1 border-t border-gray-200/70 text-[11px] text-gray-600 space-y-1.5">
+                    <p className="text-amber-800 font-medium">
+                      All predicted delay risks are statistical estimates, not confirmed outcomes.
+                    </p>
+                    {formulaDoc && (
+                      <p>
+                        <span className="font-semibold text-gray-800">Formula: </span>
+                        {formulaDoc}
+                      </p>
+                    )}
+                    {queryDesc && (
+                      <p>
+                        <span className="font-semibold text-gray-800">Query: </span>
+                        {queryDesc}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
     </div>
   );
 }

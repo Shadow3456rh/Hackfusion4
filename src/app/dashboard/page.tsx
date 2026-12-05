@@ -611,7 +611,15 @@ export default function AuthorityDashboardPage() {
   const [trendRange, setTrendRange] = useState<TrendRange>("30d");
   const [showNotifications, setShowNotifications] = useState(false);
   const [notifTab, setNotifTab] = useState<"reports" | "alerts">("reports");
-  const [readNotifIds, setReadNotifIds] = useState<Record<string, boolean>>({});
+  const [readNotifIds, setReadNotifIds] = useState<Record<string, boolean>>(() => {
+    if (typeof window === "undefined") return {};
+    try {
+      const saved = window.localStorage.getItem("civitas_admin_read_notifs");
+      return saved ? (JSON.parse(saved) as Record<string, boolean>) : {};
+    } catch {
+      return {};
+    }
+  });
   const [mapSearch, setMapSearch] = useState("");
   const [mapCategoryFilter, setMapCategoryFilter] = useState<string>("ALL");
   const [mapStatusFilter, setMapStatusFilter] = useState<string>("ALL");
@@ -1432,6 +1440,26 @@ export default function AuthorityDashboardPage() {
       .slice(0, 10);
   }, [reports]);
 
+  const markVisibleNotificationsRead = useCallback(() => {
+    setReadNotifIds((prev) => {
+      const next: Record<string, boolean> = { ...prev };
+      recentReportNotifications.forEach((r) => {
+        next[r.id] = true;
+      });
+      alertNotifications.forEach((a) => {
+        next[a.id] = true;
+      });
+      if (typeof window !== "undefined") {
+        try {
+          window.localStorage.setItem("civitas_admin_read_notifs", JSON.stringify(next));
+        } catch {
+          // ignore storage quota errors
+        }
+      }
+      return next;
+    });
+  }, [recentReportNotifications, alertNotifications]);
+
   const unreadNotifCount = useMemo(() => {
     const newReports = recentReportNotifications.filter(
       (r) => !readNotifIds[r.id] && r.status === "RECEIVED"
@@ -2190,7 +2218,13 @@ export default function AuthorityDashboardPage() {
             <div className="relative">
               <button
                 type="button"
-                onClick={() => setShowNotifications((v) => !v)}
+                onClick={() => {
+                  const nextOpen = !showNotifications;
+                  setShowNotifications(nextOpen);
+                  if (nextOpen) {
+                    markVisibleNotificationsRead();
+                  }
+                }}
                 className="relative p-2 rounded-xl bg-cream-100 hover:bg-cream-200 text-gray-700 transition-colors border border-orange-100/80"
                 aria-label="Notifications"
               >
@@ -2218,32 +2252,12 @@ export default function AuthorityDashboardPage() {
                   />
                   <div className="fixed inset-x-3 top-[4.25rem] sm:inset-x-auto sm:absolute sm:right-0 sm:top-full sm:mt-2 sm:w-96 bg-white rounded-2xl shadow-drawer border border-gray-100 py-2 z-50">
                     <div className="px-4 py-2 border-b border-gray-100 flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-semibold text-gray-900">
-                          Notifications
-                        </span>
-                        {unreadNotifCount > 0 && (
-                          <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-brand-50 text-brand-600 font-semibold">
-                            {unreadNotifCount} new
-                          </span>
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const next: Record<string, boolean> = { ...readNotifIds };
-                          recentReportNotifications.forEach((r) => {
-                            next[r.id] = true;
-                          });
-                          alertNotifications.forEach((a) => {
-                            next[a.id] = true;
-                          });
-                          setReadNotifIds(next);
-                        }}
-                        className="text-[11px] text-brand-600 hover:text-brand-700 font-medium"
-                      >
-                        Mark all read
-                      </button>
+                      <span className="text-xs font-semibold text-gray-900">
+                        Notifications
+                      </span>
+                      <span className="text-[11px] text-gray-400">
+                        Latest reports &amp; alerts
+                      </span>
                     </div>
 
                     {/* Sub-tabs: New Reports vs Priority Alerts */}
@@ -3595,7 +3609,16 @@ export default function AuthorityDashboardPage() {
           )}
 
           {activeTab === "supervisor" && (
-            <SupervisorPanel onSweepComplete={loadDashboardData} />
+            <SupervisorPanel
+              reports={reports}
+              onSweepComplete={loadDashboardData}
+              onOpenReport={(reportIdOrRef) => {
+                const found = reports.find(
+                  (r) => r.id === reportIdOrRef || r.trackingRef === reportIdOrRef
+                );
+                if (found) openIncidentDrawer({ report: found });
+              }}
+            />
           )}
 
           {/* ============================================ */}

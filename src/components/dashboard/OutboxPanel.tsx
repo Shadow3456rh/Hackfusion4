@@ -13,6 +13,7 @@ import {
   XCircle,
   FlaskConical,
   Clock,
+  UserCheck,
 } from "lucide-react";
 
 interface OutboxNotification {
@@ -62,28 +63,34 @@ interface OutboxEscalation {
   createdAt: string;
 }
 
-type ActivityCategory = "assignment" | "notification" | "escalation";
-type ActivityOutcome = "Successful" | "Failed" | "Simulated";
+interface DepartmentOption {
+  department_id: string;
+  department_name: string;
+}
 
-interface UnifiedActivityItem {
+type ActivityCategory = "assignment" | "notification" | "escalation";
+type ActivityResult = "Recorded" | "Prepared (Simulated)" | "Failed";
+
+interface TimelineEntry {
   id: string;
   kind: ActivityCategory;
   title: string;
-  description: string;
+  summary: string;
   trackingRef: string | null;
-  target: string;
+  actorLabel: string;
+  targetLabel: string | null;
   timestamp: string;
-  outcome: ActivityOutcome;
+  result: ActivityResult;
   identityMasked: boolean;
   technicalDetails: Record<string, unknown>;
 }
 
-function describeWebhookEvent(eventType: string): string {
+function getWebhookTitle(eventType: string): string {
   const map: Record<string, string> = {
     WORK_ORDER_ROUTED: "Complaint assigned to department",
-    WORK_ORDER_OVERRIDE: "Officer updated complaint assignment or status",
-    STATUS_UPDATED: "Complaint status update sent to department",
-    SLA_ESCALATION: "Deadline escalation alert sent",
+    WORK_ORDER_OVERRIDE: "Complaint assignment or decision updated",
+    STATUS_UPDATED: "Complaint status updated",
+    SLA_ESCALATION: "Complaint escalated to supervisor",
     GRIEVANCE_CREATED: "New complaint registered",
   };
   return (
@@ -95,21 +102,21 @@ function describeWebhookEvent(eventType: string): string {
   );
 }
 
-function describeNotificationChannel(channel: string): string {
-  if (channel.includes("WHATSAPP")) return "WhatsApp notice prepared (simulated)";
-  if (channel.includes("EMAIL")) return "Email notice prepared (simulated)";
-  if (channel.includes("SMS")) return "SMS notice prepared (simulated)";
+function getNotificationTitle(channel: string): string {
+  if (channel.includes("WHATSAPP")) return "Citizen notification prepared (WhatsApp demo)";
+  if (channel.includes("EMAIL")) return "Citizen notification prepared (Email demo)";
+  if (channel.includes("SMS")) return "Citizen notification prepared (SMS demo)";
   return "Citizen notification prepared";
 }
 
-function getOutcomeBadge(outcome: ActivityOutcome) {
-  if (outcome === "Successful") {
+function getResultBadge(result: ActivityResult) {
+  if (result === "Recorded") {
     return {
       icon: <CheckCircle2 className="w-3.5 h-3.5" />,
       className: "bg-emerald-50 text-emerald-700 border border-emerald-200",
     };
   }
-  if (outcome === "Failed") {
+  if (result === "Failed") {
     return {
       icon: <XCircle className="w-3.5 h-3.5" />,
       className: "bg-red-50 text-red-700 border border-red-200",
@@ -121,6 +128,25 @@ function getOutcomeBadge(outcome: ActivityOutcome) {
   };
 }
 
+function getTimelineNodeStyle(kind: ActivityCategory) {
+  if (kind === "escalation") {
+    return {
+      icon: <ShieldAlert className="w-4 h-4 text-red-600" />,
+      bg: "bg-red-50 border-red-200",
+    };
+  }
+  if (kind === "notification") {
+    return {
+      icon: <Mail className="w-4 h-4 text-amber-700" />,
+      bg: "bg-amber-50 border-amber-200",
+    };
+  }
+  return {
+    icon: <Building2 className="w-4 h-4 text-brand-600" />,
+    bg: "bg-orange-50 border-orange-200",
+  };
+}
+
 export function OutboxPanel() {
   const [filterKind, setFilterKind] = useState<"all" | ActivityCategory>("all");
   const [search, setSearch] = useState("");
@@ -129,20 +155,30 @@ export function OutboxPanel() {
   const [notifications, setNotifications] = useState<OutboxNotification[]>([]);
   const [webhookEvents, setWebhookEvents] = useState<OutboxWebhookEvent[]>([]);
   const [escalations, setEscalations] = useState<OutboxEscalation[]>([]);
+  const [departments, setDepartments] = useState<DepartmentOption[]>([]);
   const [expandedTechIds, setExpandedTechIds] = useState<Record<string, boolean>>({});
 
   const loadActivity = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch("/api/outbox?limit=150", { cache: "no-store" });
-      const json = await res.json();
-      if (!res.ok || !json.success) {
+      const [outboxRes, deptRes] = await Promise.all([
+        fetch("/api/outbox?limit=150", { cache: "no-store" }),
+        fetch("/api/mock/departments", { cache: "no-store" }),
+      ]);
+      const [json, deptJson] = await Promise.all([
+        outboxRes.json(),
+        deptRes.json(),
+      ]);
+      if (!outboxRes.ok || !json.success) {
         throw new Error(json.error || "Failed to load system activity");
       }
       setNotifications(Array.isArray(json.notifications) ? json.notifications : []);
       setWebhookEvents(Array.isArray(json.webhookEvents) ? json.webhookEvents : []);
       setEscalations(Array.isArray(json.escalations) ? json.escalations : []);
+      if (deptRes.ok && deptJson.success && Array.isArray(deptJson.data)) {
+        setDepartments(deptJson.data);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load system activity");
     } finally {
@@ -154,28 +190,44 @@ export function OutboxPanel() {
     loadActivity();
   }, [loadActivity]);
 
-  const activities = useMemo<UnifiedActivityItem[]>(() => {
-    const list: UnifiedActivityItem[] = [];
+  const deptNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const d of departments) {
+      map.set(d.department_id, d.department_name);
+    }
+    return map;
+  }, [departments]);
+
+  const timeline = useMemo<TimelineEntry[]>(() => {
+    const entries: TimelineEntry[] = [];
 
     for (const w of webhookEvents) {
       const isFailed = w.status !== "DELIVERED" && w.status !== "SUCCESS";
-      const outcome: ActivityOutcome = isFailed
+      const result: ActivityResult = isFailed
         ? "Failed"
         : w.isRealContact
-        ? "Successful"
-        : "Simulated";
+        ? "Recorded"
+        : "Prepared (Simulated)";
 
-      list.push({
+      const deptName = w.departmentId
+        ? deptNameById.get(w.departmentId) || w.departmentId
+        : null;
+
+      entries.push({
         id: `wh-${w.id}`,
-        kind: "assignment",
-        title: describeWebhookEvent(w.eventType),
-        description: w.isRealContact
-          ? `Dispatched update for ${w.category || "complaint"} to department system.`
-          : `Simulated department dispatch for ${w.category || "complaint"} (demo mode — no external system called).`,
+        kind: w.eventType === "SLA_ESCALATION" ? "escalation" : "assignment",
+        title: getWebhookTitle(w.eventType),
+        summary: isFailed
+          ? `Could not complete dispatch for ${w.category || "complaint"}.`
+          : w.isRealContact
+          ? `Recorded and sent update for ${w.category || "complaint"}.`
+          : `Recorded in system log (simulated dispatch — no external system was called).`,
         trackingRef: w.trackingRef,
-        target: w.departmentId ? `Dept: ${w.departmentId}` : "Department System",
+        actorLabel:
+          w.eventType === "WORK_ORDER_OVERRIDE" ? "Officer" : "System",
+        targetLabel: deptName,
         timestamp: w.createdAt,
-        outcome,
+        result,
         identityMasked: w.identityHidden,
         technicalDetails: {
           type: "Webhook Event",
@@ -193,24 +245,25 @@ export function OutboxPanel() {
 
     for (const n of notifications) {
       const isFailed = n.status === "FAILED" || n.status === "ERROR";
-      const isMock = !n.isRealContact || n.channel.startsWith("MOCK");
-      const outcome: ActivityOutcome = isFailed
+      const isSimulated = !n.isRealContact || n.channel.startsWith("MOCK");
+      const result: ActivityResult = isFailed
         ? "Failed"
-        : isMock
-        ? "Simulated"
-        : "Successful";
+        : isSimulated
+        ? "Prepared (Simulated)"
+        : "Recorded";
 
-      list.push({
+      entries.push({
         id: `notif-${n.id}`,
         kind: "notification",
-        title: describeNotificationChannel(n.channel),
-        description: isMock
-          ? `Prepared (not actually delivered to real WhatsApp/email): "${n.body}"`
+        title: getNotificationTitle(n.channel),
+        summary: isSimulated
+          ? `Message prepared for preview only (not sent to real WhatsApp or email): "${n.body}"`
           : n.body,
         trackingRef: n.trackingRef,
-        target: `Recipient: ${n.recipient}`,
+        actorLabel: "System",
+        targetLabel: n.recipient,
         timestamp: n.createdAt,
-        outcome,
+        result,
         identityMasked: n.identityMasked,
         technicalDetails: {
           type: "Notification Outbox",
@@ -225,17 +278,22 @@ export function OutboxPanel() {
     }
 
     for (const e of escalations) {
-      const outcome: ActivityOutcome =
-        e.status === "FAILED" ? "Failed" : "Successful";
-      list.push({
+      const result: ActivityResult =
+        e.status === "FAILED" ? "Failed" : "Recorded";
+      const deptName = e.departmentId
+        ? deptNameById.get(e.departmentId) || e.departmentId
+        : "Supervisor Queue";
+
+      entries.push({
         id: `esc-${e.id}`,
         kind: "escalation",
-        title: `Supervisor escalation (${e.level})`,
-        description: e.reason,
+        title: `Complaint escalated to supervisor (${e.level})`,
+        summary: e.reason,
         trackingRef: e.trackingRef,
-        target: e.departmentId ? `Dept: ${e.departmentId}` : "Supervisor Queue",
+        actorLabel: e.actor === "HUMAN_OFFICER" ? "Officer" : "System",
+        targetLabel: deptName,
         timestamp: e.createdAt,
-        outcome,
+        result,
         identityMasked: false,
         technicalDetails: {
           type: "Escalation",
@@ -248,21 +306,31 @@ export function OutboxPanel() {
       });
     }
 
-    return list.sort(
+    return entries.sort(
       (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
     );
-  }, [webhookEvents, notifications, escalations]);
+  }, [webhookEvents, notifications, escalations, deptNameById]);
 
   const query = search.trim().toLowerCase();
-  const filteredActivities = useMemo(() => {
-    return activities.filter((item) => {
+  const filteredTimeline = useMemo(() => {
+    return timeline.filter((item) => {
       if (filterKind !== "all" && item.kind !== filterKind) return false;
       if (!query) return true;
-      return `${item.title} ${item.description} ${item.trackingRef ?? ""} ${item.target} ${item.outcome}`
+      return `${item.title} ${item.summary} ${item.trackingRef ?? ""} ${item.targetLabel ?? ""} ${item.actorLabel} ${item.result}`
         .toLowerCase()
         .includes(query);
     });
-  }, [activities, filterKind, query]);
+  }, [timeline, filterKind, query]);
+
+  const counts = useMemo(
+    () => ({
+      all: timeline.length,
+      assignment: timeline.filter((t) => t.kind === "assignment").length,
+      notification: timeline.filter((t) => t.kind === "notification").length,
+      escalation: timeline.filter((t) => t.kind === "escalation").length,
+    }),
+    [timeline]
+  );
 
   const toggleTech = (id: string) => {
     setExpandedTechIds((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -277,9 +345,9 @@ export function OutboxPanel() {
             System Activity
           </h1>
           <p className="text-sm text-gray-600 mt-1">
-            Chronological log of complaint assignments, prepared citizen notifications,
-            and supervisor escalations. Simulated actions are clearly marked and do not
-            send real emails or WhatsApp messages.
+            Chronological log of complaint assignments, prepared citizen notices, and
+            supervisor escalations. Simulated notifications are clearly marked and are not
+            sent to real phones or emails.
           </p>
         </div>
 
@@ -290,45 +358,32 @@ export function OutboxPanel() {
           className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white border border-gray-200 text-sm font-medium text-gray-700 hover:bg-cream-200 transition-colors self-start"
         >
           <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
-          <span>{loading ? "Refreshing..." : "Refresh Activity"}</span>
+          <span>{loading ? "Refreshing..." : "Refresh"}</span>
         </button>
       </div>
 
-      {/* Filter & Search Bar */}
-      <div className="bg-white rounded-2xl shadow-card border border-gray-100 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      {/* Simple Filter & Search Bar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex flex-wrap gap-2">
           {(
             [
-              { id: "all", label: `All Activity (${activities.length})`, icon: null },
-              {
-                id: "assignment",
-                label: `Assignments (${webhookEvents.length})`,
-                icon: <Building2 className="w-3.5 h-3.5" />,
-              },
-              {
-                id: "notification",
-                label: `Notifications (${notifications.length})`,
-                icon: <Mail className="w-3.5 h-3.5" />,
-              },
-              {
-                id: "escalation",
-                label: `Escalations (${escalations.length})`,
-                icon: <ShieldAlert className="w-3.5 h-3.5" />,
-              },
+              { id: "all", label: `All (${counts.all})` },
+              { id: "assignment", label: `Assignments (${counts.assignment})` },
+              { id: "notification", label: `Notifications (${counts.notification})` },
+              { id: "escalation", label: `Escalations (${counts.escalation})` },
             ] as const
           ).map((tab) => (
             <button
               key={tab.id}
               type="button"
               onClick={() => setFilterKind(tab.id)}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors ${
+              className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors ${
                 filterKind === tab.id
-                  ? "bg-brand-500 text-white"
-                  : "bg-cream-100 text-gray-700 hover:bg-cream-200"
+                  ? "bg-brand-500 text-white shadow-sm"
+                  : "bg-white border border-gray-200 text-gray-700 hover:bg-cream-200"
               }`}
             >
-              {tab.icon}
-              <span>{tab.label}</span>
+              {tab.label}
             </button>
           ))}
         </div>
@@ -338,7 +393,7 @@ export function OutboxPanel() {
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search complaint ID, department, action..."
-          className="sm:w-72 px-3.5 py-2 bg-cream-50 border border-gray-200 rounded-xl text-xs text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-brand-500"
+          className="sm:w-72 px-3.5 py-2 bg-white border border-gray-200 rounded-xl text-xs text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-brand-500"
         />
       </div>
 
@@ -348,87 +403,103 @@ export function OutboxPanel() {
         </div>
       )}
 
-      {/* Chronological Activity List */}
-      {filteredActivities.length === 0 ? (
+      {/* Chronological Timeline */}
+      {loading && timeline.length === 0 ? (
         <div className="bg-white rounded-2xl border border-gray-100 p-8 text-center text-sm text-gray-500">
-          No system activity matches the current filter.
+          Loading system activity...
+        </div>
+      ) : filteredTimeline.length === 0 ? (
+        <div className="bg-white rounded-2xl border border-gray-100 p-8 text-center text-sm text-gray-500">
+          No activity recorded for this filter.
         </div>
       ) : (
-        <div className="space-y-3">
-          {filteredActivities.map((item) => {
-            const outcomeMeta = getOutcomeBadge(item.outcome);
-            const isExpanded = Boolean(expandedTechIds[item.id]);
+        <div className="bg-white rounded-2xl shadow-card border border-gray-100 p-5 sm:p-6">
+          <div className="relative pl-7 space-y-6 before:content-[''] before:absolute before:left-[13px] before:top-2 before:bottom-2 before:w-px before:bg-orange-200/80">
+            {filteredTimeline.map((item) => {
+              const node = getTimelineNodeStyle(item.kind);
+              const resultMeta = getResultBadge(item.result);
+              const isExpanded = Boolean(expandedTechIds[item.id]);
 
-            return (
-              <div
-                key={item.id}
-                className="bg-white rounded-2xl shadow-card border border-gray-100 p-4 sm:p-5 space-y-2.5"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-semibold text-gray-900">
-                      {item.title}
-                    </span>
-                    {item.trackingRef && (
-                      <span className="px-2 py-0.5 rounded-lg bg-cream-200 text-[11px] font-mono font-semibold text-gray-800">
-                        {item.trackingRef}
-                      </span>
-                    )}
-                    <span className="text-xs text-gray-600">{item.target}</span>
-                    {item.identityMasked && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
-                        <Lock className="w-3 h-3" /> Privacy Protected
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-2.5 text-[11px]">
-                    <span
-                      className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-semibold ${outcomeMeta.className}`}
-                    >
-                      {outcomeMeta.icon}
-                      <span>{item.outcome}</span>
-                    </span>
-                    <span className="inline-flex items-center gap-1 text-gray-500">
-                      <Clock className="w-3 h-3" />
-                      {new Date(item.timestamp).toLocaleString("en-IN")}
-                    </span>
-                  </div>
-                </div>
-
-                <p className="text-xs text-gray-700 leading-relaxed">
-                  {item.description}
-                </p>
-
-                {/* Expandable Technical Details */}
-                <div className="pt-1">
-                  <button
-                    type="button"
-                    onClick={() => toggleTech(item.id)}
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-gray-500 hover:text-brand-600 transition-colors"
+              return (
+                <div key={item.id} className="relative">
+                  {/* Timeline Node Icon */}
+                  <span
+                    className={`absolute -left-7 top-0.5 w-7 h-7 rounded-full border flex items-center justify-center ${node.bg}`}
                   >
-                    {isExpanded ? (
-                      <>
-                        <ChevronUp className="w-3.5 h-3.5" />
-                        <span>Hide Technical Details</span>
-                      </>
-                    ) : (
-                      <>
-                        <ChevronDown className="w-3.5 h-3.5" />
-                        <span>Technical Details</span>
-                      </>
-                    )}
-                  </button>
+                    {node.icon}
+                  </span>
 
-                  {isExpanded && (
-                    <pre className="mt-2 p-3 rounded-xl bg-gray-900 text-gray-100 text-[11px] overflow-x-auto max-h-60">
-                      {JSON.stringify(item.technicalDetails, null, 2)}
-                    </pre>
-                  )}
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="text-sm font-semibold text-gray-900">
+                          {item.title}
+                        </h3>
+                        {item.trackingRef && (
+                          <span className="px-2 py-0.5 rounded-md bg-cream-200 text-[11px] font-mono font-semibold text-gray-800">
+                            {item.trackingRef}
+                          </span>
+                        )}
+                        {item.identityMasked && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-amber-50 text-amber-800 border border-amber-200">
+                            <Lock className="w-3 h-3" /> Privacy Masked
+                          </span>
+                        )}
+                      </div>
+
+                      <span
+                        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${resultMeta.className}`}
+                      >
+                        {resultMeta.icon}
+                        <span>{item.result}</span>
+                      </span>
+                    </div>
+
+                    <p className="text-xs text-gray-700 leading-relaxed">
+                      {item.summary}
+                    </p>
+
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-gray-500">
+                      <span className="inline-flex items-center gap-1">
+                        <UserCheck className="w-3 h-3 text-gray-400" />
+                        By: {item.actorLabel}
+                      </span>
+                      {item.targetLabel && (
+                        <span>To: {item.targetLabel}</span>
+                      )}
+                      <span className="inline-flex items-center gap-1">
+                        <Clock className="w-3 h-3 text-gray-400" />
+                        {new Date(item.timestamp).toLocaleString("en-IN")}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => toggleTech(item.id)}
+                        className="inline-flex items-center gap-1 font-semibold text-gray-500 hover:text-brand-600 transition-colors"
+                      >
+                        {isExpanded ? (
+                          <>
+                            <ChevronUp className="w-3.5 h-3.5" />
+                            <span>Hide Technical Details</span>
+                          </>
+                        ) : (
+                          <>
+                            <ChevronDown className="w-3.5 h-3.5" />
+                            <span>Technical Details</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+
+                    {isExpanded && (
+                      <pre className="mt-2 p-3 rounded-xl bg-gray-900 text-gray-100 text-[11px] overflow-x-auto max-h-60">
+                        {JSON.stringify(item.technicalDetails, null, 2)}
+                      </pre>
+                    )}
+                  </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
         </div>
       )}
     </div>

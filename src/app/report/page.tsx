@@ -232,6 +232,63 @@ export default function ReportIssuePage() {
     };
   }, []);
 
+  // Desktop-only keyboard shortcuts for voice recording & Enter-to-submit
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (typeof window === "undefined" || window.innerWidth < 768) return;
+
+      // Ctrl + Space: Start / Stop audio recording in Stage 1 or Stage 3
+      if (e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey && e.code === "Space") {
+        if ((stage === 1 || stage === 3) && !isTranscribing) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (isListening) stopListening();
+          else startListening();
+        }
+        return;
+      }
+
+      // Ctrl + Shift + Space: Pause recording while listening
+      if (e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && e.code === "Space") {
+        if ((stage === 1 || stage === 3) && isListening) {
+          e.preventDefault();
+          e.stopPropagation();
+          pauseListening();
+        }
+        return;
+      }
+
+      // Escape: End recording while listening
+      if ((e.key === "Escape" || e.code === "Escape") && isListening) {
+        e.preventDefault();
+        e.stopPropagation();
+        stopListening();
+        return;
+      }
+
+      // Enter in Stage 5 (Review): submit report when not editing or focused on a button
+      if (
+        e.key === "Enter" &&
+        !e.shiftKey &&
+        !e.altKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        stage === 5 &&
+        !isEditingPreview &&
+        !isSubmitting
+      ) {
+        const tag = (document.activeElement?.tagName || "").toUpperCase();
+        if (!["BUTTON", "INPUT", "TEXTAREA", "SELECT", "A"].includes(tag)) {
+          e.preventDefault();
+          void handleConfirmReport();
+        }
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown, { capture: true });
+    return () => window.removeEventListener("keydown", handleKeyDown, { capture: true });
+  });
+
   useEffect(() => {
     if (reportData && !isEditingPreview) {
       setEditDraft({
@@ -734,13 +791,12 @@ export default function ReportIssuePage() {
                 return (
                   <div key={s.step} className="flex items-center gap-1.5 shrink-0">
                     <span
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all ${
-                        isCurrent
-                          ? "bg-brand-500 text-white shadow-sm"
-                          : isDone
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all ${isCurrent
+                        ? "bg-brand-500 text-white shadow-sm"
+                        : isDone
                           ? "bg-brand-50 text-brand-700 border border-brand-200"
                           : "bg-white/70 text-gray-400 border border-gray-200"
-                      }`}
+                        }`}
                     >
                       {isDone ? (
                         <Check className="w-3 h-3" />
@@ -797,8 +853,8 @@ export default function ReportIssuePage() {
                     {detectedLanguage.code === "auto"
                       ? "Auto-Detect · All Indian Languages"
                       : detectedLanguage.nativeName !== detectedLanguage.name
-                      ? `Detected: ${detectedLanguage.name} (${detectedLanguage.nativeName})`
-                      : `Detected: ${detectedLanguage.name}`}
+                        ? `Detected: ${detectedLanguage.name} (${detectedLanguage.nativeName})`
+                        : `Detected: ${detectedLanguage.name}`}
                   </span>
                 </div>
               </div>
@@ -850,28 +906,31 @@ export default function ReportIssuePage() {
                   )}
                 </button>
 
-                <div className="space-y-2 max-w-md mx-auto">
-                  <p className="text-sm font-semibold text-gray-900">
-                    {isTranscribing
-                      ? "Transcribing speech with Whisper..."
-                      : isListening
-                      ? `Listening now... Speak in ${detectedLanguage.nativeName} (tap stop when done)`
-                      : isSpeechSupported
-                      ? "Tap the microphone & speak in Marathi, Hindi or English"
-                      : "Microphone not supported in this browser — type your complaint below"}
-                  </p>
-
-                  {/* Real-time Language Detection Badge While Speaking */}
-                  {isListening && (
-                    <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-brand-100 border border-brand-300 text-xs font-semibold text-brand-900 animate-pulse">
-                      <span className="w-2 h-2 rounded-full bg-red-500 animate-ping" />
-                      <span>
-                        Live Language: <strong>{detectedLanguage.name}</strong> ({detectedLanguage.nativeName})
-                        {detectedLanguage.confidence && detectedLanguage.confidence > 0.5
-                          ? ` · ${Math.round(detectedLanguage.confidence * 100)}% match`
-                          : ""}
-                      </span>
+                <div className="space-y-3 max-w-md mx-auto">
+                  {isTranscribing ? (
+                    <div className="py-1">
+                      <VoiceLoader
+                        size="md"
+                        label="Transcribing your voice — your text will appear below in a moment..."
+                      />
                     </div>
+                  ) : isListening ? (
+                    <div className="space-y-2.5">
+                      <VoiceLoader size="md" />
+                      <p className="text-sm font-semibold text-gray-900">
+                        Listening in {detectedLanguage.nativeName}...
+                      </p>
+                      <p className="text-xs text-gray-600">
+                        Speak naturally, then tap <span className="font-semibold text-gray-800">Pause</span> or{" "}
+                        <span className="font-semibold text-gray-800">Stop</span> to transcribe your words into the box below.
+                      </p>
+                    </div>
+                  ) : (
+                    <p className="text-sm font-semibold text-gray-900">
+                      {isSpeechSupported
+                        ? "Tap the microphone & speak in Marathi, Hindi or English"
+                        : "Microphone not supported in this browser — type your complaint below"}
+                    </p>
                   )}
 
                   {interimTranscript && (
@@ -907,9 +966,37 @@ export default function ReportIssuePage() {
                     </button>
                   </div>
                 )}
+
+                {/* Desktop-only Keyboard Shortcuts Hint */}
+                <div className="hidden md:flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 pt-2 text-[11px] text-gray-500">
+                  <span className="inline-flex items-center gap-1">
+                    <kbd className="px-1.5 py-0.5 rounded bg-white border border-gray-200 font-mono text-[10px] text-gray-700 shadow-2xs">
+                      Ctrl + Space
+                    </kbd>
+                    <span>Start / Stop mic</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <kbd className="px-1.5 py-0.5 rounded bg-white border border-gray-200 font-mono text-[10px] text-gray-700 shadow-2xs">
+                      Ctrl + Shift + Space
+                    </kbd>
+                    <span>Pause</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <kbd className="px-1.5 py-0.5 rounded bg-white border border-gray-200 font-mono text-[10px] text-gray-700 shadow-2xs">
+                      Esc
+                    </kbd>
+                    <span>End recording</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <kbd className="px-1.5 py-0.5 rounded bg-white border border-gray-200 font-mono text-[10px] text-gray-700 shadow-2xs">
+                      Enter
+                    </kbd>
+                    <span>Send report</span>
+                  </span>
+                </div>
               </div>
 
-              {/* Plain Textarea (Wispr Flow compatible, no autosubmit) */}
+              {/* Plain Textarea (Wispr Flow compatible, Enter to send, Shift+Enter for newline) */}
               <form onSubmit={handleStartAnalysis} className="space-y-4">
                 <div>
                   <label htmlFor="initial-report-text" className="block text-xs font-semibold text-gray-600 mb-1.5">
@@ -921,6 +1008,22 @@ export default function ReportIssuePage() {
                     autoFocus
                     value={initialInput}
                     onChange={(e) => setInitialInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (
+                        e.key === "Enter" &&
+                        !e.shiftKey &&
+                        !e.nativeEvent.isComposing
+                      ) {
+                        e.preventDefault();
+                        if (
+                          (initialInput.trim() || interimTranscript.trim()) &&
+                          !isProcessingAI &&
+                          !isTranscribing
+                        ) {
+                          void handleStartAnalysis();
+                        }
+                      }
+                    }}
                     placeholder="Describe the civic issue, how long it has persisted, and the exact locality or landmark..."
                     className="input-field text-sm sm:text-base resize-none"
                   />
@@ -1055,11 +1158,10 @@ export default function ReportIssuePage() {
                     onClick={() => (isListening ? stopListening() : startListening())}
                     disabled={isTranscribing || isProcessingAI}
                     aria-label="Voice reply"
-                    className={`px-4 py-3 rounded-xl border text-sm font-medium inline-flex items-center justify-center gap-2 shrink-0 disabled:opacity-60 ${
-                      isListening
-                        ? "bg-brand-500 text-white border-brand-500 animate-pulse"
-                        : "bg-cream-100 text-gray-800 border-orange-200 hover:bg-cream-200"
-                    }`}
+                    className={`px-4 py-3 rounded-xl border text-sm font-medium inline-flex items-center justify-center gap-2 shrink-0 disabled:opacity-60 ${isListening
+                      ? "bg-brand-500 text-white border-brand-500 animate-pulse"
+                      : "bg-cream-100 text-gray-800 border-orange-200 hover:bg-cream-200"
+                      }`}
                   >
                     {isTranscribing ? (
                       <Loader2 className="w-4 h-4 animate-spin" />
@@ -1070,8 +1172,8 @@ export default function ReportIssuePage() {
                       {isTranscribing
                         ? "Transcribing..."
                         : isListening
-                        ? "Stop & Transcribe"
-                        : "Speak Answer"}
+                          ? "Stop & Transcribe"
+                          : "Speak Answer"}
                     </span>
                   </button>
 
@@ -1270,13 +1372,12 @@ export default function ReportIssuePage() {
                 <div className="flex flex-wrap items-center gap-2">
                   {typeof reportData.confidence === "number" && (
                     <span
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-semibold ${
-                        previewDiagnostics.confidencePct >= 80
-                          ? "bg-emerald-50 border-emerald-200 text-emerald-700"
-                          : previewDiagnostics.confidencePct >= 65
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-semibold ${previewDiagnostics.confidencePct >= 80
+                        ? "bg-emerald-50 border-emerald-200 text-emerald-700"
+                        : previewDiagnostics.confidencePct >= 65
                           ? "bg-amber-50 border-amber-200 text-amber-800"
                           : "bg-red-50 border-red-200 text-red-700"
-                      }`}
+                        }`}
                     >
                       <Sparkles className="w-3.5 h-3.5" />
                       Confidence {previewDiagnostics.confidencePct}%
@@ -1498,11 +1599,10 @@ export default function ReportIssuePage() {
                         Category &amp; Department
                       </dt>
                       <dd
-                        className={`mt-0.5 text-xs font-semibold ${
-                          !previewDiagnostics.hasCategory || previewDiagnostics.isLowConfidence
-                            ? "text-amber-800"
-                            : "text-gray-900"
-                        }`}
+                        className={`mt-0.5 text-xs font-semibold ${!previewDiagnostics.hasCategory || previewDiagnostics.isLowConfidence
+                          ? "text-amber-800"
+                          : "text-gray-900"
+                          }`}
                       >
                         {getCategoryLabel(categoryKey)}
                         <span className="block font-normal text-gray-500 truncate">
@@ -1516,9 +1616,8 @@ export default function ReportIssuePage() {
                         Subcategory
                       </dt>
                       <dd
-                        className={`mt-0.5 text-xs font-semibold ${
-                          !previewDiagnostics.hasSubcategory ? "text-amber-700" : "text-gray-900"
-                        }`}
+                        className={`mt-0.5 text-xs font-semibold ${!previewDiagnostics.hasSubcategory ? "text-amber-700" : "text-gray-900"
+                          }`}
                       >
                         {reportData.subcategory || "Missing — tap Edit to select"}
                       </dd>
@@ -1529,9 +1628,8 @@ export default function ReportIssuePage() {
                         Location
                       </dt>
                       <dd
-                        className={`mt-0.5 text-xs font-semibold flex items-start gap-1 ${
-                          !previewDiagnostics.hasLocation ? "text-amber-700" : "text-gray-900"
-                        }`}
+                        className={`mt-0.5 text-xs font-semibold flex items-start gap-1 ${!previewDiagnostics.hasLocation ? "text-amber-700" : "text-gray-900"
+                          }`}
                       >
                         <MapPin className="w-3.5 h-3.5 text-brand-500 shrink-0 mt-0.5" />
                         <span>
@@ -1545,9 +1643,8 @@ export default function ReportIssuePage() {
                         Duration
                       </dt>
                       <dd
-                        className={`mt-0.5 text-xs font-semibold ${
-                          !previewDiagnostics.hasDuration ? "text-amber-700" : "text-gray-900"
-                        }`}
+                        className={`mt-0.5 text-xs font-semibold ${!previewDiagnostics.hasDuration ? "text-amber-700" : "text-gray-900"
+                          }`}
                       >
                         {reportData.durationText || "Not specified"}
                       </dd>
