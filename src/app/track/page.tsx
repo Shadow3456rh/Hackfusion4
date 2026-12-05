@@ -271,6 +271,7 @@ export default function TrackReportPage() {
     transcript,
     interimTranscript,
     isListening,
+    isTranscribing,
     isSupported: isSpeechSupported,
     error: speechError,
     selectedLanguage: speechLanguage,
@@ -1286,10 +1287,12 @@ export default function TrackReportPage() {
                     ))}
                   </select>
                 </div>
-                {isListening && (
+                {(isListening || isTranscribing) && (
                   <span className="text-xs text-brand-700 font-semibold flex items-center gap-1.5 animate-pulse">
                     <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-ping" />
-                    Listening in {detectedChatLang.nativeName}...
+                    {isTranscribing
+                      ? "Transcribing speech..."
+                      : `Listening in ${detectedChatLang.nativeName}...`}
                   </span>
                 )}
               </div>
@@ -1302,9 +1305,11 @@ export default function TrackReportPage() {
                 <button
                   type="button"
                   onClick={handleToggleVoice}
-                  disabled={!isSpeechSupported && !isListening}
+                  disabled={(!isSpeechSupported && !isListening) || isTranscribing}
                   title={
-                    isListening
+                    isTranscribing
+                      ? "Transcribing audio..."
+                      : isListening
                       ? "Stop listening"
                       : isSpeechSupported
                       ? "Speak your query"

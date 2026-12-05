@@ -1,64 +1,51 @@
 "use client";
-import { useState, useEffect, useCallback, useRef, useMemo } from "react";
+
+import { useState, useEffect, useRef, useCallback } from "react";
 import {
   detectIndianLanguage,
   getDetectedLanguageByCode,
-  DetectedLanguage,
+  type DetectedLanguage,
   INDIAN_LOCALE_BY_CODE,
 } from "@/lib/ai/detectLanguage";
 
-interface ISpeechRecognitionAlternative {
+// Minimal browser Web Speech API fallback typings for browsers without MediaRecorder
+interface BrowserSpeechRecognitionAlternative {
   transcript: string;
-  confidence: number;
 }
 
-interface ISpeechRecognitionResult {
-  readonly isFinal: boolean;
-  readonly length: number;
-  [index: number]: ISpeechRecognitionAlternative;
+interface BrowserSpeechRecognitionResult {
+  isFinal: boolean;
+  0: BrowserSpeechRecognitionAlternative;
 }
 
-interface ISpeechRecognitionResultList {
-  readonly length: number;
-  [index: number]: ISpeechRecognitionResult;
+interface BrowserSpeechRecognitionEvent {
+  resultIndex: number;
+  results: ArrayLike<BrowserSpeechRecognitionResult>;
 }
 
-interface ISpeechRecognitionEvent extends Event {
-  readonly resultIndex: number;
-  readonly results: ISpeechRecognitionResultList;
+interface BrowserSpeechRecognitionErrorEvent {
+  error: string;
 }
 
-interface ISpeechRecognitionErrorEvent extends Event {
-  readonly error: string;
-  readonly message: string;
-}
-
-interface ISpeechRecognition extends EventTarget {
-  lang: string;
+interface BrowserSpeechRecognitionInstance {
   continuous: boolean;
   interimResults: boolean;
   maxAlternatives: number;
-  onresult: ((event: ISpeechRecognitionEvent) => void) | null;
-  onerror: ((event: ISpeechRecognitionErrorEvent) => void) | null;
+  lang: string;
+  onstart: (() => void) | null;
+  onresult: ((event: BrowserSpeechRecognitionEvent) => void) | null;
+  onerror: ((event: BrowserSpeechRecognitionErrorEvent) => void) | null;
   onend: (() => void) | null;
-  start(): void;
-  stop(): void;
-  abort(): void;
-}
-
-type SpeechRecognitionConstructor = new () => ISpeechRecognition;
-
-declare global {
-  interface Window {
-    SpeechRecognition?: SpeechRecognitionConstructor;
-    webkitSpeechRecognition?: SpeechRecognitionConstructor;
-  }
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
 }
 
 export interface SpeechRecognitionHook {
   transcript: string;
   interimTranscript: string;
   isListening: boolean;
+  isTranscribing: boolean;
   isSupported: boolean;
   error: string | null;
   detectedLanguage: DetectedLanguage;
@@ -72,311 +59,357 @@ export interface SpeechRecognitionHook {
 }
 
 export interface UseSpeechRecognitionOptions {
-  language?: string; // 'auto' or 'hi-IN', 'mr-IN', 'en-IN', 'ta-IN', etc.
+  language?: string; // "auto" or "hi", "mr", "en", "hi-IN", "mr-IN", etc.
   continuous?: boolean;
   autoAdapt?: boolean;
 }
 
-const INDIAN_SPEECH_LANGS = new Set([
-  "en-IN",
-  "hi-IN",
-  "mr-IN",
-  "ta-IN",
-  "te-IN",
-  "kn-IN",
-  "ml-IN",
-  "bn-IN",
-  "gu-IN",
-  "pa-IN",
-  "or-IN",
-  "ur-IN",
-]);
+const MIME_CANDIDATES = [
+  "audio/webm;codecs=opus",
+  "audio/webm",
+  "audio/mp4",
+  "audio/ogg;codecs=opus",
+];
 
-function resolveInitialSpeechLang(lang: string): string {
-  if (lang && lang !== "auto") return lang;
-  if (typeof navigator !== "undefined" && navigator.language) {
-    if (INDIAN_SPEECH_LANGS.has(navigator.language)) {
-      return navigator.language;
-    }
-    const prefix = navigator.language.split("-")[0];
-    if (prefix === "hi") return "hi-IN";
-    if (prefix === "mr") return "mr-IN";
-    if (prefix === "ta") return "ta-IN";
-    if (prefix === "te") return "te-IN";
-    if (prefix === "bn") return "bn-IN";
-    if (prefix === "gu") return "gu-IN";
-    if (prefix === "kn") return "kn-IN";
-    if (prefix === "ml") return "ml-IN";
-    if (prefix === "pa") return "pa-IN";
-    if (prefix === "ur") return "ur-IN";
+function pickSupportedMimeType(): string {
+  if (typeof MediaRecorder === "undefined" || typeof MediaRecorder.isTypeSupported !== "function") {
+    return "";
   }
-  return "en-IN";
+  return MIME_CANDIDATES.find((mime) => MediaRecorder.isTypeSupported(mime)) || "";
 }
 
+function resolveSpeechLocale(lang: string): string {
+  if (!lang || lang === "auto") return "hi-IN";
+  if (lang.includes("-")) return lang;
+  return getDetectedLanguageByCode(lang).speechLang || "hi-IN";
+}
+
+function getBrowserSpeechConstructor(): (new () => BrowserSpeechRecognitionInstance) | null {
+  if (typeof window === "undefined") return null;
+  const win = window as unknown as Record<string, unknown>;
+  const Ctor = win.SpeechRecognition || win.webkitSpeechRecognition;
+  return typeof Ctor === "function"
+    ? (Ctor as new () => BrowserSpeechRecognitionInstance)
+    : null;
+}
+
+/**
+ * Multilingual voice intake hook backed by MediaRecorder + Groq Whisper (/api/transcribe),
+ * with automatic fallback to browser Web Speech API when MediaRecorder is unavailable.
+ */
 export function useSpeechRecognition(
   options: UseSpeechRecognitionOptions = {}
 ): SpeechRecognitionHook {
-  const {
-    language: initialLanguage = "auto",
-    continuous = true,
-    autoAdapt = true,
-  } = options;
+  const { language = "auto", continuous = true } = options;
 
-  const [selectedLanguage, setSelectedLanguageState] = useState<string>(initialLanguage);
   const [transcript, setTranscript] = useState("");
   const [interimTranscript, setInterimTranscript] = useState("");
   const [isListening, setIsListening] = useState(false);
+  const [isTranscribing, setIsTranscribing] = useState(false);
+  const [isSupported, setIsSupported] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [selectedLanguage, setSelectedLanguage] = useState<string>(language);
+  const [detectedLanguage, setDetectedLanguage] = useState<DetectedLanguage>(
+    language === "auto"
+      ? INDIAN_LOCALE_BY_CODE.auto
+      : getDetectedLanguageByCode(language)
+  );
 
-  const recognitionRef = useRef<ISpeechRecognition | null>(null);
-  const shouldRestartRef = useRef(false);
-  const isStartingRef = useRef(false);
-  const activeLangRef = useRef<string>("en-IN");
-  const selectedLangRef = useRef<string>(initialLanguage);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+  const cancelledStartRef = useRef(false);
+  const discardAudioRef = useRef(false);
+  const browserRecognitionRef = useRef<BrowserSpeechRecognitionInstance | null>(null);
 
-  const isSupported =
-    typeof window !== "undefined" &&
-    ("SpeechRecognition" in window || "webkitSpeechRecognition" in window);
+  const selectedLanguageRef = useRef(selectedLanguage);
+  selectedLanguageRef.current = selectedLanguage;
 
-  // Compute live detected language from combined speech buffer
-  const detectedLanguage = useMemo(() => {
-    const combined = `${transcript} ${interimTranscript}`.trim();
-    if (!combined) {
-      if (selectedLanguage && selectedLanguage !== "auto") {
-        return getDetectedLanguageByCode(selectedLanguage);
-      }
-      return INDIAN_LOCALE_BY_CODE.auto;
-    }
-    return detectIndianLanguage(combined);
-  }, [transcript, interimTranscript, selectedLanguage]);
+  const hasMediaRecorder = useCallback(() => {
+    return (
+      typeof window !== "undefined" &&
+      typeof MediaRecorder !== "undefined" &&
+      Boolean(navigator.mediaDevices?.getUserMedia)
+    );
+  }, []);
 
-  // Keep ref synchronized
   useEffect(() => {
-    selectedLangRef.current = selectedLanguage;
-  }, [selectedLanguage]);
+    setIsSupported(hasMediaRecorder() || Boolean(getBrowserSpeechConstructor()));
+  }, [hasMediaRecorder]);
 
-  // Safely stop existing recognition
-  const safeStop = useCallback(() => {
-    if (recognitionRef.current) {
-      try {
-        recognitionRef.current.onresult = null;
-        recognitionRef.current.onerror = null;
-        recognitionRef.current.onend = null;
-        recognitionRef.current.stop();
-      } catch {
-        // Ignore stop error
-      }
-      recognitionRef.current = null;
+  useEffect(() => {
+    if (selectedLanguage && selectedLanguage !== "auto") {
+      setDetectedLanguage(getDetectedLanguageByCode(selectedLanguage));
+    } else if (!transcript.trim()) {
+      setDetectedLanguage(INDIAN_LOCALE_BY_CODE.auto);
+    }
+  }, [selectedLanguage, transcript]);
+
+  const stopMediaStream = useCallback(() => {
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((track) => track.stop());
+      mediaStreamRef.current = null;
     }
   }, []);
 
-  // Create and configure a SpeechRecognition instance
-  const setupRecognition = useCallback(
-    (targetLang: string) => {
-      if (!isSupported) return null;
-      const SpeechRecognitionCtor =
-        window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (!SpeechRecognitionCtor) return null;
-
-      const recognition = new SpeechRecognitionCtor();
-      recognition.lang = targetLang;
-      recognition.continuous = continuous;
-      recognition.interimResults = true;
-      recognition.maxAlternatives = 1;
-
-      activeLangRef.current = targetLang;
-
-      recognition.onresult = (event: ISpeechRecognitionEvent) => {
-        let interim = "";
-        let finalChunk = "";
-
-        for (let i = event.resultIndex; i < event.results.length; i++) {
-          const result = event.results[i];
-          if (result.isFinal) {
-            finalChunk += result[0].transcript + " ";
-          } else {
-            interim += result[0].transcript;
-          }
-        }
-
-        if (finalChunk) {
-          setTranscript((prev) => prev + finalChunk);
-        }
-        setInterimTranscript(interim);
-
-        // Auto-adaptation: if in 'auto' mode and an Indian language is strongly detected
-        if (autoAdapt && selectedLangRef.current === "auto") {
-          const sample = (finalChunk || interim).trim();
-          if (sample) {
-            const detected = detectIndianLanguage(sample);
-            if (
-              detected.code !== "auto" &&
-              detected.code !== "en" &&
-              detected.speechLang &&
-              detected.speechLang !== activeLangRef.current &&
-              (detected.confidence ?? 0) >= 0.8
-            ) {
-              // Seamlessly adapt speech recognizer locale without clearing transcript
-              activeLangRef.current = detected.speechLang;
-              if (recognitionRef.current && shouldRestartRef.current) {
-                try {
-                  recognitionRef.current.stop();
-                } catch {
-                  // Handled in onend
-                }
-              }
-            }
-          }
-        }
-      };
-
-      recognition.onerror = (event: ISpeechRecognitionErrorEvent) => {
-        switch (event.error) {
-          case "not-allowed":
-            setError(
-              "Microphone permission denied. Please allow microphone access in your browser settings."
-            );
-            shouldRestartRef.current = false;
-            setIsListening(false);
-            break;
-          case "no-speech":
-            // Normal silence interval, keep listening
-            break;
-          case "network":
-            setError("Network issue. Voice recognition requires an active internet connection.");
-            break;
-          case "aborted":
-            break;
-          default:
-            console.warn("[Speech] Notice:", event.error);
-        }
-      };
-
-      recognition.onend = () => {
-        setInterimTranscript("");
-        isStartingRef.current = false;
-
-        if (shouldRestartRef.current) {
-          try {
-            // Determine language for restart
-            let target = activeLangRef.current;
-            if (selectedLangRef.current !== "auto") {
-              target = selectedLangRef.current;
-            }
-            const nextInstance = setupRecognition(target);
-            if (nextInstance) {
-              nextInstance.start();
-              recognitionRef.current = nextInstance;
-              setIsListening(true);
-            } else {
-              setIsListening(false);
-            }
-          } catch {
-            setIsListening(false);
-          }
-        } else {
-          setIsListening(false);
-        }
-      };
-
-      return recognition;
-    },
-    [isSupported, continuous, autoAdapt]
-  );
-
-  const startListening = useCallback(() => {
-    if (!isSupported) {
-      setError(
-        "Voice works best in Chrome or Edge. You can still type your statement."
-      );
+  const uploadAudioToWhisper = useCallback(async (audioBlob: Blob) => {
+    if (audioBlob.size < 100) {
       return;
     }
 
+    setIsTranscribing(true);
     setError(null);
-    shouldRestartRef.current = true;
-
-    // Clean up any stale session
-    safeStop();
-
-    const targetLang =
-      selectedLangRef.current !== "auto"
-        ? selectedLangRef.current
-        : resolveInitialSpeechLang(selectedLangRef.current);
-
-    const recognition = setupRecognition(targetLang);
-    if (!recognition) return;
 
     try {
-      isStartingRef.current = true;
-      recognition.start();
-      recognitionRef.current = recognition;
-      setIsListening(true);
-    } catch (e) {
-      console.warn("[Speech] Start warning:", e);
-      setIsListening(false);
-      isStartingRef.current = false;
+      const formData = new FormData();
+      const extension = audioBlob.type.includes("mp4")
+        ? "m4a"
+        : audioBlob.type.includes("ogg")
+        ? "ogg"
+        : "webm";
+      formData.append("file", audioBlob, `recording.${extension}`);
+      formData.append("language", selectedLanguageRef.current || "auto");
+
+      const res = await fetch("/api/transcribe", {
+        method: "POST",
+        body: formData,
+      });
+
+      const json = (await res.json().catch(() => null)) as {
+        success?: boolean;
+        error?: string;
+        data?: {
+          text?: string;
+          language?: string;
+          detectedLanguage?: DetectedLanguage;
+        };
+      } | null;
+
+      if (!res.ok || !json?.success) {
+        setError(
+          json?.error || "Voice transcription failed. Please try again or type your message."
+        );
+        return;
+      }
+
+      const text = (json.data?.text || "").trim();
+      if (!text) {
+        setError("No speech was detected in that recording. Please try speaking clearly.");
+        return;
+      }
+
+      setTranscript((prev) => (prev ? `${prev.trim()} ${text}` : text));
+      if (json.data?.detectedLanguage) {
+        setDetectedLanguage(json.data.detectedLanguage);
+      } else {
+        setDetectedLanguage(detectIndianLanguage(text));
+      }
+    } catch {
+      setError("Network error while transcribing audio. Please check your connection.");
+    } finally {
+      setIsTranscribing(false);
     }
-  }, [isSupported, safeStop, setupRecognition]);
+  }, []);
+
+  const startBrowserFallback = useCallback(() => {
+    const SpeechCtor = getBrowserSpeechConstructor();
+    if (!SpeechCtor) {
+      setIsSupported(false);
+      setError("Voice input is not supported in this browser. Please type your complaint.");
+      return;
+    }
+
+    const recognition = new SpeechCtor();
+    recognition.continuous = continuous;
+    recognition.interimResults = true;
+    recognition.maxAlternatives = 1;
+    recognition.lang = resolveSpeechLocale(selectedLanguageRef.current);
+
+    recognition.onstart = () => {
+      setIsListening(true);
+      setError(null);
+    };
+
+    recognition.onresult = (event) => {
+      let interim = "";
+      let finalChunk = "";
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const res = event.results[i];
+        const part = res[0]?.transcript || "";
+        if (res.isFinal) {
+          finalChunk += `${part} `;
+        } else {
+          interim += part;
+        }
+      }
+
+      if (finalChunk.trim()) {
+        const cleaned = finalChunk.trim();
+        setTranscript((prev) => (prev ? `${prev.trim()} ${cleaned}` : cleaned));
+        setDetectedLanguage(detectIndianLanguage(cleaned));
+      }
+      setInterimTranscript(interim.trim());
+    };
+
+    recognition.onerror = (event) => {
+      if (event.error === "aborted" || event.error === "no-speech") return;
+      setError(
+        event.error === "not-allowed"
+          ? "Microphone access was denied. Please allow microphone permission."
+          : `Speech recognition error: ${event.error}`
+      );
+      setIsListening(false);
+    };
+
+    recognition.onend = () => {
+      setIsListening(false);
+      setInterimTranscript("");
+    };
+
+    browserRecognitionRef.current = recognition;
+    recognition.start();
+  }, [continuous]);
+
+  const startListening = useCallback(() => {
+    if (isListening || isTranscribing) return;
+    setError(null);
+    setInterimTranscript("");
+    cancelledStartRef.current = false;
+    discardAudioRef.current = false;
+
+    if (!hasMediaRecorder()) {
+      startBrowserFallback();
+      return;
+    }
+
+    void (async () => {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        if (cancelledStartRef.current) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
+
+        const mimeType = pickSupportedMimeType();
+        const recorder = mimeType
+          ? new MediaRecorder(stream, { mimeType })
+          : new MediaRecorder(stream);
+
+        mediaStreamRef.current = stream;
+        mediaRecorderRef.current = recorder;
+        audioChunksRef.current = [];
+
+        recorder.ondataavailable = (event: BlobEvent) => {
+          if (event.data && event.data.size > 0) {
+            audioChunksRef.current.push(event.data);
+          }
+        };
+
+        recorder.onerror = () => {
+          setError("Microphone recording error. Please try again.");
+          setIsListening(false);
+          stopMediaStream();
+        };
+
+        recorder.onstop = () => {
+          setIsListening(false);
+          stopMediaStream();
+          const chunks = audioChunksRef.current;
+          audioChunksRef.current = [];
+          mediaRecorderRef.current = null;
+
+          if (discardAudioRef.current) {
+            discardAudioRef.current = false;
+            return;
+          }
+
+          const blobType = recorder.mimeType || mimeType || "audio/webm";
+          const audioBlob = new Blob(chunks, { type: blobType });
+          void uploadAudioToWhisper(audioBlob);
+        };
+
+        recorder.start(250);
+        setIsListening(true);
+      } catch (err) {
+        const domErr = err as { name?: string };
+        if (domErr?.name === "NotAllowedError" || domErr?.name === "PermissionDeniedError") {
+          setError("Microphone access denied. Please allow mic permission in your browser.");
+        } else if (domErr?.name === "NotFoundError") {
+          setError("No microphone found on this device.");
+        } else {
+          setError("Could not start microphone recording. Please try typing your message.");
+        }
+        setIsListening(false);
+        stopMediaStream();
+      }
+    })();
+  }, [
+    isListening,
+    isTranscribing,
+    hasMediaRecorder,
+    startBrowserFallback,
+    stopMediaStream,
+    uploadAudioToWhisper,
+  ]);
 
   const stopListening = useCallback(() => {
-    shouldRestartRef.current = false;
-    isStartingRef.current = false;
-    safeStop();
-    setIsListening(false);
+    cancelledStartRef.current = true;
+
+    const recorder = mediaRecorderRef.current;
+    if (recorder && recorder.state !== "inactive") {
+      recorder.stop();
+    } else {
+      stopMediaStream();
+      setIsListening(false);
+    }
+
+    if (browserRecognitionRef.current) {
+      try {
+        browserRecognitionRef.current.stop();
+      } catch {
+        // ignore already stopped
+      }
+      browserRecognitionRef.current = null;
+    }
     setInterimTranscript("");
-  }, [safeStop]);
+  }, [stopMediaStream]);
 
   const pauseListening = useCallback(() => {
-    shouldRestartRef.current = false;
-    if (recognitionRef.current) {
-      try {
-        recognitionRef.current.stop();
-      } catch {
-        // ignore
-      }
-    }
-    setIsListening(false);
-  }, []);
+    stopListening();
+  }, [stopListening]);
 
   const resetTranscript = useCallback(() => {
     setTranscript("");
     setInterimTranscript("");
+    setError(null);
+    if (selectedLanguageRef.current === "auto") {
+      setDetectedLanguage(INDIAN_LOCALE_BY_CODE.auto);
+    }
   }, []);
 
-  // Seamlessly update language and re-bind if currently active
-  const setSelectedLanguage = useCallback(
-    (newLang: string) => {
-      setSelectedLanguageState(newLang);
-      selectedLangRef.current = newLang;
-
-      if (newLang !== "auto") {
-        activeLangRef.current = newLang;
-      }
-
-      if (isListening && recognitionRef.current) {
-        shouldRestartRef.current = true;
-        try {
-          recognitionRef.current.stop();
-        } catch {
-          // Handled in onend
-        }
-      }
-    },
-    [isListening]
-  );
-
-  // Cleanup on unmount
   useEffect(() => {
     return () => {
-      shouldRestartRef.current = false;
-      safeStop();
+      cancelledStartRef.current = true;
+      discardAudioRef.current = true;
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+        mediaRecorderRef.current.stop();
+      }
+      stopMediaStream();
+      if (browserRecognitionRef.current) {
+        try {
+          browserRecognitionRef.current.abort();
+        } catch {
+          // ignore
+        }
+      }
     };
-  }, [safeStop]);
+  }, [stopMediaStream]);
 
   return {
     transcript,
     interimTranscript,
     isListening,
+    isTranscribing,
     isSupported,
     error,
     detectedLanguage,

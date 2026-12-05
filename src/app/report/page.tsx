@@ -21,6 +21,7 @@ import {
   Quote,
   Sparkles,
   Copy,
+  Loader2,
 } from "lucide-react";
 import Header from "@/components/layout/Header";
 import { CategoryIcon } from "@/components/ui/CategoryIcon";
@@ -160,8 +161,10 @@ export default function ReportIssuePage() {
     transcript,
     interimTranscript,
     isListening,
+    isTranscribing,
     isSupported: isSpeechSupported,
     error: speechError,
+    detectedLanguage: hookDetectedLanguage,
     selectedLanguage: speechLanguage,
     setSelectedLanguage: setSpeechLanguage,
     startListening,
@@ -181,6 +184,9 @@ export default function ReportIssuePage() {
     // 2. Sample from active input fields and speech
     const sample = `${initialInput} ${followUpInput} ${interimTranscript}`.trim();
     if (sample) return detectIndianLanguage(sample);
+    if (hookDetectedLanguage?.code && hookDetectedLanguage.code !== "auto") {
+      return hookDetectedLanguage;
+    }
     if (speechLanguage && speechLanguage !== "auto") {
       return getDetectedLanguageByCode(speechLanguage);
     }
@@ -191,6 +197,7 @@ export default function ReportIssuePage() {
     initialInput,
     followUpInput,
     interimTranscript,
+    hookDetectedLanguage,
     speechLanguage,
     reportData?.language,
   ]);
@@ -830,10 +837,13 @@ export default function ReportIssuePage() {
                 <button
                   type="button"
                   onClick={() => (isListening ? stopListening() : startListening())}
-                  aria-label={isListening ? "Stop recording" : "Start voice recording"}
-                  className={isListening ? "mic-button-active w-20 h-20" : "mic-button w-20 h-20"}
+                  disabled={isTranscribing}
+                  aria-label={isListening ? "Stop recording" : isTranscribing ? "Transcribing audio" : "Start voice recording"}
+                  className={isListening ? "mic-button-active w-20 h-20" : "mic-button w-20 h-20 disabled:opacity-60"}
                 >
-                  {isListening ? (
+                  {isTranscribing ? (
+                    <Loader2 className="w-8 h-8 animate-spin" />
+                  ) : isListening ? (
                     <Square className="w-7 h-7 fill-current" />
                   ) : (
                     <Mic className="w-8 h-8" />
@@ -842,11 +852,13 @@ export default function ReportIssuePage() {
 
                 <div className="space-y-2 max-w-md mx-auto">
                   <p className="text-sm font-semibold text-gray-900">
-                    {isListening
-                      ? `Listening now... Speak in ${detectedLanguage.nativeName}`
+                    {isTranscribing
+                      ? "Transcribing speech with Whisper..."
+                      : isListening
+                      ? `Listening now... Speak in ${detectedLanguage.nativeName} (tap stop when done)`
                       : isSpeechSupported
-                      ? "Tap the microphone & speak in any Indian language"
-                      : "Voice works best in Chrome or Edge — type or use keyboard mic below"}
+                      ? "Tap the microphone & speak in Marathi, Hindi or English"
+                      : "Microphone not supported in this browser — type your complaint below"}
                   </p>
 
                   {/* Real-time Language Detection Badge While Speaking */}
@@ -1041,15 +1053,26 @@ export default function ReportIssuePage() {
                   <button
                     type="button"
                     onClick={() => (isListening ? stopListening() : startListening())}
+                    disabled={isTranscribing || isProcessingAI}
                     aria-label="Voice reply"
-                    className={`px-4 py-3 rounded-xl border text-sm font-medium inline-flex items-center justify-center gap-2 shrink-0 ${
+                    className={`px-4 py-3 rounded-xl border text-sm font-medium inline-flex items-center justify-center gap-2 shrink-0 disabled:opacity-60 ${
                       isListening
                         ? "bg-brand-500 text-white border-brand-500 animate-pulse"
                         : "bg-cream-100 text-gray-800 border-orange-200 hover:bg-cream-200"
                     }`}
                   >
-                    <Mic className="w-4 h-4" />
-                    <span>{isListening ? "Listening..." : "Speak Answer"}</span>
+                    {isTranscribing ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Mic className="w-4 h-4" />
+                    )}
+                    <span>
+                      {isTranscribing
+                        ? "Transcribing..."
+                        : isListening
+                        ? "Stop & Transcribe"
+                        : "Speak Answer"}
+                    </span>
                   </button>
 
                   <input
