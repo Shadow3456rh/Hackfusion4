@@ -121,6 +121,7 @@ export default function ReportIssuePage() {
   const [extractionModel, setExtractionModel] = useState<string | null>(null);
   const [copiedRef, setCopiedRef] = useState(false);
   const [showPrintReport, setShowPrintReport] = useState(false);
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
 
   const [editDraft, setEditDraft] = useState({
@@ -619,6 +620,11 @@ export default function ReportIssuePage() {
 
   const handleConfirmReport = async () => {
     if (!reportData || isSubmitting) return;
+    if (photos.length === 0) {
+      setStatusError("Please attach at least one photo before submitting.");
+      setStage(4);
+      return;
+    }
     setStatusError(null);
     setIsSubmitting(true);
 
@@ -1210,13 +1216,13 @@ export default function ReportIssuePage() {
             <section className="card p-6 sm:p-8 space-y-6 animate-fade-slide">
               <div>
                 <span className="text-xs font-mono uppercase tracking-widest text-brand-600 font-semibold">
-                  Step 4 of 6 · Optional Context
+                  Step 4 of 6 · Location &amp; Required Photo
                 </span>
                 <h2 className="mt-1 text-2xl sm:text-3xl font-heading font-bold text-gray-900">
                   Location &amp; Photo Evidence
                 </h2>
                 <p className="mt-1 text-sm text-gray-600">
-                  Confirm where this happened or attach a photo. Both are optional—skip anytime.
+                  Confirm where this happened and attach at least one photo of the issue.
                 </p>
               </div>
 
@@ -1275,7 +1281,8 @@ export default function ReportIssuePage() {
                   <div className="flex items-center gap-2">
                     <Camera className="w-4 h-4 text-brand-500" />
                     <span className="text-sm font-semibold text-gray-900">
-                      Photo Evidence (Optional)
+                      Photo Evidence <span className="text-red-500">*</span>{" "}
+                      <span className="text-xs font-normal text-gray-500">(Required)</span>
                     </span>
                   </div>
                   <input
@@ -1307,7 +1314,11 @@ export default function ReportIssuePage() {
                   </button>
                 </div>
 
-                {photos.length > 0 && (
+                {photos.length === 0 ? (
+                  <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200/80 rounded-xl px-3.5 py-2.5">
+                    Please attach at least 1 photo to continue to review.
+                  </p>
+                ) : (
                   <div className="flex flex-wrap gap-3">
                     {photos.map((url, idx) => (
                       <div key={`${url}-${idx}`} className="relative group">
@@ -1315,7 +1326,8 @@ export default function ReportIssuePage() {
                         <img
                           src={url}
                           alt={`Evidence ${idx + 1}`}
-                          className="w-24 h-20 object-cover rounded-xl border border-gray-200"
+                          onClick={() => setLightboxUrl(url)}
+                          className="w-24 h-20 object-cover rounded-xl border border-gray-200 cursor-zoom-in hover:opacity-90 transition-opacity"
                         />
                         <button
                           type="button"
@@ -1345,6 +1357,7 @@ export default function ReportIssuePage() {
                 <button
                   type="button"
                   onClick={() => setStage(5)}
+                  disabled={photos.length === 0 || isUploadingPhoto}
                   className="btn-primary px-7 py-3 text-sm"
                 >
                   <span>Review Report</span>
@@ -1718,7 +1731,8 @@ export default function ReportIssuePage() {
                           key={`${url}-${idx}`}
                           src={url}
                           alt={`Evidence ${idx + 1}`}
-                          className="w-28 h-24 object-cover rounded-xl border border-gray-200"
+                          onClick={() => setLightboxUrl(url)}
+                          className="w-28 h-24 object-cover rounded-xl border border-gray-200 cursor-zoom-in hover:opacity-90 transition-opacity"
                         />
                       ))}
                     </div>
@@ -1894,7 +1908,8 @@ export default function ReportIssuePage() {
                           key={`${url}-${idx}`}
                           src={url}
                           alt={`Evidence ${idx + 1}`}
-                          className="w-20 h-16 object-cover rounded-lg border border-gray-200"
+                          onClick={() => setLightboxUrl(url)}
+                          className="w-20 h-16 object-cover rounded-lg border border-gray-200 cursor-zoom-in hover:opacity-90 transition-opacity"
                         />
                       ))}
                     </div>
@@ -1911,15 +1926,9 @@ export default function ReportIssuePage() {
                   <Printer className="w-4 h-4" />
                   <span>Print Report</span>
                 </button>
-                <Link
-                  href={`/track?ref=${encodeURIComponent(trackingRef)}`}
-                  className="btn-primary py-2.5 px-5 text-sm"
-                >
-                  <span>Track Report</span>
+                <Link href="/my-reports" className="btn-primary py-2.5 px-5 text-sm">
+                  <span>My Reports</span>
                   <ArrowRight className="w-4 h-4" />
-                </Link>
-                <Link href="/my-reports" className="btn-secondary py-2.5 px-4 text-sm">
-                  My Reports
                 </Link>
                 <button
                   type="button"
@@ -1958,6 +1967,30 @@ export default function ReportIssuePage() {
           )}
         </div>
       </main>
+
+      {lightboxUrl && (
+        <div
+          className="fixed inset-0 z-[60] bg-black/80 flex items-center justify-center p-4"
+          onClick={() => setLightboxUrl(null)}
+        >
+          <div className="relative max-w-3xl max-h-[85vh]" onClick={(e) => e.stopPropagation()}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={lightboxUrl}
+              alt="Enlarged evidence"
+              className="max-w-full max-h-[85vh] rounded-2xl shadow-2xl object-contain"
+            />
+            <button
+              type="button"
+              onClick={() => setLightboxUrl(null)}
+              className="absolute -top-3 -right-3 w-8 h-8 rounded-full bg-white text-gray-900 font-bold shadow-lg flex items-center justify-center"
+              aria-label="Close photo preview"
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

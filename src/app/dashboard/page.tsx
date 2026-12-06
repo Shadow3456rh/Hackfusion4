@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo, useCallback } from "react";
+import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
 import {
@@ -18,6 +18,7 @@ import {
   X,
   PanelLeftClose,
   PanelLeftOpen,
+  ExternalLink,
 } from "lucide-react";
 import { PrintableReportModal } from "@/components/ui/PrintableReport";
 import { SignOutConfirmModal } from "@/components/ui/SignOutConfirmModal";
@@ -58,6 +59,10 @@ const TileLayer = dynamic(
 );
 const CircleMarker = dynamic(
   () => import("react-leaflet").then((m) => m.CircleMarker),
+  { ssr: false }
+);
+const MapCircle = dynamic(
+  () => import("react-leaflet").then((m) => m.Circle),
   { ssr: false }
 );
 const Popup = dynamic(
@@ -596,7 +601,7 @@ export default function AuthorityDashboardPage() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
-  const [categoryFilter, setCategoryFilter] = useState<string>("ALL");
+  const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
   const [subcategoryFilter, setSubcategoryFilter] = useState<string>("ALL");
   const [priorityFilter, setPriorityFilter] = useState<PriorityFilter>("ALL");
   const [departmentFilter, setDepartmentFilter] = useState<string>("ALL");
@@ -610,16 +615,22 @@ export default function AuthorityDashboardPage() {
   const [sortBy, setSortBy] = useState<SortOption>("NEWEST");
   const [trendRange, setTrendRange] = useState<TrendRange>("30d");
   const [showNotifications, setShowNotifications] = useState(false);
+  const [showSearchResults, setShowSearchResults] = useState(false);
+  const [searchActiveIdx, setSearchActiveIdx] = useState(0);
   const [notifTab, setNotifTab] = useState<"reports" | "alerts">("reports");
-  const [readNotifIds, setReadNotifIds] = useState<Record<string, boolean>>(() => {
-    if (typeof window === "undefined") return {};
+  const [readNotifIds, setReadNotifIds] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
     try {
       const saved = window.localStorage.getItem("civitas_admin_read_notifs");
-      return saved ? (JSON.parse(saved) as Record<string, boolean>) : {};
+      if (saved) {
+        setReadNotifIds(JSON.parse(saved) as Record<string, boolean>);
+      }
     } catch {
-      return {};
+      // ignore storage errors
     }
-  });
+  }, []);
   const [mapSearch, setMapSearch] = useState("");
   const [mapCategoryFilter, setMapCategoryFilter] = useState<string>("ALL");
   const [mapStatusFilter, setMapStatusFilter] = useState<string>("ALL");
@@ -1144,16 +1155,27 @@ export default function AuthorityDashboardPage() {
       .slice(0, 3);
   }, [incidents, searchQuery, getCategoryLabel]);
 
+  const availableCategoryNames = useMemo(() => {
+    const set = new Set<string>(distinctCategoryNames);
+    for (const r of reports) {
+      const cat = r.category?.trim();
+      if (cat) set.add(cat);
+    }
+    return Array.from(set).sort();
+  }, [distinctCategoryNames, reports]);
+
   const availableSubcategories = useMemo(() => {
     const set = new Set<string>();
     for (const r of reports) {
-      if (categoryFilter !== "ALL" && r.category !== categoryFilter) continue;
+      if (selectedCategories.length > 0 && !selectedCategories.includes(r.category)) {
+        continue;
+      }
       if (r.subcategory && r.subcategory.trim()) {
         set.add(r.subcategory.trim());
       }
     }
     return Array.from(set).sort();
-  }, [reports, categoryFilter]);
+  }, [reports, selectedCategories]);
 
   const availableDepartments = useMemo(() => {
     return departmentNames;
@@ -1162,7 +1184,7 @@ export default function AuthorityDashboardPage() {
   const clearAllFilters = () => {
     setSearchQuery("");
     setStatusFilter("ALL");
-    setCategoryFilter("ALL");
+    setSelectedCategories([]);
     setSubcategoryFilter("ALL");
     setPriorityFilter("ALL");
     setDepartmentFilter("ALL");
@@ -1191,12 +1213,12 @@ export default function AuthorityDashboardPage() {
         onClear: () => setPriorityFilter("ALL"),
       });
     }
-    if (categoryFilter !== "ALL") {
+    for (const cat of selectedCategories) {
       chips.push({
-        key: "category",
-        label: `Category: ${getCategoryLabel(categoryFilter)}`,
+        key: `category-${cat}`,
+        label: `Category: ${getCategoryLabel(cat)}`,
         onClear: () => {
-          setCategoryFilter("ALL");
+          setSelectedCategories((prev) => prev.filter((c) => c !== cat));
           setSubcategoryFilter("ALL");
         },
       });
@@ -1262,7 +1284,7 @@ export default function AuthorityDashboardPage() {
   }, [
     statusFilter,
     priorityFilter,
-    categoryFilter,
+    selectedCategories,
     subcategoryFilter,
     departmentFilter,
     dateRangeFilter,
@@ -1299,7 +1321,10 @@ export default function AuthorityDashboardPage() {
       if (priorityFilter === "LOW" && r.severity > 2) return false;
 
       // Category & Subcategory filter
-      if (categoryFilter !== "ALL" && r.category !== categoryFilter) {
+      if (
+        selectedCategories.length > 0 &&
+        !selectedCategories.includes(r.category)
+      ) {
         return false;
       }
       if (
@@ -1391,7 +1416,7 @@ export default function AuthorityDashboardPage() {
     reports,
     statusFilter,
     priorityFilter,
-    categoryFilter,
+    selectedCategories,
     subcategoryFilter,
     departmentFilter,
     dateRangeFilter,
@@ -1460,13 +1485,74 @@ export default function AuthorityDashboardPage() {
     });
   }, [recentReportNotifications, alertNotifications]);
 
+  useEffect(() => {
+    if (showNotifications) {
+      markVisibleNotificationsRead();
+    }
+  }, [showNotifications, markVisibleNotificationsRead]);
+
   const unreadNotifCount = useMemo(() => {
     const newReports = recentReportNotifications.filter(
-      (r) => !readNotifIds[r.id] && r.status === "RECEIVED"
+      (r) => !readNotifIds[r.id]
     ).length;
-    const unreadAlerts = alertNotifications.filter((a) => !readNotifIds[a.id]).length;
+    const unreadAlerts = alertNotifications.filter(
+      (a) => !readNotifIds[a.id]
+    ).length;
     return newReports + unreadAlerts;
   }, [recentReportNotifications, alertNotifications, readNotifIds]);
+
+  const liveSearchResults = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return { clusters: [] as IncidentItem[], reports: [] as ReportItem[] };
+
+    const matchingClusters = incidents
+      .filter((inc) => {
+        if (inc.reportCount < 2) return false;
+        const cat = getCategoryLabel(inc.category).toLowerCase();
+        const summary = (inc.aiSummary || "").toLowerCase();
+        const loc = inc.reports.some((r) =>
+          (r.locationText || "").toLowerCase().includes(q)
+        );
+        const ref = inc.reports.some((r) =>
+          r.trackingRef.toLowerCase().includes(q)
+        );
+        return cat.includes(q) || summary.includes(q) || loc || ref;
+      })
+      .slice(0, 3);
+
+    const matchingReports = reports
+      .filter((r) => {
+        const cat = getCategoryLabel(r.category).toLowerCase();
+        const hay = `${r.trackingRef} ${cat} ${r.subcategory || ""} ${
+          r.locationText || ""
+        } ${r.summary || ""} ${r.structuredDescription}`.toLowerCase();
+        return hay.includes(q);
+      })
+      .slice(0, 6);
+
+    return { clusters: matchingClusters, reports: matchingReports };
+  }, [searchQuery, incidents, reports, getCategoryLabel]);
+
+  const flatSearchResults = useMemo(() => {
+    const combined: Array<
+      | { kind: "cluster"; item: IncidentItem }
+      | { kind: "report"; item: ReportItem }
+    > = [
+      ...liveSearchResults.clusters.map((item) => ({
+        kind: "cluster" as const,
+        item,
+      })),
+      ...liveSearchResults.reports.map((item) => ({
+        kind: "report" as const,
+        item,
+      })),
+    ];
+    return combined;
+  }, [liveSearchResults]);
+
+  useEffect(() => {
+    setSearchActiveIdx(0);
+  }, [searchQuery]);
 
   const filteredMapIncidents = useMemo(() => {
     const q = mapSearch.trim().toLowerCase();
@@ -1565,6 +1651,26 @@ export default function AuthorityDashboardPage() {
   // ============================================
   // Render Helpers
   // ============================================
+  const navRef = useRef<HTMLElement | null>(null);
+  const [navPillStyle, setNavPillStyle] = useState<{ top: number; height: number }>({
+    top: 14,
+    height: 40,
+  });
+
+  useEffect(() => {
+    const navEl = navRef.current;
+    if (!navEl) return;
+    const activeBtn = navEl.querySelector<HTMLButtonElement>(
+      `button[data-nav-id="${activeTab}"]`
+    );
+    if (activeBtn) {
+      setNavPillStyle({
+        top: activeBtn.offsetTop,
+        height: activeBtn.offsetHeight,
+      });
+    }
+  }, [activeTab, sidebarCollapsed, mobileMenuOpen, reports.length, incidents.length]);
+
   const navItems: Array<{
     id: NavTab;
     label: string;
@@ -1627,7 +1733,10 @@ export default function AuthorityDashboardPage() {
     {
       id: "map",
       label: "Incident Map",
-      badge: incidents.length > 0 ? incidents.length : undefined,
+      badge:
+        incidents.filter((i) => i.reportCount >= 2).length > 0
+          ? incidents.filter((i) => i.reportCount >= 2).length
+          : undefined,
       icon: (
         <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path
@@ -1814,13 +1923,9 @@ export default function AuthorityDashboardPage() {
               <thead>
                 <tr className="bg-cream-100/80 border-b border-gray-100 text-[11px] uppercase tracking-wider text-gray-500 font-semibold">
                   <th className="py-3 px-6">Report ID</th>
-                  <th className="py-3 px-4">AI Summary</th>
-                  <th className="py-3 px-4">Sentiment</th>
-                  <th className="py-3 px-4">Policy &amp; Confidence</th>
-                  <th className="py-3 px-4">Duplicate Group</th>
-                  <th className="py-3 px-4">SLA Risk</th>
-                  <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-6 text-right">Action</th>
+                  <th className="py-3 px-4">Issue Summary</th>
+                  <th className="py-3 px-4">Cluster</th>
+                  <th className="py-3 px-6">Status &amp; Priority</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 text-sm">
@@ -1828,7 +1933,6 @@ export default function AuthorityDashboardPage() {
                   const statusMeta =
                     STATUS_META[report.status] || STATUS_META.RECEIVED;
                   const sevMeta = getSeverityMeta(report.severity);
-                  const slaRisk = report.slaRisk || report.breachRisk || "LOW";
 
                   return (
                     <tr
@@ -1855,27 +1959,22 @@ export default function AuthorityDashboardPage() {
                                 Disputed ×{report.disputeCount}
                               </span>
                             )}
-                            {report.identityHidden && (
-                              <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-gray-800 text-white">
-                                Masked PII
+                            {(report.sensitive || report.identityHidden) && (
+                              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-red-50 text-red-700 border border-red-200">
+                                Sensitive
                               </span>
                             )}
                           </div>
                         </div>
                       </td>
 
-                      <td className="py-3.5 px-4 max-w-xs">
+                      <td className="py-3.5 px-4 max-w-md">
                         <div className="flex items-start gap-2.5">
                           <CategoryIcon category={report.category} className="w-4 h-4 text-brand-500 shrink-0 mt-0.5" />
                           <div className="min-w-0 space-y-0.5">
-                            <div className="flex items-center gap-1.5">
-                              <p className="font-medium text-gray-900 truncate">
-                                {getCategoryLabel(report.category)}
-                              </p>
-                              <span className="shrink-0 text-[9px] font-semibold px-1.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
-                                AI-generated, unverified
-                              </span>
-                            </div>
+                            <p className="font-medium text-gray-900 truncate group-hover:text-brand-600 transition-colors">
+                              {getReportTopicLabel(report, categoryLabels)}
+                            </p>
                             <p className="text-xs text-gray-500 truncate">
                               {report.summary || report.structuredDescription}
                             </p>
@@ -1883,90 +1982,38 @@ export default function AuthorityDashboardPage() {
                         </div>
                       </td>
 
-                      <td className="py-3.5 px-4 whitespace-nowrap text-xs">
-                        <span className="capitalize font-medium text-gray-800">
-                          {report.sentiment || "neutral"}
-                        </span>
-                        {report.emotionIntensity && (
-                          <p className="text-[10px] text-gray-500 capitalize">
-                            {report.emotionIntensity} intensity
-                          </p>
-                        )}
-                      </td>
-
-                      <td className="py-3.5 px-4 whitespace-nowrap text-xs">
-                        <p className="font-semibold text-gray-900">
-                          {report.policyDecision || "HUMAN_REVIEW"}{" "}
-                          <span className="text-gray-500 font-normal">
-                            ({report.confidence != null ? `${Math.round(report.confidence * 100)}%` : "N/A"})
-                          </span>
-                        </p>
-                        <p className="text-[10px] font-mono text-gray-500">
-                          {report.policyReason || "UNSPECIFIED"}
-                        </p>
-                      </td>
-
                       <td className="py-3.5 px-4 whitespace-nowrap text-xs text-gray-700">
                         {report.cluster && report.cluster.reportCount > 1 ? (
-                          <span className="px-2 py-0.5 rounded-full bg-brand-50 text-brand-700 border border-brand-200 font-semibold text-[11px]">
-                            {report.cluster.reportCount} linked
+                          <span className="px-2.5 py-0.5 rounded-full bg-brand-50 text-brand-700 border border-brand-200 font-semibold text-[11px]">
+                            {report.cluster.reportCount} reports
                           </span>
                         ) : (
                           <span className="text-gray-400">Single</span>
                         )}
                       </td>
 
-                      <td className="py-3.5 px-4 whitespace-nowrap text-xs">
-                        <div className="space-y-0.5">
-                          <span
-                            title={report.breachRiskFormula || BREACH_RISK_FORMULA_DOC}
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold cursor-help ${
-                              ["HIGH", "CRITICAL", "BREACHED"].includes(slaRisk)
-                                ? "bg-red-50 text-red-700 border border-red-200"
-                                : "bg-gray-100 text-gray-700"
-                            }`}
-                          >
-                            {slaRisk}
-                            {report.breachRiskScore != null
-                              ? ` (${report.breachRiskScore.toFixed(2)})`
-                              : ""}
-                          </span>
-                          <p className="text-[9px] text-amber-800">
-                            {report.breachRiskLabel || "AI-generated, unverified"}
-                          </p>
-                        </div>
-                      </td>
-
-                      <td className="py-3.5 px-4 whitespace-nowrap">
-                        <div className="flex items-center gap-2">
-                          <span
-                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium ${statusMeta.badgeClass}`}
-                          >
+                      <td className="py-3.5 px-6 whitespace-nowrap">
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-2">
                             <span
-                              className={`w-1.5 h-1.5 rounded-full ${statusMeta.dotClass}`}
-                            />
-                            {statusMeta.label}
-                          </span>
-                          <span
-                            className={`hidden xl:inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold ${sevMeta.badgeClass}`}
-                          >
-                            {sevMeta.label}
-                          </span>
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium ${statusMeta.badgeClass}`}
+                            >
+                              <span
+                                className={`w-1.5 h-1.5 rounded-full ${statusMeta.dotClass}`}
+                              />
+                              {statusMeta.label}
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${sevMeta.badgeClass}`}
+                            >
+                              {sevMeta.label}
+                            </span>
+                          </div>
+                          <ExternalLink
+                            className="w-4 h-4 text-gray-400 group-hover:text-brand-500 transition-colors shrink-0"
+                            aria-label="Open report"
+                          />
                         </div>
-                      </td>
-
-                      <td className="py-3.5 px-6 whitespace-nowrap text-right">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openIncidentDrawer({ report });
-                          }}
-                          className="text-xs font-semibold text-brand-500 hover:text-brand-600 inline-flex items-center gap-1 group-hover:translate-x-0.5 transition-transform"
-                        >
-                          View Details
-                          <span aria-hidden="true">→</span>
-                        </button>
                       </td>
                     </tr>
                   );
@@ -2066,27 +2113,36 @@ export default function AuthorityDashboardPage() {
             </button>
           </div>
 
-          {/* Navigation Items */}
-          <nav className="p-3.5 space-y-1.5" aria-label="Dashboard navigation">
+          {/* Navigation Items with Sliding Active Indicator */}
+          <nav ref={navRef} className="relative p-3.5 space-y-1.5" aria-label="Dashboard navigation">
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute left-3.5 right-3.5 rounded-xl bg-brand-500 shadow-sm transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
+              style={{
+                top: `${navPillStyle.top}px`,
+                height: `${navPillStyle.height}px`,
+              }}
+            />
             {navItems.map((item) => {
               const isActive = activeTab === item.id;
               return (
                 <button
                   key={item.id}
+                  data-nav-id={item.id}
                   type="button"
                   onClick={() => {
                     setActiveTab(item.id);
                     setMobileMenuOpen(false);
                   }}
                   title={sidebarCollapsed ? item.label : undefined}
-                  className={`relative w-full flex items-center rounded-xl text-sm font-medium transition-all ${
+                  className={`relative z-10 w-full flex items-center rounded-xl text-sm font-medium transition-colors duration-200 ${
                     sidebarCollapsed
                       ? "justify-between md:justify-center px-3.5 md:px-2.5 py-2.5"
                       : "justify-between px-3.5 py-2.5"
                   } ${
                     isActive
-                      ? "bg-brand-500 text-white shadow-sm"
-                      : "text-gray-700 hover:bg-cream-200 hover:text-gray-900"
+                      ? "text-white"
+                      : "text-gray-700 hover:bg-cream-200/70 hover:text-gray-900"
                   }`}
                 >
                   <span className="flex items-center gap-2.5">
@@ -2155,7 +2211,7 @@ export default function AuthorityDashboardPage() {
               </svg>
             </button>
 
-            {/* Search Input */}
+            {/* Search Input + Live Results Popup */}
             <div className="relative flex-1">
               <svg
                 className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
@@ -2173,19 +2229,155 @@ export default function AuthorityDashboardPage() {
               <input
                 type="text"
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search reports, locations..."
+                onFocus={() => setShowSearchResults(true)}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setShowSearchResults(true);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    setShowSearchResults(false);
+                    return;
+                  }
+                  if (!showSearchResults || flatSearchResults.length === 0) return;
+                  if (e.key === "ArrowDown") {
+                    e.preventDefault();
+                    setSearchActiveIdx((prev) =>
+                      prev + 1 < flatSearchResults.length ? prev + 1 : 0
+                    );
+                  } else if (e.key === "ArrowUp") {
+                    e.preventDefault();
+                    setSearchActiveIdx((prev) =>
+                      prev - 1 >= 0 ? prev - 1 : flatSearchResults.length - 1
+                    );
+                  } else if (e.key === "Enter") {
+                    e.preventDefault();
+                    const chosen = flatSearchResults[searchActiveIdx] || flatSearchResults[0];
+                    if (chosen) {
+                      setShowSearchResults(false);
+                      if (chosen.kind === "cluster") {
+                        openIncidentDrawer({ incident: chosen.item });
+                      } else {
+                        openIncidentDrawer({ report: chosen.item });
+                      }
+                    }
+                  }
+                }}
+                placeholder="Search reports, clusters, locations..."
                 className="w-full pl-10 pr-8 py-2 bg-cream-100 border border-orange-100 rounded-xl text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-brand-500/40 focus:border-brand-500 transition-all"
               />
               {searchQuery && (
                 <button
                   type="button"
-                  onClick={() => setSearchQuery("")}
+                  onClick={() => {
+                    setSearchQuery("");
+                    setShowSearchResults(false);
+                  }}
                   className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700 text-xs px-1"
                   aria-label="Clear search"
                 >
                   ✕
                 </button>
+              )}
+
+              {showSearchResults && searchQuery.trim().length > 0 && (
+                <>
+                  <div
+                    className="fixed inset-0 z-40"
+                    onClick={() => setShowSearchResults(false)}
+                    aria-hidden="true"
+                  />
+                  <div className="fixed inset-x-3 top-[4.25rem] sm:inset-x-auto sm:absolute sm:left-0 sm:right-0 sm:top-full sm:mt-2 bg-white rounded-2xl shadow-drawer border border-orange-100 py-2 z-50 max-h-96 overflow-y-auto">
+                    {flatSearchResults.length === 0 ? (
+                      <p className="px-4 py-4 text-xs text-gray-500 text-center">
+                        No matching reports or clusters for &ldquo;{searchQuery.trim()}&rdquo;.
+                      </p>
+                    ) : (
+                      <div className="divide-y divide-gray-100">
+                        {flatSearchResults.map((entry, idx) => {
+                          const isActive = idx === searchActiveIdx;
+                          if (entry.kind === "cluster") {
+                            const inc = entry.item;
+                            return (
+                              <button
+                                key={`sr-cluster-${inc.id}`}
+                                type="button"
+                                onMouseEnter={() => setSearchActiveIdx(idx)}
+                                onClick={() => {
+                                  setShowSearchResults(false);
+                                  openIncidentDrawer({ incident: inc });
+                                }}
+                                className={`w-full text-left px-4 py-2.5 transition-colors flex items-start justify-between gap-2 ${
+                                  isActive
+                                    ? "bg-cream-100 ring-1 ring-inset ring-brand-200"
+                                    : "hover:bg-cream-100"
+                                }`}
+                              >
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-2">
+                                    <CategoryIcon
+                                      category={inc.category}
+                                      className="w-3.5 h-3.5 text-brand-500 shrink-0"
+                                    />
+                                    <span className="text-xs font-semibold text-gray-900 truncate">
+                                      {getClusterTopicLabel(inc, categoryLabels)}
+                                    </span>
+                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-brand-50 text-brand-700 border border-brand-200 shrink-0">
+                                      Cluster ({inc.reportCount})
+                                    </span>
+                                  </div>
+                                  <p className="text-[11px] text-gray-500 truncate mt-0.5">
+                                    {inc.aiSummary || inc.reports[0]?.structuredDescription}
+                                  </p>
+                                </div>
+                              </button>
+                            );
+                          }
+
+                          const rep = entry.item;
+                          const statusMeta =
+                            STATUS_META[rep.status] || STATUS_META.RECEIVED;
+                          return (
+                            <button
+                              key={`sr-rep-${rep.id}`}
+                              type="button"
+                              onMouseEnter={() => setSearchActiveIdx(idx)}
+                              onClick={() => {
+                                setShowSearchResults(false);
+                                openIncidentDrawer({ report: rep });
+                              }}
+                              className={`w-full text-left px-4 py-2.5 transition-colors flex items-start justify-between gap-2 ${
+                                isActive
+                                  ? "bg-cream-100 ring-1 ring-inset ring-brand-200"
+                                  : "hover:bg-cream-100"
+                              }`}
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-2">
+                                  <span className="font-mono text-[10px] font-semibold bg-cream-200 text-gray-800 px-1.5 py-0.5 rounded">
+                                    {rep.trackingRef}
+                                  </span>
+                                  <span className="text-xs font-semibold text-gray-900 truncate">
+                                    {getReportTopicLabel(rep, categoryLabels)}
+                                  </span>
+                                </div>
+                                <p className="text-[11px] text-gray-500 truncate mt-0.5">
+                                  {rep.locationText || "District Area"} •{" "}
+                                  {rep.summary || rep.structuredDescription}
+                                </p>
+                              </div>
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-medium shrink-0 ${statusMeta.badgeClass}`}
+                              >
+                                {statusMeta.label}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </>
               )}
             </div>
           </div>
@@ -2578,10 +2770,8 @@ export default function AuthorityDashboardPage() {
               </section>
               )}
 
-              {/* MIDDLE SECTION: INCIDENT TREND + PRIORITY INCIDENTS */}
-              <section className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                {/* INCIDENT TREND CHART */}
-                <div className="lg:col-span-2 bg-white rounded-2xl shadow-card border border-gray-100 p-6">
+              {/* MIDDLE SECTION: INCIDENT TREND */}
+              <section className="bg-white rounded-2xl shadow-card border border-gray-100 p-6">
                   <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
                     <div>
                       <h2 className="font-heading text-lg font-bold text-gray-900">
@@ -2683,274 +2873,6 @@ export default function AuthorityDashboardPage() {
                       </ComposedChart>
                     </ResponsiveContainer>
                   </div>
-                </div>
-
-                {/* PRIORITY INCIDENTS CARD */}
-                <div className="bg-white rounded-2xl shadow-card border border-gray-100 p-6 flex flex-col">
-                  <div className="flex items-center justify-between mb-4">
-                    <h2 className="font-heading text-lg font-bold text-gray-900 flex items-center gap-1.5">
-                      <Zap className="w-4 h-4 text-brand-500" />
-                      <span>Priority Incidents</span>
-                    </h2>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab("map")}
-                      className="text-xs font-semibold text-brand-500 hover:text-brand-600 transition-colors"
-                    >
-                      View All →
-                    </button>
-                  </div>
-
-                  {loading ? (
-                    <div className="space-y-3 flex-1">
-                      {[1, 2, 3].map((i) => (
-                        <div
-                          key={i}
-                          className="h-20 bg-cream-200/70 rounded-xl animate-pulse"
-                        />
-                      ))}
-                    </div>
-                  ) : priorityIncidents.length === 0 ? (
-                    <div className="flex-1 flex flex-col items-center justify-center text-center py-8 px-4 bg-cream-100/70 rounded-xl border border-dashed border-orange-200">
-                      <Sparkles className="w-6 h-6 text-brand-500 mb-2" />
-                      <p className="text-sm font-medium text-gray-800">
-                        No open priority incidents
-                      </p>
-                      <p className="text-xs text-gray-500 mt-1">
-                        Submitted citizen reports will automatically cluster here by
-                        location and urgency.
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="space-y-3 flex-1">
-                      {priorityIncidents.map((inc) => {
-                        const sev = getSeverityMeta(inc.maxSeverity);
-                        const thumb = inc.reports.find((r) => r.photoUrls?.length > 0)
-                          ?.photoUrls[0];
-                        const locationLabel =
-                          inc.reports.find((r) => r.locationText)?.locationText ||
-                          `${inc.centroidLat.toFixed(3)}, ${inc.centroidLng.toFixed(3)}`;
-
-                        return (
-                          <button
-                            key={inc.id}
-                            type="button"
-                            onClick={() => openIncidentDrawer({ incident: inc })}
-                            className="w-full text-left p-3 rounded-xl bg-cream-100/70 hover:bg-cream-200/80 border border-orange-100/70 transition-all flex items-center gap-3 group"
-                          >
-                            {/* Photo Thumbnail */}
-                            <div className="w-14 h-14 rounded-xl overflow-hidden bg-cream-300 shrink-0 flex items-center justify-center border border-orange-100">
-                              {thumb ? (
-                                // eslint-disable-next-line @next/next/no-img-element
-                                <img
-                                  src={thumb}
-                                  alt={getCategoryLabel(inc.category)}
-                                  className="w-full h-full object-cover"
-                                />
-                              ) : (
-                                <CategoryIcon category={inc.category} className="w-6 h-6 text-brand-500" />
-                              )}
-                            </div>
-
-                            {/* Details */}
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center justify-between gap-2">
-                                <p className="text-sm font-semibold text-gray-900 truncate group-hover:text-brand-600 transition-colors">
-                                  {getCategoryLabel(inc.category)}
-                                </p>
-                                <span
-                                  className={`shrink-0 px-2 py-0.5 rounded-full text-[10px] font-semibold ${sev.badgeClass}`}
-                                >
-                                  {sev.label}
-                                </span>
-                              </div>
-
-                              <div className="flex items-center gap-1 text-xs text-gray-500 mt-1">
-                                <svg
-                                  className="w-3.5 h-3.5 text-brand-500 shrink-0"
-                                  fill="none"
-                                  viewBox="0 0 24 24"
-                                  stroke="currentColor"
-                                >
-                                  <path
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    strokeWidth={2}
-                                    d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"
-                                  />
-                                  <path
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    strokeWidth={2}
-                                    d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"
-                                  />
-                                </svg>
-                                <span className="truncate">{locationLabel}</span>
-                              </div>
-
-                              <div className="flex items-center gap-2 mt-1.5 text-[11px] text-gray-500">
-                                <span className="font-medium text-gray-700">
-                                  {inc.reportCount} report
-                                  {inc.reportCount === 1 ? "" : "s"}
-                                </span>
-                                {inc.hasEscalation && (
-                                  <span className="text-red-600 font-semibold">
-                                    • Escalation
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              </section>
-
-              {/* NEEDS ATTENTION + COMPACT INCIDENT MAP */}
-              <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                {/* NEEDS ATTENTION */}
-                <div className="bg-white rounded-2xl shadow-card border border-red-100/80 p-6 flex flex-col">
-                  <div className="flex items-center justify-between gap-2 mb-4">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
-                        <h2 className="font-heading text-lg font-bold text-gray-900">
-                          Needs Immediate Attention
-                        </h2>
-                      </div>
-                      <p className="text-xs text-gray-500 mt-0.5">
-                        High-priority, unassigned, and ageing open reports
-                      </p>
-                    </div>
-                    <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-red-50 text-red-700 border border-red-100">
-                      {needsAttentionReports.length} flagged
-                    </span>
-                  </div>
-
-                  {needsAttentionReports.length === 0 ? (
-                    <div className="flex-1 flex items-center justify-center py-8 text-xs text-gray-400">
-                      No urgent, unassigned, or ageing reports right now.
-                    </div>
-                  ) : (
-                    <div className="space-y-2.5 flex-1">
-                      {needsAttentionReports.map(({ report: r, reasons }) => {
-                        const sev = getSeverityMeta(r.severity);
-                        return (
-                          <button
-                            key={r.id}
-                            type="button"
-                            onClick={() => openIncidentDrawer({ report: r })}
-                            className="w-full text-left p-3 rounded-xl border border-gray-100 hover:border-red-200 bg-cream-50/70 hover:bg-red-50/30 transition-all flex items-start justify-between gap-3 group"
-                          >
-                            <div className="min-w-0 space-y-1">
-                              <div className="flex items-center gap-2 flex-wrap">
-                                <span className="font-mono text-[11px] font-bold text-gray-800 bg-white border border-orange-100 px-2 py-0.5 rounded-md">
-                                  {r.trackingRef}
-                                </span>
-                                <span className="text-xs font-semibold text-gray-900 group-hover:text-brand-600 transition-colors">
-                                  {getCategoryLabel(r.category)}
-                                </span>
-                              </div>
-                              <p className="text-xs text-gray-600 line-clamp-1">
-                                {r.structuredDescription}
-                              </p>
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                {reasons.map((reason) => (
-                                  <span
-                                    key={reason}
-                                    className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                                      reason === "High Priority"
-                                        ? "bg-red-100 text-red-700"
-                                        : reason === "Unassigned"
-                                        ? "bg-amber-100 text-amber-800"
-                                        : "bg-orange-100 text-orange-800"
-                                    }`}
-                                  >
-                                    {reason}
-                                  </span>
-                                ))}
-                              </div>
-                            </div>
-                            <span
-                              className={`shrink-0 px-2 py-0.5 rounded-full text-[10px] font-semibold ${sev.badgeClass}`}
-                            >
-                              {sev.label}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-
-                {/* COMPACT INCIDENT MAP PREVIEW */}
-                <div className="bg-white rounded-2xl shadow-card border border-gray-100 p-6 flex flex-col">
-                  <div className="flex items-center justify-between gap-2 mb-4">
-                    <div>
-                      <h2 className="font-heading text-lg font-bold text-gray-900">
-                        Compact Incident Map
-                      </h2>
-                      <p className="text-xs text-gray-500 mt-0.5">
-                        Clustered hotspots sized by severity &amp; priority score
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab("map")}
-                      className="text-xs font-semibold text-brand-600 hover:text-brand-700 px-3 py-1.5 rounded-xl bg-brand-50 hover:bg-orange-100 transition-colors"
-                    >
-                      Full Map →
-                    </button>
-                  </div>
-
-                  <div className="h-[260px] rounded-xl overflow-hidden border border-orange-100 relative z-0">
-                    <MapContainer
-                      center={mapCenter}
-                      zoom={12}
-                      scrollWheelZoom={false}
-                      className="w-full h-full z-0"
-                    >
-                      <TileLayer
-                        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-                        url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-                      />
-                      {incidents.map((inc) => {
-                        const sev = getSeverityMeta(inc.maxSeverity);
-                        const radius = Math.min(22, Math.max(7, 6 + inc.reportCount * 3));
-                        return (
-                          <CircleMarker
-                            key={inc.id}
-                            center={[inc.centroidLat, inc.centroidLng]}
-                            radius={radius}
-                            pathOptions={{
-                              color: sev.hex,
-                              fillColor: sev.hex,
-                              fillOpacity: 0.45,
-                              weight: 2,
-                            }}
-                            eventHandlers={{
-                              click: () => openIncidentDrawer({ incident: inc }),
-                            }}
-                          >
-                            <Popup>
-                              <div className="text-xs space-y-1">
-                                <div className="font-bold">
-                                  {getCategoryLabel(inc.category)}
-                                </div>
-                                <div>
-                                  {inc.reportCount} report{inc.reportCount === 1 ? "" : "s"} •{" "}
-                                  {sev.label}
-                                </div>
-                              </div>
-                            </Popup>
-                          </CircleMarker>
-                        );
-                      })}
-                    </MapContainer>
-                  </div>
-                </div>
               </section>
 
               {/* RECENT REPORTS TABLE */}
@@ -3168,40 +3090,47 @@ export default function AuthorityDashboardPage() {
                 )}
               </div>
 
-              {/* Category Filter Pills */}
+              {/* Category Filter Pills (multi-select) */}
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => {
-                    setCategoryFilter("ALL");
+                    setSelectedCategories([]);
                     setSubcategoryFilter("ALL");
                   }}
                   className={`px-3.5 py-1.5 rounded-full text-xs font-medium border transition-all ${
-                    categoryFilter === "ALL"
+                    selectedCategories.length === 0
                       ? "bg-brand-500 text-white border-brand-500 shadow-sm"
                       : "bg-white text-gray-700 border-gray-200 hover:bg-cream-200"
                   }`}
                 >
                   All Categories
                 </button>
-                {distinctCategoryNames.map((catName) => (
-                  <button
-                    key={catName}
-                    type="button"
-                    onClick={() => {
-                      setCategoryFilter(catName);
-                      setSubcategoryFilter("ALL");
-                    }}
-                    className={`px-3.5 py-1.5 rounded-full text-xs font-medium border transition-all inline-flex items-center gap-1.5 ${
-                      categoryFilter === catName
-                        ? "bg-brand-500 text-white border-brand-500 shadow-sm"
-                        : "bg-white text-gray-700 border-gray-200 hover:bg-cream-200"
-                    }`}
-                  >
-                    <CategoryIcon category={catName} className="w-3.5 h-3.5" />
-                    <span>{catName}</span>
-                  </button>
-                ))}
+                {availableCategoryNames.map((catName) => {
+                  const isSelected = selectedCategories.includes(catName);
+                  return (
+                    <button
+                      key={catName}
+                      type="button"
+                      onClick={() => {
+                        setSelectedCategories((prev) =>
+                          prev.includes(catName)
+                            ? prev.filter((c) => c !== catName)
+                            : [...prev, catName]
+                        );
+                        setSubcategoryFilter("ALL");
+                      }}
+                      className={`px-3.5 py-1.5 rounded-full text-xs font-medium border transition-all inline-flex items-center gap-1.5 ${
+                        isSelected
+                          ? "bg-brand-500 text-white border-brand-500 shadow-sm"
+                          : "bg-white text-gray-700 border-gray-200 hover:bg-cream-200"
+                      }`}
+                    >
+                      <CategoryIcon category={catName} className="w-3.5 h-3.5" />
+                      <span>{catName}</span>
+                    </button>
+                  );
+                })}
               </div>
 
               {renderReportsTable()}
@@ -3315,9 +3244,9 @@ export default function AuthorityDashboardPage() {
                     aria-label="Filter by cluster size"
                     className="px-3 py-2 rounded-xl border border-gray-200 text-xs text-gray-800 bg-white focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500"
                   >
-                    <option value="ALL">All Clusters &amp; Points</option>
-                    <option value="MULTI">Multi-Report Clusters (2+)</option>
-                    <option value="SINGLE">Single-Report Points (1)</option>
+                    <option value="ALL">All Reports &amp; Clusters</option>
+                    <option value="MULTI">Clusters Only (2+ reports)</option>
+                    <option value="SINGLE">Single Reports Only</option>
                   </select>
                 </div>
 
@@ -3325,13 +3254,13 @@ export default function AuthorityDashboardPage() {
                   <span>
                     Showing{" "}
                     <strong className="text-gray-900">
-                      {filteredMapIncidents.length}
+                      {filteredMapIncidents.filter((i) => i.reportCount >= 2).length}
                     </strong>{" "}
-                    of {incidents.length} clusters •{" "}
+                    cluster zone{filteredMapIncidents.filter((i) => i.reportCount >= 2).length === 1 ? "" : "s"} •{" "}
                     <strong className="text-gray-900">
                       {filteredMapIncidents.reduce((s, i) => s + i.reportCount, 0)}
                     </strong>{" "}
-                    report points
+                    report dot{filteredMapIncidents.reduce((s, i) => s + i.reportCount, 0) === 1 ? "" : "s"}
                   </span>
                   {(mapSearch ||
                     mapCategoryFilter !== "ALL" ||
@@ -3376,18 +3305,30 @@ export default function AuthorityDashboardPage() {
 
                         return (
                           <React.Fragment key={inc.id}>
-                            {/* Cluster Halo when multiple reports are at one place */}
+                            {/* Cluster Zone (150m radius) + Count Marker when 2+ reports are grouped */}
                             {isMultiCluster && (
-                              <CircleMarker
-                                center={[inc.centroidLat, inc.centroidLng]}
-                                radius={clusterRadius}
-                                pathOptions={{
-                                  color: sev.hex,
-                                  fillColor: sev.hex,
-                                  fillOpacity: 0.25,
-                                  weight: 2.5,
-                                }}
-                              >
+                              <>
+                                <MapCircle
+                                  center={[inc.centroidLat, inc.centroidLng]}
+                                  radius={150}
+                                  pathOptions={{
+                                    color: sev.hex,
+                                    fillColor: sev.hex,
+                                    fillOpacity: 0.14,
+                                    weight: 2,
+                                    dashArray: "6 4",
+                                  }}
+                                />
+                                <CircleMarker
+                                  center={[inc.centroidLat, inc.centroidLng]}
+                                  radius={clusterRadius}
+                                  pathOptions={{
+                                    color: sev.hex,
+                                    fillColor: sev.hex,
+                                    fillOpacity: 0.28,
+                                    weight: 2.5,
+                                  }}
+                                >
                                 <MapTooltip
                                   permanent
                                   direction="center"
@@ -3436,6 +3377,7 @@ export default function AuthorityDashboardPage() {
                                   </div>
                                 </Popup>
                               </CircleMarker>
+                              </>
                             )}
 
                             {/* Individual Report Points */}
@@ -3506,31 +3448,36 @@ export default function AuthorityDashboardPage() {
                   </div>
                 </div>
 
-                {/* Active Clusters List */}
-                <div className="bg-white rounded-2xl shadow-card border border-gray-100 p-4 sm:p-5 flex flex-col h-[400px] lg:h-[540px]">
-                  <h2 className="font-heading text-lg font-bold text-gray-900 mb-1">
-                    Active Clusters ({filteredMapIncidents.length})
-                  </h2>
-                  <p className="text-xs text-gray-500 mb-4">
-                    Select a cluster to review citizen voices &amp; update status
-                  </p>
+                {/* Active Clusters List (2+ reports only) */}
+                {(() => {
+                  const activeMapClusters = filteredMapIncidents.filter(
+                    (inc) => inc.reportCount >= 2
+                  );
+                  return (
+                    <div className="bg-white rounded-2xl shadow-card border border-gray-100 p-4 sm:p-5 flex flex-col h-[400px] lg:h-[540px]">
+                      <h2 className="font-heading text-lg font-bold text-gray-900 mb-1">
+                        Active Clusters ({activeMapClusters.length})
+                      </h2>
+                      <p className="text-xs text-gray-500 mb-4">
+                        Clusters with 2 or more grouped reports
+                      </p>
 
-                  <div className="flex-1 overflow-y-auto space-y-2.5 pr-1">
-                    {loading ? (
-                      <div className="space-y-2.5">
-                        {[1, 2, 3, 4].map((i) => (
-                          <div
-                            key={i}
-                            className="h-24 rounded-xl bg-cream-200/70 animate-pulse"
-                          />
-                        ))}
-                      </div>
-                    ) : filteredMapIncidents.length === 0 ? (
-                      <div className="text-center py-12 text-xs text-gray-500">
-                        No clusters match your current map filters.
-                      </div>
-                    ) : (
-                      filteredMapIncidents.map((inc) => {
+                      <div className="flex-1 overflow-y-auto space-y-2.5 pr-1">
+                        {loading ? (
+                          <div className="space-y-2.5">
+                            {[1, 2, 3, 4].map((i) => (
+                              <div
+                                key={i}
+                                className="h-24 rounded-xl bg-cream-200/70 animate-pulse"
+                              />
+                            ))}
+                          </div>
+                        ) : activeMapClusters.length === 0 ? (
+                          <div className="text-center py-12 text-xs text-gray-500">
+                            No clusters with 2+ reports match your current map filters.
+                          </div>
+                        ) : (
+                          activeMapClusters.map((inc) => {
                         const sev = getSeverityMeta(inc.maxSeverity);
                         const statusMeta =
                           STATUS_META[inc.status] || STATUS_META.RECEIVED;
@@ -3597,6 +3544,8 @@ export default function AuthorityDashboardPage() {
                     )}
                   </div>
                 </div>
+                  );
+                })()}
               </div>
             </div>
           )}
@@ -3741,36 +3690,39 @@ export default function AuthorityDashboardPage() {
       </div>
 
       {/* ============================================ */}
-      {/* INCIDENT DETAIL DRAWER (SLIDE-IN FROM RIGHT) */}
+      {/* INCIDENT / REPORT CENTERED CARD POPUP        */}
       {/* ============================================ */}
       {selectedIncident && (
-        <div className="fixed inset-0 z-50 flex justify-end">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6">
           {/* Backdrop */}
           <div
-            className="fixed inset-0 bg-black/35 backdrop-blur-[2px] transition-opacity"
+            className="fixed inset-0 bg-black/40 backdrop-blur-[2px] transition-opacity"
             onClick={() => setSelectedIncident(null)}
           />
 
-          {/* Slide-in Panel */}
-          <aside className="relative z-10 w-full max-w-2xl bg-white h-full shadow-drawer flex flex-col">
-            {/* Drawer Header */}
-            <div className="px-6 py-5 border-b border-gray-100 bg-cream-100/70 flex items-start justify-between gap-4">
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
+          {/* Centered Card Modal */}
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="relative z-10 w-full max-w-3xl max-h-[90vh] bg-white rounded-3xl shadow-2xl border border-orange-100 border-t-4 border-t-brand-500 flex flex-col overflow-hidden animate-fade-slide"
+          >
+            {/* Subtle Editorial Header */}
+            <div className="px-6 py-5 border-b border-orange-100/80 bg-gradient-to-br from-cream-50 via-white to-orange-50/40 flex items-start justify-between gap-4 shrink-0">
+              <div className="flex items-start gap-3.5 min-w-0">
+                <div className="w-10 h-10 rounded-2xl bg-white border border-orange-100 shadow-2xs flex items-center justify-center shrink-0 mt-0.5">
                   <CategoryIcon category={selectedIncident.category} className="w-5 h-5 text-brand-500" />
-                  <h2 className="font-heading text-xl font-bold text-gray-900">
-                    {getCategoryLabel(selectedIncident.category)}
+                </div>
+                <div className="min-w-0 space-y-2">
+                  <h2 className="font-heading text-lg sm:text-xl font-bold text-gray-900">
+                    {selectedIncident.reports[0]?.subcategory
+                      ? `${getCategoryLabel(selectedIncident.category)} — ${selectedIncident.reports[0].subcategory}`
+                      : getCategoryLabel(selectedIncident.category)}
                   </h2>
+
+                {/* Organized Metadata & Status Row */}
+                <div className="flex flex-wrap items-center gap-2 text-xs">
                   <span
-                    className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
-                      getSeverityMeta(selectedIncident.maxSeverity).badgeClass
-                    }`}
-                  >
-                    Severity {selectedIncident.maxSeverity}/5 •{" "}
-                    {getSeverityMeta(selectedIncident.maxSeverity).label}
-                  </span>
-                  <span
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium ${
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full font-medium ${
                       (STATUS_META[selectedIncident.status] || STATUS_META.RECEIVED)
                         .badgeClass
                     }`}
@@ -3785,33 +3737,43 @@ export default function AuthorityDashboardPage() {
                     />
                     {(STATUS_META[selectedIncident.status] || STATUS_META.RECEIVED).label}
                   </span>
-                </div>
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full font-semibold ${
+                      getSeverityMeta(selectedIncident.maxSeverity).badgeClass
+                    }`}
+                  >
+                    {getSeverityMeta(selectedIncident.maxSeverity).label} ({selectedIncident.maxSeverity}/5)
+                  </span>
 
-                <div className="flex flex-wrap items-center gap-2 mt-2">
+                  {selectedIncident.reports[0]?.trackingRef && (
+                    <span className="font-mono text-[11px] font-semibold text-gray-600 pl-1">
+                      #{selectedIncident.reports[0].trackingRef}
+                    </span>
+                  )}
+                  {selectedIncident.reportCount > 1 && (
+                    <span className="text-[11px] font-medium text-brand-700">
+                      • {selectedIncident.reportCount} reports grouped
+                    </span>
+                  )}
+                  {(selectedIncident.reports[0]?.sensitive ||
+                    selectedIncident.reports[0]?.identityHidden) && (
+                    <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-red-50 text-red-700 border border-red-200">
+                      Sensitive
+                    </span>
+                  )}
                   {selectedIncident.hasEscalation && (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-red-100 text-red-700 border border-red-200">
-                      <AlertTriangle className="w-3.5 h-3.5" />
-                      Escalation Warning
-                    </span>
-                  )}
-                  {selectedIncident.reports.some((r) => r.abusiveLanguage) && (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800 border border-amber-200">
-                      <ShieldAlert className="w-3.5 h-3.5" />
-                      Abusive Language Neutralized
-                    </span>
-                  )}
-                  {selectedIncident.reports.some((r) => r.safetyRisk) && (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-orange-100 text-orange-800 border border-orange-200">
-                      <AlertTriangle className="w-3.5 h-3.5" />
-                      Public Safety Risk
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-red-100 text-red-700">
+                      <AlertTriangle className="w-3 h-3" />
+                      Escalated
                     </span>
                   )}
                   {drawerLoading && (
-                    <span className="text-[11px] text-gray-500 animate-pulse">
-                      Syncing full history...
+                    <span className="text-[11px] text-gray-400 animate-pulse">
+                      Syncing...
                     </span>
                   )}
                 </div>
+              </div>
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
@@ -3821,14 +3783,14 @@ export default function AuthorityDashboardPage() {
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-orange-200 bg-white text-gray-700 hover:border-brand-500 hover:text-brand-600 text-xs font-semibold transition-colors"
                 >
                   <Printer className="w-3.5 h-3.5" />
-                  <span>Print Report</span>
+                  <span className="hidden sm:inline">Print Report</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setSelectedIncident(null)}
                   className="p-2 rounded-xl text-gray-500 hover:text-gray-900 hover:bg-white transition-colors"
-                  aria-label="Close incident drawer"
+                  aria-label="Close popup"
                 >
                   <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path
@@ -3876,358 +3838,129 @@ export default function AuthorityDashboardPage() {
               )}
             </div>
 
-            {/* Drawer Scrollable Content */}
-            <div className="flex-1 overflow-y-auto p-6 space-y-6">
-              {/* 1. SEVERITY x URGENCY x AFFECTED-POPULATION PRIORITY SCORE */}
-              {drawerImpact && (
-                <div
-                  title={PRIORITY_FORMULA_TOOLTIP}
-                  className="rounded-2xl bg-gradient-to-r from-cream-200 to-orange-50 border border-orange-200/70 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 cursor-help"
-                >
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-xs font-bold uppercase tracking-wider text-brand-700">
-                        Priority Score
-                      </span>
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${drawerImpact.tierClass}`}
-                      >
-                        {drawerImpact.tier}
-                      </span>
-                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
-                        AI-generated, unverified
-                      </span>
-                    </div>
-                    <p className="text-xs text-gray-600 mt-1">
-                      Calculated as{" "}
-                      <span className="font-semibold text-gray-800">
-                        Severity {drawerImpact.severity}/5 × Urgency {drawerImpact.urgencyMultiplier}× × ~{drawerImpact.estimatedAffectedPopulation} affected citizens
-                      </span>{" "}
-                      <span className="text-[11px] text-gray-500">
-                        (Tiebreaker: {drawerImpact.tiebreakerReportCount} report
-                        {drawerImpact.tiebreakerReportCount === 1 ? "" : "s"} · {drawerImpact.durationDays}d elapsed)
-                      </span>
-                    </p>
-                  </div>
-                  <div className="text-left sm:text-right shrink-0">
-                    <span className="text-3xl font-heading font-bold text-brand-600 tabular-nums">
-                      {drawerImpact.score}
-                    </span>
-                    <span className="text-xs text-gray-500 ml-1">pts</span>
-                  </div>
-                </div>
-              )}
-
-              {/* 2. AI SUMMARY */}
-              <div className="bg-white rounded-2xl border border-gray-200/80 p-4">
-                <div className="flex items-center justify-between gap-2 mb-2">
-                  <div className="flex items-center gap-2">
-                    <span className="w-6 h-6 rounded-lg bg-brand-50 text-brand-500 flex items-center justify-center text-xs font-bold">
-                      AI
-                    </span>
-                    <h3 className="font-heading text-base font-bold text-gray-900">
-                      AI Cluster Summary
-                    </h3>
-                  </div>
-                  <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
-                    AI-generated, unverified
+            {/* Card Scrollable Body */}
+            <div className="flex-1 overflow-y-auto p-6 space-y-5">
+              {/* Key Info: Category, Location, Urgency, Clustering */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-2xl bg-cream-50 border border-orange-100/80 p-4 text-xs">
+                <div>
+                  <span className="text-[10px] font-mono uppercase tracking-wider text-gray-500">
+                    Location
                   </span>
+                  <p className="mt-0.5 font-semibold text-gray-900 flex items-start gap-1">
+                    <MapPin className="w-3.5 h-3.5 text-brand-500 shrink-0 mt-0.5" />
+                    <span>
+                      {selectedIncident.reports.find((r) => r.locationText)?.locationText ||
+                        selectedIncident.reports.find((r) => r.address)?.address ||
+                        `${selectedIncident.centroidLat.toFixed(4)}, ${selectedIncident.centroidLng.toFixed(4)}`}
+                    </span>
+                  </p>
                 </div>
-                <p className="text-sm text-gray-700 leading-relaxed">
-                  {selectedIncident.aiSummary ||
-                    selectedIncident.reports[0]?.structuredDescription ||
-                    "No summary available for this incident yet."}
-                </p>
+
+                <div>
+                  <span className="text-[10px] font-mono uppercase tracking-wider text-gray-500">
+                    Urgency
+                  </span>
+                  <p className="mt-0.5 font-semibold text-gray-900">
+                    {selectedIncident.reports[0]?.urgencyReason ||
+                      `${getSeverityMeta(selectedIncident.maxSeverity).label} (${selectedIncident.maxSeverity}/5)`}
+                  </p>
+                </div>
+
+                <div>
+                  <span className="text-[10px] font-mono uppercase tracking-wider text-gray-500">
+                    Clustering Info
+                  </span>
+                  <p className="mt-0.5 font-semibold text-gray-900">
+                    {selectedIncident.reportCount > 1
+                      ? `Part of a cluster of ${selectedIncident.reportCount} reports`
+                      : "Single report (not clustered)"}
+                  </p>
+                  {selectedIncident.reportCount > 1 && (
+                    <p className="text-[11px] text-gray-500 mt-0.5">
+                      First reported {formatDateTime(selectedIncident.firstReportedAt)} • Latest{" "}
+                      {formatDateTime(selectedIncident.lastReportedAt)}
+                    </p>
+                  )}
+                </div>
               </div>
 
-              {/* 3. "WHY IT MATTERS" SIDE-BY-SIDE PANEL */}
-              <div className="rounded-2xl border border-orange-200/70 bg-cream-50 p-4">
-                <div className="flex items-center justify-between mb-3">
-                  <h3 className="font-heading text-base font-bold text-gray-900">
-                    Why It Matters — Voice vs. Professional Brief
+              {/* Description Details: AI-Generated Common Description & Hidden User-Reported Info */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="rounded-2xl bg-white border border-gray-200 p-4 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-gray-600">
+                      {selectedIncident.reportCount > 1
+                        ? "Common Cluster Description"
+                        : "Official Description"}
+                    </span>
+                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
+                      AI-generated
+                    </span>
+                  </div>
+                  <p className="text-sm text-gray-800 leading-relaxed">
+                    {selectedIncident.aiSummary ||
+                      selectedIncident.reports[0]?.structuredDescription ||
+                      "No description available."}
+                  </p>
+                </div>
+
+                <div className="rounded-2xl bg-cream-50 border border-orange-100 p-4 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-brand-700">
+                      User-Reported Info
+                    </span>
+                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white text-gray-600 border border-gray-200">
+                      Personal details hidden
+                    </span>
+                  </div>
+                  <p className="text-xs text-gray-800 italic leading-relaxed">
+                    &ldquo;
+                    {selectedIncident.reports[0]?.citizenVoiceSummary ||
+                      (maskProfanityDefault
+                        ? maskProfanity(selectedIncident.reports[0]?.originalText || "")
+                        : selectedIncident.reports[0]?.originalText || "No verbatim statement available.")}
+                    &rdquo;
+                  </p>
+                </div>
+              </div>
+
+              {/* Photo Evidence (all photos across cluster/report) */}
+              <div className="rounded-2xl border border-gray-200/80 bg-white p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="font-heading text-sm font-bold text-gray-900">
+                    Photo Evidence
                   </h3>
-                  <span className="text-[11px] text-brand-600 font-medium">
-                    Empathy + Clarity
+                  <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-cream-100 text-gray-600">
+                    {drawerPhotos.length} photo{drawerPhotos.length === 1 ? "" : "s"}
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {/* Original Voice */}
-                  <div className="bg-white rounded-xl p-3.5 border border-orange-100">
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-brand-600 mb-1.5">
-                      Original Citizen Voice
-                    </p>
-                    <p className="text-xs text-gray-800 leading-relaxed italic">
-                      &ldquo;
-                      {selectedIncident.reports[0]?.citizenVoiceSummary ||
-                        (maskProfanityDefault
-                          ? maskProfanity(
-                              selectedIncident.reports[0]?.originalText || ""
-                            )
-                          : selectedIncident.reports[0]?.originalText || "")}
-                      &rdquo;
-                    </p>
-                    {selectedIncident.reports[0]?.urgencyReason && (
-                      <p className="text-[11px] text-gray-500 mt-2 pt-2 border-t border-gray-100">
-                        <strong className="text-gray-700">Urgency:</strong>{" "}
-                        {selectedIncident.reports[0].urgencyReason}
-                      </p>
-                    )}
-                  </div>
-
-                  {/* Professional Version */}
-                  <div className="bg-white rounded-xl p-3.5 border border-gray-200">
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-gray-600 mb-1.5">
-                      Professional Authority Version
-                    </p>
-                    <p className="text-xs text-gray-800 leading-relaxed">
-                      {selectedIncident.reports[0]?.structuredDescription}
-                    </p>
-                    {selectedIncident.reports[0]?.toneRewriteNote && (
-                      <p className="text-[11px] text-amber-700 bg-amber-50 px-2.5 py-1.5 rounded-lg mt-2">
-                        {selectedIncident.reports[0].toneRewriteNote}
-                      </p>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {/* 4. COLLAPSIBLE: LOCATION & ATTACHED EVIDENCE */}
-              <div className="rounded-2xl border border-gray-200/80 bg-white overflow-hidden">
-                <button
-                  type="button"
-                  onClick={() => setDrawerLocationOpen((v) => !v)}
-                  className="w-full flex items-center justify-between px-4 py-3 text-left hover:bg-cream-50 transition-colors"
-                >
-                  <div className="flex items-center gap-2">
-                    <MapPin className="w-4 h-4 text-brand-500" />
-                    <span className="font-heading text-sm font-bold text-gray-900">
-                      Location &amp; Attached Evidence
-                    </span>
-                    <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-cream-100 text-gray-600">
-                      {drawerPhotos.length} photo{drawerPhotos.length === 1 ? "" : "s"}
-                    </span>
-                  </div>
-                  {drawerLocationOpen ? (
-                    <ChevronUp className="w-4 h-4 text-gray-500" />
-                  ) : (
-                    <ChevronDown className="w-4 h-4 text-gray-500" />
-                  )}
-                </button>
-
-                {drawerLocationOpen && (
-                  <div className="px-4 pb-4 pt-1 border-t border-gray-100 space-y-3">
-                    <div className="text-xs text-gray-700 flex items-start gap-2 pt-2">
-                      <MapPin className="w-3.5 h-3.5 text-brand-500 mt-0.5 shrink-0" />
-                      <div>
-                        <p className="font-semibold text-gray-900">
-                          {selectedIncident.reports.find((r) => r.locationText)
-                            ?.locationText ||
-                            selectedIncident.reports.find((r) => r.address)
-                              ?.address ||
-                            "Location pinned on map"}
-                        </p>
-                        <p className="text-[11px] text-gray-500 font-mono">
-                          {selectedIncident.centroidLat.toFixed(5)},{" "}
-                          {selectedIncident.centroidLng.toFixed(5)}
-                        </p>
-                      </div>
-                    </div>
-
-                    {drawerPhotos.length > 0 ? (
-                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                        {drawerPhotos.map((url, idx) => (
-                          <button
-                            key={`${url}-${idx}`}
-                            type="button"
-                            onClick={() => setLightboxUrl(url)}
-                            className="group relative aspect-video rounded-xl overflow-hidden border border-gray-200 bg-cream-200"
-                          >
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img
-                              src={url}
-                              alt={`Incident evidence ${idx + 1}`}
-                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
-                            />
-                          </button>
-                        ))}
-                      </div>
-                    ) : (
-                      <p className="text-xs text-gray-500">
-                        No photographic evidence attached to this incident.
-                      </p>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {/* 5. COLLAPSIBLE: ALL LINKED REPORTS WITH QUOTES & PROFANITY TOGGLE */}
-              <div className="rounded-2xl border border-gray-200/80 bg-white overflow-hidden">
-                <button
-                  type="button"
-                  onClick={() => setDrawerLinkedOpen((v) => !v)}
-                  className="w-full flex items-center justify-between px-4 py-3 text-left hover:bg-cream-50 transition-colors"
-                >
-                  <div className="flex items-center gap-2">
-                    <span className="font-heading text-sm font-bold text-gray-900">
-                      Linked Citizen Reports
-                    </span>
-                    <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-cream-100 text-gray-600">
-                      {selectedIncident.reports.length}
-                    </span>
-                  </div>
-                  {drawerLinkedOpen ? (
-                    <ChevronUp className="w-4 h-4 text-gray-500" />
-                  ) : (
-                    <ChevronDown className="w-4 h-4 text-gray-500" />
-                  )}
-                </button>
-
-                {drawerLinkedOpen && (
-                <div className="p-4 pt-2 border-t border-gray-100 space-y-3">
-                  {selectedIncident.reports.map((rep) => {
-                    const hasProfanity =
-                      rep.abusiveLanguage || containsProfanity(rep.originalText);
-                    const isRevealed = !!revealedQuotes[rep.id];
-                    const displayedQuote =
-                      hasProfanity && maskProfanityDefault && !isRevealed
-                        ? maskProfanity(rep.originalText)
-                        : rep.originalText;
-
-                    return (
-                      <div
-                        key={rep.id}
-                        className="rounded-xl border border-gray-200 bg-white p-4 space-y-2.5"
+                {drawerPhotos.length > 0 ? (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                    {drawerPhotos.map((url, idx) => (
+                      <button
+                        key={`${url}-${idx}`}
+                        type="button"
+                        onClick={() => setLightboxUrl(url)}
+                        className="group relative aspect-video rounded-xl overflow-hidden border border-gray-200 bg-cream-200"
                       >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex items-center gap-2">
-                            <span className="font-mono text-xs font-semibold bg-cream-200 text-gray-800 px-2 py-0.5 rounded-md">
-                              {rep.trackingRef}
-                            </span>
-                            <span className="text-xs text-gray-500">
-                              {formatDateTime(rep.createdAt)}
-                            </span>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            {rep.abusiveLanguage && (
-                              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-100 text-amber-800">
-                                Abusive Neutralized
-                              </span>
-                            )}
-                            {rep.escalationFlag && (
-                              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-red-100 text-red-700">
-                                Escalation
-                              </span>
-                            )}
-                            {rep.emotionIntensity && (
-                              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-gray-100 text-gray-700 capitalize">
-                                {rep.emotionIntensity} intensity
-                              </span>
-                            )}
-                            {selectedIncident.reports.length > 1 && (
-                              <button
-                                type="button"
-                                disabled={unlinkingReportId === rep.id}
-                                onClick={() => handleUnlinkReport(rep.id)}
-                                className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-purple-50 text-purple-800 border border-purple-200 hover:bg-purple-100 disabled:opacity-60 transition-colors"
-                              >
-                                {unlinkingReportId === rep.id ? "Unlinking..." : "Unlink"}
-                              </button>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Why Grouped: Semantic + Geo + Time Cluster Link Scores */}
-                        {(rep.clusterSemanticScore != null ||
-                          rep.clusterGeoScore != null ||
-                          rep.clusterTimeScore != null ||
-                          rep.clusterLinkReason) && (
-                          <div className="rounded-xl border border-indigo-100 bg-indigo-50/60 p-2.5 text-[11px] space-y-1">
-                            <div className="flex flex-wrap items-center gap-2 font-semibold text-indigo-950">
-                              <span>Cluster Link Scores:</span>
-                              <span>
-                                Semantic:{" "}
-                                {rep.clusterSemanticScore != null
-                                  ? rep.clusterSemanticScore.toFixed(3)
-                                  : "N/A"}
-                              </span>
-                              <span>·</span>
-                              <span>
-                                Geo:{" "}
-                                {rep.clusterGeoScore != null
-                                  ? `${rep.clusterGeoScore.toFixed(2)} (${rep.clusterGeoDistanceMeters ?? 0}m)`
-                                  : "N/A"}
-                              </span>
-                              <span>·</span>
-                              <span>
-                                Time:{" "}
-                                {rep.clusterTimeScore != null
-                                  ? `${rep.clusterTimeScore.toFixed(2)} (${rep.clusterTimeHoursGap ?? 0}h)`
-                                  : "N/A"}
-                              </span>
-                            </div>
-                            {rep.clusterLinkReason && (
-                              <p className="text-[10px] text-indigo-800">
-                                {rep.clusterLinkReason}
-                              </p>
-                            )}
-                          </div>
-                        )}
-
-                        {/* Citizen Quote */}
-                        <div className="bg-cream-100/80 rounded-xl p-3 border border-orange-100/70">
-                          <div className="flex items-center justify-between gap-2 mb-1">
-                            <span className="text-[11px] font-semibold text-gray-500">
-                              Original Quote
-                              {rep.originalLanguage
-                                ? ` (${rep.originalLanguage.toUpperCase()})`
-                                : ""}
-                            </span>
-                            {hasProfanity && maskProfanityDefault && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setRevealedQuotes((prev) => ({
-                                    ...prev,
-                                    [rep.id]: !prev[rep.id],
-                                  }))
-                                }
-                                className="text-[11px] font-semibold text-brand-600 hover:text-brand-700 underline"
-                              >
-                                {isRevealed ? "Mask profanity" : "Show original"}
-                              </button>
-                            )}
-                          </div>
-                          <p className="text-xs text-gray-800 leading-relaxed">
-                            &ldquo;{displayedQuote}&rdquo;
-                          </p>
-                        </div>
-
-                        {/* Emotion / Urgency Tags */}
-                        {Array.isArray(rep.emotionTags) &&
-                          rep.emotionTags.length > 0 && (
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              {rep.emotionTags.map((tag, i) => (
-                                <span
-                                  key={`${tag}-${i}`}
-                                  className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium capitalize ${getEmotionBadgeClass(
-                                    tag
-                                  )}`}
-                                >
-                                  {tag}
-                                </span>
-                              ))}
-                            </div>
-                          )}
-                      </div>
-                    );
-                  })}
-                </div>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={url}
+                          alt={`Incident evidence ${idx + 1}`}
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                        />
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-gray-500">
+                    No photographic evidence attached.
+                  </p>
                 )}
               </div>
 
-              {/* 5B. PER-REPORT POLICY, TRACE & RAG EVIDENCE PANEL */}
+              {/* Similar Evidence (Single Simple Connecting Summary) */}
               {(() => {
                 const ragCases = selectedIncident.reports.flatMap(
                   (r) => r.ragEvidence || []
@@ -4235,174 +3968,69 @@ export default function AuthorityDashboardPage() {
                 const uniqueCases = Array.from(
                   new Map(ragCases.map((c) => [c.grievance_id, c])).values()
                 );
+                if (uniqueCases.length === 0) return null;
+                const top = uniqueCases[0];
+                const hasSensitiveWarning = uniqueCases.some(
+                  (c) => c.sensitive_auto_closed_warning
+                );
+                const actorLabel =
+                  top.resolution_actor === "HUMAN_OFFICER"
+                    ? "a municipal officer"
+                    : "the automated workflow";
+                const sharedTopic = top.subcategory
+                  ? `${top.category} (${top.subcategory})`
+                  : top.category;
+                const resolutionDetails = Array.from(
+                  new Set(
+                    uniqueCases
+                      .map((c) => c.resolution_text?.trim())
+                      .filter((t): t is string => Boolean(t))
+                  )
+                ).slice(0, 2);
+                const feedbackNote = uniqueCases
+                  .map((c) => c.citizen_feedback?.trim())
+                  .find((f) => Boolean(f));
+
                 return (
-                  <div className="rounded-2xl border border-gray-200/80 bg-white p-4 space-y-3">
+                  <div className="rounded-2xl border border-gray-200/80 bg-cream-50/70 p-4 space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <Sparkles className="w-4 h-4 text-brand-500" />
                         <h3 className="font-heading text-sm font-bold text-gray-900">
-                          Evidence Panel: Policy, Trace &amp; Retrieved Cases
+                          Similar Evidence (Past Cases)
                         </h3>
                       </div>
                       <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">
-                        AI-generated, unverified
+                        AI-generated
                       </span>
                     </div>
-
-                    {/* Per-Report Policy Decision, policy_note, Confidence & Langfuse Trace Link */}
-                    <div className="space-y-2">
-                      {selectedIncident.reports.map((rep) => (
-                        <div
-                          key={`ev-${rep.id}`}
-                          className="rounded-xl border border-gray-200 bg-gray-50/80 p-3 space-y-1.5 text-xs"
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="font-mono font-bold text-gray-900">
-                              {rep.trackingRef}
-                            </span>
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-brand-50 text-brand-700 border border-brand-200">
-                                {rep.policyDecision || "HUMAN_REVIEW"} (
-                                {rep.policyReason || "RULE_DEFAULT"})
-                              </span>
-                              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white text-gray-700 border border-gray-200">
-                                Confidence:{" "}
-                                {rep.confidence != null
-                                  ? `${(rep.confidence * 100).toFixed(0)}%`
-                                  : "N/A"}
-                              </span>
-                              {rep.traceUrl && (
-                                <a
-                                  href={rep.traceUrl}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100"
-                                >
-                                  Langfuse Trace ↗
-                                </a>
-                              )}
-                            </div>
-                          </div>
-                          {rep.policyNote && (
-                            <p className="text-[11px] text-gray-600">
-                              <strong className="text-gray-800">Policy Note:</strong>{" "}
-                              {rep.policyNote}
-                            </p>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-
-                    {uniqueCases.length === 0 ? (
-                      <p className="text-xs text-gray-500">
-                        No retrieved historical cases attached to this incident.
-                      </p>
-                    ) : (
-                      <div className="space-y-2">
-                        {uniqueCases.slice(0, 5).map((c) => (
-                          <div
-                            key={c.grievance_id}
-                            className="rounded-xl border border-gray-200 bg-cream-50/60 p-3 space-y-1"
-                          >
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <div className="flex items-center gap-2">
-                                <span className="font-mono text-xs font-bold text-gray-900">
-                                  {c.grievance_id}
-                                </span>
-                                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-brand-50 text-brand-700 border border-brand-200">
-                                  {(c.similarity * 100).toFixed(1)}% match
-                                </span>
-                                {c.sensitive_auto_closed_warning && (
-                                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-red-100 text-red-700 border border-red-200">
-                                    Warning: historical sensitive auto-close (do not copy)
-                                  </span>
-                                )}
-                              </div>
-                              <span className="text-[11px] text-gray-500">
-                                {c.category}
-                                {c.days_to_resolve != null ? ` • ${c.days_to_resolve}d` : ""}
-                              </span>
-                            </div>
-                            <p className="text-xs text-gray-700">
-                              {c.resolution_text || "No resolution summary recorded."}
-                            </p>
-                            <div className="flex flex-wrap items-center gap-3 text-[11px] text-gray-500">
-                              <span>Actor: {c.resolution_actor}</span>
-                              {c.citizen_feedback && (
-                                <span>Feedback: {c.citizen_feedback}</span>
-                              )}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
+                    <p className="text-xs sm:text-sm text-gray-700 leading-relaxed">
+                      Like this report,{" "}
+                      <span className="font-semibold text-gray-900">
+                        {uniqueCases.length} past complaint
+                        {uniqueCases.length === 1 ? "" : "s"}
+                      </span>{" "}
+                      involved{" "}
+                      <span className="font-medium text-gray-900">
+                        {sharedTopic}
+                      </span>
+                      .{" "}
+                      {resolutionDetails.length > 0
+                        ? `They were solved by ${actorLabel} as follows: ${resolutionDetails.join(" • ")}.`
+                        : `They were reviewed and resolved by ${actorLabel}.`}
+                      {top.days_to_resolve != null
+                        ? ` Resolution typically took ${top.days_to_resolve} day${
+                            top.days_to_resolve === 1 ? "" : "s"
+                          }.`
+                        : ""}
+                      {feedbackNote ? ` Citizen feedback noted: "${feedbackNote}".` : ""}
+                      {hasSensitiveWarning
+                        ? " Because this involves a sensitive issue, it must be reviewed by an officer rather than closed automatically."
+                        : ""}
+                    </p>
                   </div>
                 );
               })()}
-
-              {/* 6. COLLAPSIBLE: TIMELINE OF STATUS UPDATES */}
-              <div className="rounded-2xl border border-gray-200/80 bg-white overflow-hidden">
-                <button
-                  type="button"
-                  onClick={() => setDrawerTimelineOpen((v) => !v)}
-                  className="w-full flex items-center justify-between px-4 py-3 text-left hover:bg-cream-50 transition-colors"
-                >
-                  <div className="flex items-center gap-2">
-                    <Clock className="w-4 h-4 text-brand-500" />
-                    <span className="font-heading text-sm font-bold text-gray-900">
-                      Activity Timeline &amp; Previous Updates
-                    </span>
-                    <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-cream-100 text-gray-600">
-                      {drawerTimeline.length}
-                    </span>
-                  </div>
-                  {drawerTimelineOpen ? (
-                    <ChevronUp className="w-4 h-4 text-gray-500" />
-                  ) : (
-                    <ChevronDown className="w-4 h-4 text-gray-500" />
-                  )}
-                </button>
-
-                {drawerTimelineOpen && (
-                <div className="p-4 pt-3 border-t border-gray-100">
-                <div className="space-y-3 pl-2 border-l-2 border-orange-200 ml-2">
-                  {drawerTimeline.map((item) => {
-                    const meta = STATUS_META[item.status] || STATUS_META.RECEIVED;
-                    const isHuman = item.actor === "HUMAN_OFFICER";
-                    return (
-                      <div key={item.id} className="relative pl-5">
-                        <span
-                          className={`absolute -left-[9px] top-1.5 w-3.5 h-3.5 rounded-full ring-4 ring-white ${meta.dotClass}`}
-                        />
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex items-center gap-2">
-                            <span className="text-xs font-semibold text-gray-900">
-                              {meta.label}
-                            </span>
-                            <span
-                              className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
-                                isHuman
-                                  ? "bg-blue-50 text-blue-700 border-blue-200"
-                                  : "bg-purple-50 text-purple-700 border-purple-200"
-                              }`}
-                            >
-                              {isHuman ? "Human Officer" : "AI System"}
-                            </span>
-                          </div>
-                          <span className="text-[11px] text-gray-400">
-                            {formatDateTime(item.createdAt)}
-                          </span>
-                        </div>
-                        {item.note && (
-                          <p className="text-xs text-gray-600 mt-0.5">{item.note}</p>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-                </div>
-                )}
-              </div>
 
               {/* Officer Approval Actions (synced with Human Review Queue) */}
               {selectedIncident.reports.length > 0 && (
@@ -4563,7 +4191,7 @@ export default function AuthorityDashboardPage() {
                 </button>
               </div>
             </form>
-          </aside>
+          </div>
         </div>
       )}
 

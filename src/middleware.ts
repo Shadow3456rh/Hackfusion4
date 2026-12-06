@@ -8,7 +8,7 @@ export function middleware(request: NextRequest) {
   // Protected citizen routes (/report, /track, /my-reports, /profile)
   if (
     pathname.startsWith("/report") ||
-    pathname.startsWith("/track") ||
+    pathname.startsWith("/my-reports") ||
     pathname.startsWith("/my-reports") ||
     pathname.startsWith("/profile")
   ) {

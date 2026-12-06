@@ -181,10 +181,12 @@ export default function MyReportsPage() {
   const [authChecked, setAuthChecked] = useState(false);
   const [reports, setReports] = useState<ReportRecord[]>([]);
   const [myRefs, setMyRefs] = useState<string[]>([]);
-  const [scope, setScope] = useState<"mine" | "all">("mine");
   const [viewMode, setViewMode] = useState<ViewMode>("grid");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [trackRefInput, setTrackRefInput] = useState("");
+  const [trackLookupLoading, setTrackLookupLoading] = useState(false);
+  const [trackLookupError, setTrackLookupError] = useState<string | null>(null);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusGroupFilter>("ALL");
@@ -192,6 +194,7 @@ export default function MyReportsPage() {
 
   const [selectedReport, setSelectedReport] = useState<ReportRecord | null>(null);
   const [printableReport, setPrintableReport] = useState<PrintableReportData | null>(null);
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
 
   useEffect(() => {
     const user = getCurrentUser();
@@ -236,12 +239,51 @@ export default function MyReportsPage() {
     };
   }, [authChecked]);
 
+  const lookupReportByRef = async (rawRef: string) => {
+    const cleaned = rawRef.trim().toUpperCase();
+    if (!cleaned) return;
+    setTrackLookupError(null);
+
+    const localMatch = reports.find(
+      (r) => r.trackingRef.toUpperCase() === cleaned
+    );
+    if (localMatch) {
+      setSelectedReport(localMatch);
+      return;
+    }
+
+    setTrackLookupLoading(true);
+    try {
+      const res = await fetch(`/api/status?ref=${encodeURIComponent(cleaned)}`);
+      const json = await res.json();
+      if (!res.ok || !json.success || !json.data) {
+        setTrackLookupError(`No report found for tracking ID "${cleaned}".`);
+        return;
+      }
+      setSelectedReport(json.data);
+    } catch {
+      setTrackLookupError("Unable to look up tracking ID right now.");
+    } finally {
+      setTrackLookupLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!authChecked || typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const refParam = params.get("ref");
+    if (refParam && !loading) {
+      setTrackRefInput(refParam);
+      void lookupReportByRef(refParam);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authChecked, loading]);
+
   const scopedReports = useMemo(() => {
-    if (scope === "all") return reports;
     if (myRefs.length === 0) return [];
     const refSet = new Set(myRefs.map((r) => r.toUpperCase()));
     return reports.filter((r) => refSet.has(r.trackingRef.toUpperCase()));
-  }, [reports, myRefs, scope]);
+  }, [reports, myRefs]);
 
   const summaryCounts = useMemo(() => {
     let pending = 0;
@@ -336,29 +378,6 @@ export default function MyReportsPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            <div className="inline-flex rounded-full bg-white border border-gray-200 p-1">
-              <button
-                type="button"
-                onClick={() => setScope("mine")}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors ${scope === "mine"
-                  ? "bg-[#111827] text-white"
-                  : "text-[#6B7280] hover:text-[#111827]"
-                  }`}
-              >
-                My Reports ({myRefs.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setScope("all")}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors ${scope === "all"
-                  ? "bg-[#111827] text-white"
-                  : "text-[#6B7280] hover:text-[#111827]"
-                  }`}
-              >
-                Community ({reports.length})
-              </button>
-            </div>
-
             <Link
               href="/report"
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#F97316] hover:bg-[#EA580C] text-white text-xs font-semibold transition-colors"
@@ -579,15 +598,6 @@ export default function MyReportsPage() {
                 Start Voice Report
                 <ArrowRight className="w-3.5 h-3.5 text-[#F97316]" />
               </Link>
-              {reports.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setScope("all")}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-white border border-gray-200 hover:border-gray-300 text-[#111827] text-xs font-semibold transition-colors"
-                >
-                  Explore Community ({reports.length})
-                </button>
-              )}
             </div>
           </div>
         ) : filteredReports.length === 0 ? (
@@ -719,13 +729,16 @@ export default function MyReportsPage() {
 
                     <div className="flex items-center gap-2 ml-auto">
                       {r.status === "RESOLVED" && (
-                        <Link
-                          href={`/track?ref=${encodeURIComponent(r.trackingRef)}`}
-                          onClick={(e) => e.stopPropagation()}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedReport(r);
+                          }}
                           className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1 rounded-full border border-emerald-200 transition-colors"
                         >
                           Confirm / Dispute
-                        </Link>
+                        </button>
                       )}
                       {r.safetyRisk && (
                         <span
@@ -735,14 +748,17 @@ export default function MyReportsPage() {
                           <ShieldAlert className="w-3.5 h-3.5" />
                         </span>
                       )}
-                      <Link
-                        href={`/track?ref=${encodeURIComponent(r.trackingRef)}`}
-                        onClick={(e) => e.stopPropagation()}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedReport(r);
+                        }}
                         className="inline-flex items-center gap-1 text-xs font-semibold text-[#111827] hover:text-[#F97316] px-2.5 py-1 rounded-full border border-gray-200 hover:border-orange-200 transition-colors"
                       >
                         Track
-                        <ExternalLink className="w-3 h-3" />
-                      </Link>
+                        <ArrowRight className="w-3 h-3" />
+                      </button>
                     </div>
                   </div>
                 </article>
@@ -752,38 +768,45 @@ export default function MyReportsPage() {
         )}
       </main>
 
-      {/* Minimal Slide-Over Detail Drawer */}
+      {/* Centered Report Detail Card Popup */}
       {selectedReport && (
         <div
-          className="fixed inset-0 z-50 bg-black/35 flex justify-end"
+          className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-6"
           onClick={() => setSelectedReport(null)}
         >
           <div
-            className="w-full max-w-lg bg-white h-full overflow-y-auto border-l border-gray-200 flex flex-col animate-fade-slide"
+            role="dialog"
+            aria-modal="true"
+            className="w-full max-w-2xl max-h-[90vh] bg-white rounded-3xl shadow-2xl border border-orange-100 border-t-4 border-t-[#F97316] flex flex-col overflow-hidden animate-fade-slide"
             onClick={(e) => e.stopPropagation()}
           >
-            {/* Clean White Header */}
-            <div className="p-6 border-b border-gray-200 space-y-4 shrink-0">
-              <div className="flex items-start justify-between gap-3">
-                <div className="space-y-1.5">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-mono text-xs font-bold bg-[#FFFBF5] text-[#111827] border border-gray-200 px-2.5 py-1 rounded-md">
-                      {selectedReport.trackingRef}
-                    </span>
-                    <span
-                      className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full border ${getStatusMeta(selectedReport.status).badge
-                        }`}
-                    >
-                      {getStatusMeta(selectedReport.status).label}
-                    </span>
+            {/* Subtle Editorial Header */}
+            <div className="relative p-6 border-b border-orange-100/80 bg-gradient-to-br from-[#FFFBF5] via-white to-orange-50/40 space-y-4 shrink-0 overflow-hidden">
+              <div className="relative z-10 flex items-start justify-between gap-3">
+                <div className="flex items-start gap-3.5">
+                  <div className="w-10 h-10 rounded-2xl bg-white border border-orange-100 shadow-2xs flex items-center justify-center shrink-0 mt-0.5">
+                    <CategoryIcon category={selectedReport.category} className="w-5 h-5 text-[#F97316]" />
                   </div>
-                  <h2 className="font-serif text-xl font-bold text-[#111827] pt-1">
-                    {getCategoryLabel(selectedReport.category)}
-                  </h2>
-                  <p className="text-xs text-[#6B7280]">
-                    {getDepartmentForCategory(selectedReport.category)}{" "}
-                    • Submitted {formatDateTime(selectedReport.createdAt)}
-                  </p>
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-mono text-xs font-bold bg-white text-[#111827] border border-orange-200/70 px-2.5 py-0.5 rounded-lg">
+                        {selectedReport.trackingRef}
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-0.5 rounded-full border ${getStatusMeta(selectedReport.status).badge
+                          }`}
+                      >
+                        {getStatusMeta(selectedReport.status).label}
+                      </span>
+                    </div>
+                    <h2 className="font-serif text-xl font-bold text-[#111827] pt-0.5">
+                      {getCategoryLabel(selectedReport.category)}
+                    </h2>
+                    <p className="text-xs text-[#6B7280]">
+                      {getDepartmentForCategory(selectedReport.category)}{" "}
+                      • Submitted {formatDateTime(selectedReport.createdAt)}
+                    </p>
+                  </div>
                 </div>
 
                 <button
@@ -820,19 +843,19 @@ export default function MyReportsPage() {
 
             {/* Drawer Body */}
             <div className="flex-1 p-6 space-y-5 overflow-y-auto">
-              <div className="space-y-3">
-                <div className="rounded-xl bg-[#FFFBF5] border border-gray-200 p-4 space-y-1">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#F97316]">
-                    Structured Summary
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                <div className="rounded-2xl bg-[#FFFBF5] border border-orange-100 p-4 space-y-1.5">
+                  <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#F97316]">
+                    Official Summary
                   </span>
                   <p className="text-sm text-[#111827] leading-relaxed">
                     {selectedReport.structuredDescription}
                   </p>
                 </div>
 
-                <div className="rounded-xl bg-gray-50 border border-gray-200 p-4 space-y-1">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#6B7280]">
-                    Original Statement
+                <div className="rounded-2xl bg-gray-50/80 border border-gray-200/80 p-4 space-y-1.5">
+                  <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#6B7280]">
+                    Your Original Voice
                   </span>
                   <p className="text-sm text-[#374151] italic leading-relaxed">
                     &ldquo;{selectedReport.originalText}&rdquo;
@@ -857,13 +880,19 @@ export default function MyReportsPage() {
                   </div>
                   <div className="grid grid-cols-2 gap-2.5">
                     {selectedReport.photoUrls.map((url, idx) => (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
+                      <button
                         key={idx}
-                        src={url}
-                        alt={`Evidence ${idx + 1}`}
-                        className="w-full h-32 object-cover rounded-xl border border-gray-200"
-                      />
+                        type="button"
+                        onClick={() => setLightboxUrl(url)}
+                        className="group relative rounded-xl overflow-hidden border border-gray-200 bg-gray-50 cursor-zoom-in"
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={url}
+                          alt={`Evidence ${idx + 1}`}
+                          className="w-full h-32 object-cover group-hover:scale-105 transition-transform duration-200"
+                        />
+                      </button>
                     ))}
                   </div>
                 </div>
@@ -941,14 +970,7 @@ export default function MyReportsPage() {
             </div>
 
             {/* Bottom Action Bar */}
-            <div className="p-4 border-t border-gray-200 bg-[#FFFBF5] flex flex-wrap gap-2.5 shrink-0">
-              <Link
-                href={`/track?ref=${encodeURIComponent(selectedReport.trackingRef)}`}
-                className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full bg-[#111827] hover:bg-black text-white text-xs font-semibold transition-colors"
-              >
-                Open Live Tracking
-                <ExternalLink className="w-3.5 h-3.5" />
-              </Link>
+            <div className="p-4 border-t border-gray-200 bg-[#FFFBF5] flex flex-wrap justify-end gap-2.5 shrink-0">
               <button
                 type="button"
                 onClick={() => openPrint(selectedReport)}
@@ -967,6 +989,30 @@ export default function MyReportsPage() {
           report={printableReport}
           onClose={() => setPrintableReport(null)}
         />
+      )}
+
+      {lightboxUrl && (
+        <div
+          className="fixed inset-0 z-[60] bg-black/80 flex items-center justify-center p-4"
+          onClick={() => setLightboxUrl(null)}
+        >
+          <div className="relative max-w-3xl max-h-[85vh]" onClick={(e) => e.stopPropagation()}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={lightboxUrl}
+              alt="Enlarged evidence"
+              className="max-w-full max-h-[85vh] rounded-2xl shadow-2xl object-contain"
+            />
+            <button
+              type="button"
+              onClick={() => setLightboxUrl(null)}
+              className="absolute -top-3 -right-3 w-8 h-8 rounded-full bg-white text-gray-900 font-bold shadow-lg flex items-center justify-center"
+              aria-label="Close photo preview"
+            >
+              ✕
+            </button>
+          </div>
+        </div>
       )}
     </div>
   );

@@ -12,7 +12,6 @@ import {
   Home,
   Mic,
   FileText,
-  Search,
 } from "lucide-react";
 import { CivitasLogo } from "@/components/ui/CivitasLogo";
 import { SignOutConfirmModal } from "@/components/ui/SignOutConfirmModal";
@@ -27,7 +26,6 @@ const citizenNavLinks = [
   { href: "/", label: "Home", icon: Home },
   { href: "/report", label: "Report Issue", icon: Mic },
   { href: "/my-reports", label: "My Reports", icon: FileText },
-  { href: "/track", label: "Track Report", icon: Search },
 ];
 
 const AUDIO_PILL_HEIGHTS = [

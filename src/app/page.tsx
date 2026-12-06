@@ -150,7 +150,13 @@ export default function HomePage() {
       .then((res) => (res.ok ? res.json() : null))
       .then((json) => {
         if (!active || !json?.success || !Array.isArray(json.data)) return;
-        const mapped: LandingReportCard[] = json.data.slice(0, 12).map(
+        const mapped: LandingReportCard[] = json.data
+          .filter(
+            (r: { sensitive?: boolean; identityHidden?: boolean }) =>
+              !r.sensitive && !r.identityHidden
+          )
+          .slice(0, 12)
+          .map(
           (r: {
             id: string;
             trackingRef: string;
@@ -730,7 +736,7 @@ export default function HomePage() {
               return (
                 <Link
                   key={report.id}
-                  href={`/track?ref=${report.trackingRef}`}
+                  href={`/my-reports?ref=${report.trackingRef}`}
                   className={`group relative overflow-hidden rounded-[1.75rem] border transition-all duration-300 hover:-translate-y-1 flex flex-col justify-between ${isFeatured
                     ? "lg:col-span-12 bg-gray-950 text-white border-gray-800 p-7 sm:p-10 shadow-2xl"
                     : "lg:col-span-4 bg-white border-orange-100 p-6 shadow-card hover:shadow-card-hover hover:border-brand-300"
@@ -1250,8 +1256,8 @@ export default function HomePage() {
                     </Link>
                   </li>
                   <li>
-                    <Link href="/track" className="hover:text-brand-400 transition-colors">
-                      Track Report
+                    <Link href="/my-reports" className="hover:text-brand-400 transition-colors">
+                      My Reports &amp; Tracking
                     </Link>
                   </li>
                   <li>
