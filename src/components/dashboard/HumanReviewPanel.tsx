@@ -16,6 +16,8 @@ import {
   Sparkles,
   Building2,
 } from "lucide-react";
+import { VoiceLoader } from "@/components/ui/VoiceLoader";
+import { extractOfficerInfoRequest } from "@/components/ui/OfficerInfoRequestCard";
 
 interface DepartmentOption {
   department_id: string;
@@ -72,6 +74,13 @@ export interface QueueReportItem {
   identityHidden: boolean;
   traceId: string | null;
   traceUrl: string | null;
+  statusUpdates?: Array<{
+    id: string;
+    status: string;
+    actor?: string | null;
+    note: string | null;
+    createdAt: string;
+  }>;
   auditHistory?: AuditHistoryItem[];
   createdAt: string;
 }
@@ -85,6 +94,12 @@ function getReviewStatusMeta(report: QueueReportItem): {
   label: string;
   badgeClass: string;
 } {
+  if (report.policyReason === "CITIZEN_INFO_PROVIDED") {
+    return {
+      label: "Clarification Received",
+      badgeClass: "bg-emerald-50 text-emerald-800 border border-emerald-200",
+    };
+  }
   if (report.policyReason === "MORE_INFO_REQUIRED") {
     return {
       label: "More Information Required",
@@ -119,6 +134,9 @@ function getPlainReviewReason(report: QueueReportItem): string {
   if (report.disputeCount > 0 || report.status === "REOPENED") {
     return "Citizen disputed or reopened this case";
   }
+  if (report.policyReason === "CITIZEN_INFO_PROVIDED") {
+    return "Citizen submitted requested clarification — ready for review";
+  }
   if (report.policyReason === "MORE_INFO_REQUIRED") {
     return "Waiting for additional details from citizen";
   }
@@ -139,6 +157,7 @@ function formatAuditAction(action: string): string {
     HUMAN_REVIEW_APPROVED: "Approved by Officer",
     HUMAN_REVIEW_REJECTED: "Rejected by Officer",
     HUMAN_REVIEW_MORE_INFO_REQUESTED: "Requested More Information",
+    CITIZEN_INFO_PROVIDED: "Citizen Provided Clarification",
     HUMAN_POLICY_OVERRIDE: "Details / Decision Corrected",
     HUMAN_REASSIGN: "Department Reassigned",
     STATUS_TRANSITION: "Status Updated",
@@ -387,6 +406,32 @@ export function HumanReviewPanel({
                     <p className="text-xs font-medium text-amber-800 bg-amber-50/80 border border-amber-200/70 rounded-lg px-3 py-1.5 inline-block">
                       Reason: {getPlainReviewReason(item)}
                     </p>
+                    {(() => {
+                      const infoSummary = extractOfficerInfoRequest({
+                        id: item.id,
+                        status: item.status,
+                        policyReason: item.policyReason,
+                        statusUpdates: item.statusUpdates ?? [],
+                        auditLogs: (item.auditHistory ?? []).map((a) => ({
+                          id: a.id,
+                          actor: a.actor,
+                          action: a.action,
+                          reasoning: a.reasoning || "",
+                          timestamp: a.timestamp,
+                        })),
+                      });
+                      if (!infoSummary) return null;
+                      return infoSummary.latestReply ? (
+                        <div className="mt-2 rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-1.5 text-xs text-emerald-950">
+                          <span className="font-semibold text-emerald-800">Citizen Answer:</span>{" "}
+                          {infoSummary.latestReply}
+                        </div>
+                      ) : (
+                        <div className="mt-2 rounded-lg bg-amber-50/60 border border-amber-200 px-3 py-1.5 text-xs text-amber-900">
+                          <span className="font-semibold">Asked:</span> {infoSummary.question}
+                        </div>
+                      );
+                    })()}
                   </div>
 
                   <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
@@ -504,9 +549,79 @@ export function HumanReviewPanel({
                 </div>
               </div>
 
+              {(() => {
+                const infoSummary = extractOfficerInfoRequest({
+                  id: selectedReport.id,
+                  status: selectedReport.status,
+                  policyReason: selectedReport.policyReason,
+                  statusUpdates: selectedReport.statusUpdates ?? [],
+                  auditLogs: (selectedReport.auditHistory ?? []).map((a) => ({
+                    id: a.id,
+                    actor: a.actor,
+                    action: a.action,
+                    reasoning: a.reasoning || "",
+                    timestamp: a.timestamp,
+                  })),
+                });
+                if (!infoSummary) return null;
+                return (
+                  <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-900">
+                        <MessageSquareMore className="w-4 h-4" />
+                        Officer Question &amp; Citizen Clarification
+                      </span>
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                          infoSummary.awaitingReply
+                            ? "bg-amber-100 text-amber-900 border-amber-300"
+                            : "bg-emerald-50 text-emerald-700 border-emerald-200"
+                        }`}
+                      >
+                        {infoSummary.awaitingReply ? "Awaiting Reply" : "Answered"}
+                      </span>
+                    </div>
+                    <div className="rounded-xl bg-white border border-amber-200/70 p-3 text-xs space-y-1">
+                      <div className="flex items-center justify-between text-[11px] font-semibold text-amber-900">
+                        <span>Officer Asked</span>
+                        <span>{new Date(infoSummary.requestedAt).toLocaleString("en-IN")}</span>
+                      </div>
+                      <p className="text-gray-900 leading-relaxed">{infoSummary.question}</p>
+                    </div>
+                    {infoSummary.latestReply && (
+                      <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-xs space-y-1">
+                        <div className="flex items-center justify-between text-[11px] font-semibold text-emerald-800">
+                          <span>Citizen Answered</span>
+                          {infoSummary.repliedAt && (
+                            <span>
+                              {new Date(infoSummary.repliedAt).toLocaleString("en-IN")}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-emerald-950 font-medium leading-relaxed">
+                          {infoSummary.latestReply}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
               {/* Officer Actions */}
               <div className="rounded-2xl border border-gray-200 p-4 space-y-4">
                 <h3 className="text-sm font-bold text-gray-900">Officer Decision</h3>
+
+                {feedback && (
+                  <div
+                    className={`p-3 rounded-xl text-xs font-medium border ${
+                      feedback.type === "success"
+                        ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                        : "bg-red-50 border-red-200 text-red-700"
+                    }`}
+                  >
+                    {feedback.text}
+                  </div>
+                )}
 
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   <button
@@ -522,10 +637,19 @@ export function HumanReviewPanel({
                         `Approved ${selectedReport.trackingRef}.`
                       )
                     }
-                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-50"
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-60"
                   >
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>Approve</span>
+                    {busyId === selectedReport.id && actionMode === "NONE" ? (
+                      <>
+                        <VoiceLoader size="xs" inline barClassName="bg-white" />
+                        <span>Approving...</span>
+                      </>
+                    ) : (
+                      <>
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>Approve</span>
+                      </>
+                    )}
                   </button>
 
                   <button
@@ -589,17 +713,25 @@ export function HumanReviewPanel({
                       rows={2}
                       required
                       minLength={3}
+                      disabled={busyId === selectedReport.id}
                       value={actionReason}
                       onChange={(e) => setActionReason(e.target.value)}
                       placeholder="e.g. Duplicate submission or outside municipal jurisdiction..."
-                      className="input-field py-2 text-xs"
+                      className="input-field py-2 text-xs disabled:opacity-60"
                     />
                     <button
                       type="submit"
                       disabled={busyId === selectedReport.id}
-                      className="px-4 py-2 rounded-xl bg-red-600 text-white text-xs font-semibold hover:bg-red-700"
+                      className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-red-600 text-white text-xs font-semibold hover:bg-red-700 disabled:opacity-60"
                     >
-                      Confirm Rejection
+                      {busyId === selectedReport.id ? (
+                        <>
+                          <VoiceLoader size="xs" inline barClassName="bg-white" />
+                          <span>Rejecting...</span>
+                        </>
+                      ) : (
+                        "Confirm Rejection"
+                      )}
                     </button>
                   </form>
                 )}
@@ -623,17 +755,25 @@ export function HumanReviewPanel({
                       rows={2}
                       required
                       minLength={3}
+                      disabled={busyId === selectedReport.id}
                       value={actionReason}
                       onChange={(e) => setActionReason(e.target.value)}
                       placeholder="e.g. Please share exact street landmark or photo of the damaged pole..."
-                      className="input-field py-2 text-xs"
+                      className="input-field py-2 text-xs disabled:opacity-60"
                     />
                     <button
                       type="submit"
                       disabled={busyId === selectedReport.id}
-                      className="px-4 py-2 rounded-xl bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700"
+                      className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700 disabled:opacity-60"
                     >
-                      Send Info Request
+                      {busyId === selectedReport.id ? (
+                        <>
+                          <VoiceLoader size="xs" inline barClassName="bg-white" />
+                          <span>Sending request...</span>
+                        </>
+                      ) : (
+                        "Send Info Request"
+                      )}
                     </button>
                   </form>
                 )}
@@ -732,9 +872,16 @@ export function HumanReviewPanel({
                     <button
                       type="submit"
                       disabled={busyId === selectedReport.id}
-                      className="btn-primary py-2 px-4 text-xs"
+                      className="btn-primary inline-flex items-center justify-center gap-2 py-2 px-4 text-xs disabled:opacity-60"
                     >
-                      Save Corrections &amp; Approve
+                      {busyId === selectedReport.id ? (
+                        <>
+                          <VoiceLoader size="xs" inline barClassName="bg-white" />
+                          <span>Saving corrections...</span>
+                        </>
+                      ) : (
+                        "Save Corrections & Approve"
+                      )}
                     </button>
                   </form>
                 )}

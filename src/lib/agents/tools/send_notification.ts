@@ -15,6 +15,8 @@ export interface SendNotificationInput {
   category: string;
   note?: string | null;
   departmentId?: string | null;
+  deptIsRealContact?: boolean;
+  prefetchedIdentity?: { name: string | null; phone: string | null; email: string | null } | null;
   identityHidden: boolean;
   channels?: NotificationChannel[];
   actor?: "AI_SYSTEM" | "HUMAN_OFFICER";
@@ -99,15 +101,25 @@ async function runSendNotification(
       ? input.channels
       : ["MOCK_EMAIL", "MOCK_WHATSAPP"];
 
+  const hasPrefetchedDepartment =
+    !input.departmentId || input.deptIsRealContact !== undefined;
+  const hasPrefetchedIdentity =
+    input.identityHidden || input.prefetchedIdentity !== undefined;
+
   const [department, rawIdentity] = await Promise.all([
-    input.departmentId
-      ? db.department.findUnique({ where: { department_id: input.departmentId } })
-      : Promise.resolve(null),
-    db.citizenIdentity.findUnique({ where: { reportId: input.reportId } }),
+    hasPrefetchedDepartment
+      ? Promise.resolve(null)
+      : db.department.findUnique({ where: { department_id: input.departmentId! } }),
+    hasPrefetchedIdentity
+      ? Promise.resolve(input.identityHidden ? null : (input.prefetchedIdentity ?? null))
+      : db.citizenIdentity.findUnique({ where: { reportId: input.reportId } }),
   ]);
 
   // Respect is_real_contact: if department flags a real contact, we strictly isolate to simulated mock outbox and never attempt external delivery.
-  const deptIsReal = Boolean(department?.is_real_contact);
+  const deptIsReal =
+    input.deptIsRealContact !== undefined
+      ? Boolean(input.deptIsRealContact)
+      : Boolean(department?.is_real_contact);
   const effectiveIsRealContact = false; // Outbox never triggers real external email/WhatsApp providers.
 
   const baseNotification = buildMaskedNotification({
@@ -120,51 +132,52 @@ async function runSendNotification(
   });
 
   const outboxStatus = deptIsReal ? "QUEUED" : "SIMULATED";
+  const sentAt = outboxStatus === "SIMULATED" ? new Date() : null;
 
-  const createdNotifications = await Promise.all(
-    channels.map(async (channel) => {
-      const recipient = buildSimulatedRecipient(
-        channel,
-        input.identityHidden,
-        rawIdentity,
-        input.trackingRef
-      );
-      const rendered = renderChannelTemplate(
-        channel,
-        baseNotification,
-        input.trackingRef,
-        input.status,
-        input.category,
-        input.note
-      );
+  const notificationRows = channels.map((channel) => {
+    const recipient = buildSimulatedRecipient(
+      channel,
+      input.identityHidden,
+      rawIdentity,
+      input.trackingRef
+    );
+    const rendered = renderChannelTemplate(
+      channel,
+      baseNotification,
+      input.trackingRef,
+      input.status,
+      input.category,
+      input.note
+    );
 
-      const row = await db.notification.create({
-        data: {
-          reportId: input.reportId,
-          trackingRef: input.trackingRef,
-          channel,
-          recipient,
-          subject: rendered.subject,
-          body: rendered.body,
-          status: outboxStatus,
-          identityMasked: input.identityHidden,
-          isRealContact: effectiveIsRealContact,
-          sentAt: outboxStatus === "SIMULATED" ? new Date() : null,
-        },
-      });
+    return {
+      reportId: input.reportId,
+      trackingRef: input.trackingRef,
+      channel,
+      recipient,
+      subject: rendered.subject,
+      body: rendered.body,
+      status: outboxStatus,
+      identityMasked: input.identityHidden,
+      isRealContact: effectiveIsRealContact,
+      sentAt,
+    };
+  });
 
-      return {
-        id: row.id,
-        channel,
-        recipient: row.recipient,
-        subject: row.subject,
-        body: row.body,
-        status: row.status,
-        identityMasked: row.identityMasked,
-        isRealContact: row.isRealContact,
-      };
-    })
-  );
+  const insertedRows = await db.notification.createManyAndReturn({
+    data: notificationRows,
+  });
+
+  const createdNotifications: SendNotificationItem[] = insertedRows.map((row) => ({
+    id: row.id,
+    channel: row.channel as NotificationChannel,
+    recipient: row.recipient,
+    subject: row.subject,
+    body: row.body,
+    status: row.status,
+    identityMasked: row.identityMasked,
+    isRealContact: row.isRealContact,
+  }));
 
   const audit = await writeAudit(
     {

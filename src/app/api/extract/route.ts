@@ -4,6 +4,7 @@ import {
   createManualReviewReport,
 } from "@/lib/ai/extract";
 import { checkRateLimit } from "@/lib/utils/rateLimit";
+import { authErrorResponse, requireUser } from "@/lib/auth/session";
 import {
   flushLangfuse,
   startGrievanceTrace,
@@ -19,15 +20,16 @@ const RequestSchema = z.object({
 });
 
 export async function POST(request: NextRequest) {
-  const ip = request.headers.get("x-forwarded-for") || "local";
-  const rl = checkRateLimit(`extract:${ip}`, 30, 60_000);
-  if (!rl.allowed) {
-    return NextResponse.json(
-      { success: false, error: "Too many requests. Please wait a moment." },
-      { status: 429 }
-    );
-  }
   try {
+    const currentUser = await requireUser();
+    const ip = request.headers.get("x-forwarded-for") || "local";
+    const rl = checkRateLimit(`extract:${currentUser.id}:${ip}`, 30, 60_000);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { success: false, error: "Too many requests. Please wait a moment." },
+        { status: 429 }
+      );
+    }
     const body = await request.json();
     const { transcript, lat, lng, traceId } = RequestSchema.parse(body);
 
@@ -76,6 +78,8 @@ export async function POST(request: NextRequest) {
       });
     }
   } catch (error) {
+    const authRes = authErrorResponse(error);
+    if (authRes) return authRes;
     if (error instanceof z.ZodError) {
       return NextResponse.json(
         { success: false, error: error.errors },

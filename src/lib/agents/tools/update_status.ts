@@ -1,6 +1,6 @@
 import { Prisma, PrismaClient } from "@prisma/client";
 import { getActiveTrace, withSpan, type GrievanceTraceContext } from "@/lib/observability/langfuse";
-import { transitionStatus } from "@/lib/grievances/status-transition";
+import { transitionStatus, type TransitionableReport } from "@/lib/grievances/status-transition";
 import { sendWebhookTool, type SendWebhookResult } from "./send_webhook";
 
 type ToolTx = Prisma.TransactionClient | PrismaClient;
@@ -17,6 +17,8 @@ export interface UpdateStatusToolInput {
   assigneeId?: string | null;
   departmentId?: string | null;
   needsManualReview?: boolean;
+  policyReason?: string | null;
+  prefetchedReport?: TransitionableReport;
   skipIncidentUpdate?: boolean;
   fireWebhookOnTerminal?: boolean;
   trace?: GrievanceTraceContext | null;
@@ -59,6 +61,8 @@ export async function updateStatusTool(
         assigneeId: input.assigneeId,
         departmentId: input.departmentId,
         needsManualReview: input.needsManualReview,
+        policyReason: input.policyReason,
+        prefetchedReport: input.prefetchedReport,
         skipIncidentUpdate: input.skipIncidentUpdate,
       });
 

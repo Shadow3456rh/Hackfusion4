@@ -8,17 +8,19 @@ import {
   withSpan,
 } from "@/lib/observability/langfuse";
 import { serializeReportForOfficer } from "@/lib/privacy/identity";
+import { authErrorResponse, requireUser } from "@/lib/auth/session";
 
 export async function POST(request: NextRequest) {
-  const ip = request.headers.get("x-forwarded-for") || "local";
-  const rl = checkRateLimit(`status:${ip}`, 30, 60_000);
-  if (!rl.allowed) {
-    return NextResponse.json(
-      { success: false, error: "Too many requests. Please wait a moment." },
-      { status: 429 }
-    );
-  }
   try {
+    const currentUser = await requireUser();
+    const ip = request.headers.get("x-forwarded-for") || "local";
+    const rl = checkRateLimit(`status:${currentUser.id}:${ip}`, 30, 60_000);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { success: false, error: "Too many requests. Please wait a moment." },
+        { status: 429 }
+      );
+    }
     const body = await request.json();
     const { query } = body as { query: string };
 
@@ -52,7 +54,7 @@ export async function POST(request: NextRequest) {
     let report;
 
     if (parsed.trackingRef) {
-      report = await prisma.report.findUnique({
+      const foundByRef = await prisma.report.findUnique({
         where: { trackingRef: parsed.trackingRef },
         include: {
           statusUpdates: { orderBy: { createdAt: "desc" } },
@@ -61,10 +63,28 @@ export async function POST(request: NextRequest) {
           citizenIdentity: true,
         },
       });
+      if (
+        foundByRef &&
+        currentUser.role !== "admin" &&
+        foundByRef.userId !== currentUser.id
+      ) {
+        await flushLangfuse();
+        return NextResponse.json(
+          {
+            success: false,
+            error: "Forbidden: you can only track your own reports.",
+          },
+          { status: 403 }
+        );
+      }
+      report = foundByRef;
     }
 
     if (!report && (parsed.issueDescription || parsed.area)) {
       const where: Record<string, unknown> = {};
+      if (currentUser.role !== "admin") {
+        where.userId = currentUser.id;
+      }
       if (parsed.area) {
         where.locationText = { contains: parsed.area };
       }
@@ -204,6 +224,8 @@ export async function POST(request: NextRequest) {
       });
     }
   } catch (error) {
+    const authRes = authErrorResponse(error);
+    if (authRes) return authRes;
     console.error("[Status API] Error:", error);
     return NextResponse.json(
       { success: false, error: "Internal server error" },

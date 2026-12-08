@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db/prisma";
 import { runGrievancePipeline } from "@/lib/agents/pipeline";
 import { serializeReportForOfficer } from "@/lib/privacy/identity";
+import { authErrorResponse, requireRole } from "@/lib/auth/session";
 
 const CreateMockGrievanceSchema = z.object({
   complaintText: z.string().min(1),
@@ -33,6 +34,7 @@ const CreateMockGrievanceSchema = z.object({
 
 export async function POST(request: NextRequest) {
   try {
+    await requireRole("admin");
     const body = await request.json();
     const input = CreateMockGrievanceSchema.parse(body);
 
@@ -89,6 +91,8 @@ export async function POST(request: NextRequest) {
       { status: 201 }
     );
   } catch (error) {
+    const authRes = authErrorResponse(error);
+    if (authRes) return authRes;
     if (error instanceof z.ZodError) {
       return NextResponse.json(
         { success: false, error: error.errors },
@@ -105,6 +109,7 @@ export async function POST(request: NextRequest) {
 
 export async function GET(request: NextRequest) {
   try {
+    await requireRole("admin");
     const { searchParams } = new URL(request.url);
     const status = searchParams.get("status")?.trim();
     const categoryId = searchParams.get("categoryId")?.trim();
@@ -133,6 +138,8 @@ export async function GET(request: NextRequest) {
       data: serialized,
     });
   } catch (error) {
+    const authRes = authErrorResponse(error);
+    if (authRes) return authRes;
     console.error("[Mock Grievances GET] Error:", error);
     return NextResponse.json(
       { success: false, error: "Internal server error" },

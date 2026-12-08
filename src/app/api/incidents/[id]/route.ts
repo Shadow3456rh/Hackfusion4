@@ -14,6 +14,7 @@ import {
   withSpan,
 } from "@/lib/observability/langfuse";
 import { serializeIncidentForOfficer } from "@/lib/privacy/identity";
+import { authErrorResponse, requireRole } from "@/lib/auth/session";
 import { z } from "zod";
 
 const StatusUpdateSchema = z.object({
@@ -29,10 +30,12 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const admin = await requireRole("admin");
     const { id } = await params;
     const body = await request.json();
-    const { status, note, actor, userId, reasoning } =
+    const { status, note, actor, reasoning } =
       StatusUpdateSchema.parse(body);
+    const userId = admin.id;
 
     const incident = await prisma.incident.findUnique({
       where: { id },
@@ -172,6 +175,8 @@ export async function PATCH(
 
     return NextResponse.json({ success: true, ...fanoutResult });
   } catch (error) {
+    const authRes = authErrorResponse(error);
+    if (authRes) return authRes;
     if (error instanceof StatusTransitionError) {
       return NextResponse.json(
         { success: false, error: error.message },
@@ -197,6 +202,7 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    await requireRole("admin");
     const { id } = await params;
 
     const incident = await prisma.incident.findUnique({
@@ -234,6 +240,8 @@ export async function GET(
 
     return NextResponse.json({ success: true, data: formatted });
   } catch (error) {
+    const authRes = authErrorResponse(error);
+    if (authRes) return authRes;
     console.error("[Incident GET API] Error:", error);
     return NextResponse.json(
       { success: false, error: "Internal server error" },

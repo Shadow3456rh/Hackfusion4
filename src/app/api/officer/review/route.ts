@@ -5,11 +5,17 @@ import {
   executeOfficerReview,
   OfficerReviewSchema,
 } from "@/lib/grievances/officer-review";
+import { authErrorResponse, requireRole } from "@/lib/auth/session";
 
 export async function POST(request: NextRequest) {
   try {
+    const admin = await requireRole("admin");
     const body = await request.json();
-    const input = OfficerReviewSchema.parse(body);
+    const input = OfficerReviewSchema.parse({
+      ...body,
+      userId: admin.id,
+      actor: "HUMAN_OFFICER",
+    });
     const data = await executeOfficerReview(input);
 
     return NextResponse.json({
@@ -18,6 +24,8 @@ export async function POST(request: NextRequest) {
       data,
     });
   } catch (error) {
+    const authRes = authErrorResponse(error);
+    if (authRes) return authRes;
     if (error instanceof StatusTransitionError) {
       return NextResponse.json(
         { success: false, error: error.message },

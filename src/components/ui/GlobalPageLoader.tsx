@@ -1,18 +1,13 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { usePathname } from "next/navigation";
 import { VoiceLoader } from "@/components/ui/VoiceLoader";
 
 export function GlobalPageLoader() {
-  const pathname = usePathname();
   const [fadingOut, setFadingOut] = useState(false);
   const [mounted, setMounted] = useState(true);
 
   useEffect(() => {
-    setMounted(true);
-    setFadingOut(false);
-
     const fadeTimer = setTimeout(() => {
       setFadingOut(true);
     }, 320);
@@ -25,7 +20,7 @@ export function GlobalPageLoader() {
       clearTimeout(fadeTimer);
       clearTimeout(unmountTimer);
     };
-  }, [pathname]);
+  }, []);
 
   if (!mounted) return null;
 

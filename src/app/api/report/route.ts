@@ -8,6 +8,7 @@ import {
 } from "@/lib/sla/predictor";
 import { buildLangfuseTraceUrl } from "@/lib/observability/langfuse";
 import { serializeReportForOfficer } from "@/lib/privacy/identity";
+import { authErrorResponse, requireUser } from "@/lib/auth/session";
 import { z } from "zod";
 
 const ReportSubmitSchema = z.object({
@@ -41,19 +42,19 @@ const ReportSubmitSchema = z.object({
   safetyRisk: z.boolean().default(false),
   needsManualReview: z.boolean().default(false),
   photoUrls: z.array(z.string()).default([]),
-  citizenIdentity: z
-    .object({
-      name: z.string().nullable().optional(),
-      phone: z.string().nullable().optional(),
-      email: z.string().nullable().optional(),
-    })
-    .optional(),
 });
 
 export async function POST(request: NextRequest) {
   try {
+    const currentUser = await requireUser();
     const body = await request.json();
     const data = ReportSubmitSchema.parse(body);
+
+    const resolvedCitizenIdentity = {
+      name: currentUser.fullName ?? null,
+      email: currentUser.email ?? null,
+      phone: currentUser.phone ?? null,
+    };
 
     const hasPreExtracted = Boolean(
       data.structuredDescription || data.category || data.categoryId
@@ -70,7 +71,8 @@ export async function POST(request: NextRequest) {
       address: data.address ?? null,
       photoUrls: data.photoUrls,
       traceId: data.traceId ?? null,
-      citizenIdentity: data.citizenIdentity ?? null,
+      citizenIdentity: resolvedCitizenIdentity,
+      userId: currentUser.id,
       preExtracted: hasPreExtracted
         ? {
             language: data.originalLanguage,
@@ -120,6 +122,8 @@ export async function POST(request: NextRequest) {
       },
     });
   } catch (error) {
+    const authRes = authErrorResponse(error);
+    if (authRes) return authRes;
     if (error instanceof z.ZodError) {
       return NextResponse.json(
         { success: false, error: error.errors },
@@ -134,9 +138,62 @@ export async function POST(request: NextRequest) {
   }
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
+    const currentUser = await requireUser();
+    const { searchParams } = new URL(request.url);
+    const lookupId = searchParams.get("id")?.trim();
+    const lookupRef = searchParams.get("trackingRef")?.trim();
+
+    if (lookupId || lookupRef) {
+      const existing = await prisma.report.findFirst({
+        where: lookupId ? { id: lookupId } : { trackingRef: lookupRef! },
+        include: {
+          statusUpdates: { orderBy: { createdAt: "desc" } },
+          auditLogs: { orderBy: { timestamp: "desc" } },
+          cluster: true,
+          categoryMaster: true,
+          department: true,
+          citizenIdentity: true,
+        },
+      });
+      if (!existing) {
+        return NextResponse.json(
+          { success: false, error: "Grievance report not found" },
+          { status: 404 }
+        );
+      }
+      if (currentUser.role !== "admin" && existing.userId !== currentUser.id) {
+        return NextResponse.json(
+          { success: false, error: "Forbidden: you do not have access to this report" },
+          { status: 403 }
+        );
+      }
+      const safe = serializeReportForOfficer({
+        ...existing,
+        emotionTags: JSON.parse(existing.emotionTags),
+        photoUrls: JSON.parse(existing.photoUrls),
+        ragEvidence: existing.ragEvidence ? JSON.parse(existing.ragEvidence) : [],
+      });
+      return NextResponse.json({
+        success: true,
+        data: {
+          ...safe,
+          aiSummaryLabel: "AI-generated, unverified",
+          policyNote: existing.categoryMaster?.policy_note ?? null,
+          sensitive: existing.categoryMaster?.sensitive ?? false,
+          slaRisk: existing.breachRisk || computeBreachRisk(existing.slaDueAt, existing.status),
+          breachRiskScore: existing.breachRiskScore,
+          breachRiskLabel: BREACH_RISK_UNVERIFIED_LABEL,
+          breachRiskFormula: BREACH_RISK_FORMULA_DOC,
+          chronicRecurrence: existing.chronicRecurrence,
+          traceUrl: buildLangfuseTraceUrl(existing.traceId),
+        },
+      });
+    }
+
     const reports = await prisma.report.findMany({
+      where: currentUser.role === "admin" ? undefined : { userId: currentUser.id },
       orderBy: { createdAt: "desc" },
       include: {
         statusUpdates: { orderBy: { createdAt: "desc" } },
@@ -171,6 +228,8 @@ export async function GET() {
 
     return NextResponse.json({ success: true, data: formatted });
   } catch (error) {
+    const authRes = authErrorResponse(error);
+    if (authRes) return authRes;
     console.error("[Report API] GET Error:", error);
     return NextResponse.json(
       { success: false, error: "Internal server error" },

@@ -7,6 +7,7 @@ import {
   DEFAULT_CLUSTER_TIME_WINDOW_DAYS,
   upsertClusterConfig,
 } from "@/lib/geo/cluster-config";
+import { authErrorResponse, requireRole } from "@/lib/auth/session";
 
 const UpdateConfigSchema = z.object({
   category_id: z.string().min(1),
@@ -18,6 +19,7 @@ const UpdateConfigSchema = z.object({
 
 export async function GET() {
   try {
+    await requireRole("admin");
     const [categories, configs] = await Promise.all([
       prisma.category.findMany({
         orderBy: { category_id: "asc" },
@@ -56,6 +58,8 @@ export async function GET() {
       data: resolved,
     });
   } catch (error) {
+    const authRes = authErrorResponse(error);
+    if (authRes) return authRes;
     console.error("[Cluster Config GET] Error:", error);
     return NextResponse.json(
       { success: false, error: "Failed to load cluster configs" },
@@ -66,6 +70,7 @@ export async function GET() {
 
 export async function PUT(request: NextRequest) {
   try {
+    await requireRole("admin");
     const body = await request.json();
     const input = UpdateConfigSchema.parse(body);
 
@@ -75,6 +80,8 @@ export async function PUT(request: NextRequest) {
       data: saved,
     });
   } catch (error) {
+    const authRes = authErrorResponse(error);
+    if (authRes) return authRes;
     if (error instanceof z.ZodError) {
       return NextResponse.json(
         { success: false, error: error.errors },

@@ -11,6 +11,7 @@ import {
   startGrievanceTrace,
 } from "@/lib/observability/langfuse";
 import { serializeReportForOfficer } from "@/lib/privacy/identity";
+import { authErrorResponse, requireRole } from "@/lib/auth/session";
 
 const PatchGrievanceSchema = z.object({
   status: z.string().optional(),
@@ -29,9 +30,10 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const admin = await requireRole("admin");
     const { id } = await params;
     const body = await request.json();
-    const input = PatchGrievanceSchema.parse(body);
+    const input = { ...PatchGrievanceSchema.parse(body), userId: admin.id };
 
     if (
       input.status === undefined &&
@@ -108,6 +110,8 @@ export async function PATCH(
       webhook,
     });
   } catch (error) {
+    const authRes = authErrorResponse(error);
+    if (authRes) return authRes;
     if (error instanceof StatusTransitionError) {
       return NextResponse.json(
         { success: false, error: error.message },
@@ -133,6 +137,7 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    await requireRole("admin");
     const { id } = await params;
     const report = await prisma.report.findFirst({
       where: { OR: [{ id }, { trackingRef: id }] },
@@ -158,6 +163,8 @@ export async function GET(
       data: serializeReportForOfficer(report),
     });
   } catch (error) {
+    const authRes = authErrorResponse(error);
+    if (authRes) return authRes;
     console.error("[Mock Grievance GET] Error:", error);
     return NextResponse.json(
       { success: false, error: "Internal server error" },

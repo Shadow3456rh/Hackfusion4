@@ -252,15 +252,23 @@ export function OutboxPanel() {
         ? "Prepared (Simulated)"
         : "Recorded";
 
+      const isCitizenClarification =
+        n.body.includes("Citizen clarification:") ||
+        (n.subject ?? "").includes("Citizen clarification");
+
       entries.push({
         id: `notif-${n.id}`,
         kind: "notification",
-        title: getNotificationTitle(n.channel),
-        summary: isSimulated
+        title: isCitizenClarification
+          ? "Citizen answered officer info request"
+          : getNotificationTitle(n.channel),
+        summary: isCitizenClarification
+          ? n.body
+          : isSimulated
           ? `Message prepared for preview only (not sent to real WhatsApp or email): "${n.body}"`
           : n.body,
         trackingRef: n.trackingRef,
-        actorLabel: "System",
+        actorLabel: isCitizenClarification ? "Citizen" : "System",
         targetLabel: n.recipient,
         timestamp: n.createdAt,
         result,

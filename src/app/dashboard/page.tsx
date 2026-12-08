@@ -19,9 +19,11 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   ExternalLink,
+  MessageSquareMore,
 } from "lucide-react";
 import { PrintableReportModal } from "@/components/ui/PrintableReport";
 import { SignOutConfirmModal } from "@/components/ui/SignOutConfirmModal";
+import { extractOfficerInfoRequest } from "@/components/ui/OfficerInfoRequestCard";
 import {
   ComposedChart,
   Line,
@@ -35,6 +37,7 @@ import {
 import "leaflet/dist/leaflet.css";
 import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import { CivitasLogo } from "@/components/ui/CivitasLogo";
+import { VoiceLoader } from "@/components/ui/VoiceLoader";
 import { OutboxPanel } from "@/components/dashboard/OutboxPanel";
 import { HumanReviewPanel } from "@/components/dashboard/HumanReviewPanel";
 import { SupervisorPanel } from "@/components/dashboard/SupervisorPanel";
@@ -46,7 +49,11 @@ import {
 } from "@/lib/grievances/priority";
 import { useCatalog } from "@/lib/hooks/useCatalog";
 import { maskProfanity, containsProfanity } from "@/lib/utils/profanity";
-import { getCurrentUser, logoutUser, type AuthUser } from "@/lib/auth/auth";
+import {
+  getClientAuthUser,
+  signOutSupabase,
+  type ClientAuthUser,
+} from "@/lib/auth/client-auth";
 
 // Dynamic imports for react-leaflet (SSR disabled)
 const MapContainer = dynamic(
@@ -203,6 +210,13 @@ interface ReportItem {
   createdAt: string;
   updatedAt?: string;
   statusUpdates?: StatusUpdateItem[];
+  auditLogs?: Array<{
+    id: string;
+    actor: string;
+    action: string;
+    reasoning: string;
+    timestamp: string;
+  }>;
   cluster?: IncidentItem | null;
 }
 
@@ -568,31 +582,28 @@ export default function AuthorityDashboardPage() {
     departmentNames,
     getCategoryLabel,
   } = useCatalog();
-  const [adminUser, setAdminUser] = useState<AuthUser | null>(null);
+  const [adminUser, setAdminUser] = useState<ClientAuthUser | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
 
   useEffect(() => {
-    const current = getCurrentUser();
-    if (!current) {
-      if (typeof document !== "undefined" && document.cookie.includes("civitas_role=admin")) {
-        setAdminUser({
-          name: "Admin",
-          email: "admin@civitas.in",
-          initial: "A",
-          role: "admin",
-        });
-        setAuthChecked(true);
+    let active = true;
+    (async () => {
+      const supaUser = await getClientAuthUser();
+      if (!active) return;
+      if (!supaUser) {
+        window.location.assign("/login");
         return;
       }
-      window.location.assign("/login");
-      return;
-    }
-    if (current.role !== "admin") {
-      window.location.assign("/");
-      return;
-    }
-    setAdminUser(current);
-    setAuthChecked(true);
+      if (supaUser.role !== "admin") {
+        window.location.assign("/");
+        return;
+      }
+      setAdminUser(supaUser);
+      setAuthChecked(true);
+    })();
+    return () => {
+      active = false;
+    };
   }, []);
 
   // Navigation & UI state
@@ -617,7 +628,7 @@ export default function AuthorityDashboardPage() {
   const [showNotifications, setShowNotifications] = useState(false);
   const [showSearchResults, setShowSearchResults] = useState(false);
   const [searchActiveIdx, setSearchActiveIdx] = useState(0);
-  const [notifTab, setNotifTab] = useState<"reports" | "alerts">("reports");
+  const [notifTab, setNotifTab] = useState<"reports" | "alerts" | "replies">("reports");
   const [readNotifIds, setReadNotifIds] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
@@ -904,6 +915,16 @@ export default function AuthorityDashboardPage() {
       }
 
       const nextStatus = json.data?.report?.status || selectedIncident.status;
+      const nextPolicyReason = json.data?.report?.policyReason ?? null;
+      const returnedAudit = json.data?.auditLog as
+        | {
+            id: string;
+            actor: string;
+            action: string;
+            reasoning: string;
+            timestamp: string;
+          }
+        | undefined;
       setStatusInput(toUpdatableStatus(nextStatus));
       setSelectedIncident((prev) =>
         prev
@@ -915,7 +936,26 @@ export default function AuthorityDashboardPage() {
                   ? {
                       ...r,
                       status: nextStatus,
+                      policyReason: nextPolicyReason ?? r.policyReason,
                       needsManualReview: json.data?.report?.needsManualReview ?? false,
+                      ...(returnedAudit
+                        ? { auditLogs: [returnedAudit, ...(r.auditLogs ?? [])] }
+                        : {}),
+                      ...(action === "REQUEST_INFO" && reason?.trim()
+                        ? {
+                            statusUpdates: [
+                              {
+                                id: `local-reqinfo-${Date.now()}`,
+                                reportId: r.id,
+                                status: nextStatus,
+                                actor: "HUMAN_OFFICER",
+                                note: `More information required: ${reason.trim()}`,
+                                createdAt: new Date().toISOString(),
+                              },
+                              ...(r.statusUpdates ?? []),
+                            ],
+                          }
+                        : {}),
                     }
                   : r
               ),
@@ -1465,6 +1505,37 @@ export default function AuthorityDashboardPage() {
       .slice(0, 10);
   }, [reports]);
 
+  const clarificationNotifications = useMemo(() => {
+    const list: Array<{
+      key: string;
+      report: ReportItem;
+      question: string;
+      reply: string;
+      repliedAt: string;
+    }> = [];
+    for (const r of reports) {
+      const info = extractOfficerInfoRequest({
+        id: r.id,
+        status: r.status,
+        policyReason: r.policyReason,
+        statusUpdates: r.statusUpdates ?? [],
+        auditLogs: r.auditLogs ?? [],
+      });
+      if (info?.latestReply && info.repliedAt) {
+        list.push({
+          key: `reply-${r.id}-${info.repliedAt}`,
+          report: r,
+          question: info.question,
+          reply: info.latestReply,
+          repliedAt: info.repliedAt,
+        });
+      }
+    }
+    return list
+      .sort((a, b) => new Date(b.repliedAt).getTime() - new Date(a.repliedAt).getTime())
+      .slice(0, 10);
+  }, [reports]);
+
   const markVisibleNotificationsRead = useCallback(() => {
     setReadNotifIds((prev) => {
       const next: Record<string, boolean> = { ...prev };
@@ -1473,6 +1544,9 @@ export default function AuthorityDashboardPage() {
       });
       alertNotifications.forEach((a) => {
         next[a.id] = true;
+      });
+      clarificationNotifications.forEach((c) => {
+        next[c.key] = true;
       });
       if (typeof window !== "undefined") {
         try {
@@ -1483,7 +1557,7 @@ export default function AuthorityDashboardPage() {
       }
       return next;
     });
-  }, [recentReportNotifications, alertNotifications]);
+  }, [recentReportNotifications, alertNotifications, clarificationNotifications]);
 
   useEffect(() => {
     if (showNotifications) {
@@ -1498,8 +1572,11 @@ export default function AuthorityDashboardPage() {
     const unreadAlerts = alertNotifications.filter(
       (a) => !readNotifIds[a.id]
     ).length;
-    return newReports + unreadAlerts;
-  }, [recentReportNotifications, alertNotifications, readNotifIds]);
+    const unreadReplies = clarificationNotifications.filter(
+      (c) => !readNotifIds[c.key]
+    ).length;
+    return newReports + unreadAlerts + unreadReplies;
+  }, [recentReportNotifications, alertNotifications, clarificationNotifications, readNotifIds]);
 
   const liveSearchResults = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -2030,10 +2107,7 @@ export default function AuthorityDashboardPage() {
   if (!authChecked) {
     return (
       <div className="min-h-screen bg-cream-100 flex items-center justify-center">
-        <div className="flex flex-col items-center gap-3 text-gray-600">
-          <div className="w-8 h-8 rounded-full border-2 border-brand-500 border-t-transparent animate-spin" />
-          <p className="text-sm font-medium">Loading Authority Dashboard...</p>
-        </div>
+        <VoiceLoader size="lg" label="Loading Authority Dashboard..." />
       </div>
     );
   }
@@ -2452,29 +2526,40 @@ export default function AuthorityDashboardPage() {
                       </span>
                     </div>
 
-                    {/* Sub-tabs: New Reports vs Priority Alerts */}
-                    <div className="px-3 pt-2 pb-1 flex items-center gap-1.5 border-b border-gray-100">
+                    {/* Sub-tabs: New Reports vs Priority Alerts vs Replies */}
+                    <div className="px-3 pt-2 pb-1 flex items-center gap-1 border-b border-gray-100">
                       <button
                         type="button"
                         onClick={() => setNotifTab("reports")}
-                        className={`flex-1 py-1.5 px-2.5 rounded-lg text-[11px] font-semibold transition-colors ${
+                        className={`flex-1 py-1.5 px-2 rounded-lg text-[11px] font-semibold transition-colors ${
                           notifTab === "reports"
                             ? "bg-brand-500 text-white"
                             : "bg-cream-100 text-gray-600 hover:bg-cream-200"
                         }`}
                       >
-                        New Reports ({recentReportNotifications.length})
+                        Reports ({recentReportNotifications.length})
                       </button>
                       <button
                         type="button"
                         onClick={() => setNotifTab("alerts")}
-                        className={`flex-1 py-1.5 px-2.5 rounded-lg text-[11px] font-semibold transition-colors ${
+                        className={`flex-1 py-1.5 px-2 rounded-lg text-[11px] font-semibold transition-colors ${
                           notifTab === "alerts"
                             ? "bg-brand-500 text-white"
                             : "bg-cream-100 text-gray-600 hover:bg-cream-200"
                         }`}
                       >
-                        Priority Alerts ({alertNotifications.length})
+                        Alerts ({alertNotifications.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setNotifTab("replies")}
+                        className={`flex-1 py-1.5 px-2 rounded-lg text-[11px] font-semibold transition-colors ${
+                          notifTab === "replies"
+                            ? "bg-brand-500 text-white"
+                            : "bg-cream-100 text-gray-600 hover:bg-cream-200"
+                        }`}
+                      >
+                        Replies ({clarificationNotifications.length})
                       </button>
                     </div>
 
@@ -2528,6 +2613,59 @@ export default function AuthorityDashboardPage() {
                                   <span className={`font-medium ${statusMeta.textClass}`}>
                                     {statusMeta.label} • {formatDateTime(rep.createdAt)}
                                   </span>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )
+                    ) : notifTab === "replies" ? (
+                      clarificationNotifications.length === 0 ? (
+                        <p className="px-4 py-6 text-xs text-gray-500 text-center">
+                          No citizen clarification replies yet.
+                        </p>
+                      ) : (
+                        <div className="max-h-80 overflow-y-auto divide-y divide-gray-50">
+                          {clarificationNotifications.map((item) => {
+                            const isUnread = !readNotifIds[item.key];
+                            return (
+                              <button
+                                key={item.key}
+                                type="button"
+                                onClick={() => {
+                                  setReadNotifIds((prev) => ({ ...prev, [item.key]: true }));
+                                  setShowNotifications(false);
+                                  openIncidentDrawer({ report: item.report });
+                                }}
+                                className={`w-full text-left px-4 py-2.5 hover:bg-cream-100 transition-colors ${
+                                  isUnread ? "bg-emerald-50/50" : ""
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-gray-900">
+                                    <MessageSquareMore className="w-3.5 h-3.5 text-emerald-600" />
+                                    <span>{getReportTopicLabel(item.report, categoryLabels)}</span>
+                                    {isUnread && (
+                                      <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9px] font-bold uppercase">
+                                        Replied
+                                      </span>
+                                    )}
+                                  </span>
+                                  <span className="text-[10px] font-mono text-gray-400">
+                                    {item.report.trackingRef}
+                                  </span>
+                                </div>
+                                <p className="text-[11px] text-amber-800 mt-1 line-clamp-1">
+                                  <span className="font-semibold">Asked:</span> {item.question}
+                                </p>
+                                <p className="text-[11px] text-emerald-900 font-medium mt-0.5 line-clamp-2">
+                                  <span className="font-semibold">Answer:</span> {item.reply}
+                                </p>
+                                <div className="flex items-center justify-between mt-1.5 text-[10px] text-gray-400">
+                                  <span className="truncate max-w-[170px]">
+                                    {item.report.locationText || "District Area"}
+                                  </span>
+                                  <span>{formatDateTime(item.repliedAt)}</span>
                                 </div>
                               </button>
                             );
@@ -2609,10 +2747,10 @@ export default function AuthorityDashboardPage() {
 
           <SignOutConfirmModal
             open={showSignOutConfirm}
-            onConfirm={() => {
-              logoutUser();
+            onConfirm={async () => {
+              await signOutSupabase();
               setShowSignOutConfirm(false);
-              router.push("/login");
+              window.location.assign("/login");
             }}
             onCancel={() => setShowSignOutConfirm(false)}
           />
@@ -4032,6 +4170,85 @@ export default function AuthorityDashboardPage() {
                 );
               })()}
 
+              {/* Officer Question & Citizen Clarification */}
+              {(() => {
+                const clarificationItems = selectedIncident.reports
+                  .map((r) => ({
+                    report: r,
+                    info: extractOfficerInfoRequest({
+                      id: r.id,
+                      status: r.status,
+                      policyReason: r.policyReason,
+                      statusUpdates: r.statusUpdates ?? [],
+                      auditLogs: r.auditLogs ?? [],
+                    }),
+                  }))
+                  .filter(
+                    (
+                      entry
+                    ): entry is {
+                      report: ReportItem;
+                      info: NonNullable<ReturnType<typeof extractOfficerInfoRequest>>;
+                    } => Boolean(entry.info)
+                  );
+                if (clarificationItems.length === 0) return null;
+
+                return (
+                  <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-900">
+                        <MessageSquareMore className="w-4 h-4" />
+                        Officer Question &amp; Citizen Clarification
+                      </span>
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                          clarificationItems.some((c) => c.info.awaitingReply)
+                            ? "bg-amber-100 text-amber-900 border-amber-300"
+                            : "bg-emerald-50 text-emerald-700 border-emerald-200"
+                        }`}
+                      >
+                        {clarificationItems.some((c) => c.info.awaitingReply)
+                          ? "Awaiting Reply"
+                          : "Answered"}
+                      </span>
+                    </div>
+                    {clarificationItems.map(({ report, info }) => (
+                      <div key={report.id} className="space-y-2">
+                        {clarificationItems.length > 1 && (
+                          <div className="text-[10px] font-mono font-bold text-gray-600">
+                            {report.trackingRef}
+                          </div>
+                        )}
+                        <div className="rounded-xl bg-white border border-amber-200/80 p-3 text-xs space-y-1">
+                          <div className="flex items-center justify-between text-[11px] font-semibold text-amber-900">
+                            <span>Officer Asked</span>
+                            <span>{formatDateTime(info.requestedAt)}</span>
+                          </div>
+                          <p className="text-gray-900 leading-relaxed">{info.question}</p>
+                        </div>
+                        {info.latestReply ? (
+                          <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-xs space-y-1">
+                            <div className="flex items-center justify-between text-[11px] font-semibold text-emerald-800">
+                              <span>Citizen Answered</span>
+                              {info.repliedAt && (
+                                <span>{formatDateTime(info.repliedAt)}</span>
+                              )}
+                            </div>
+                            <p className="text-emerald-950 font-medium leading-relaxed">
+                              {info.latestReply}
+                            </p>
+                          </div>
+                        ) : (
+                          <p className="text-[11px] text-amber-800 italic">
+                            Waiting for citizen response in My Reports.
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                );
+              })()}
+
               {/* Officer Approval Actions (synced with Human Review Queue) */}
               {selectedIncident.reports.length > 0 && (
                 <div className="rounded-2xl border border-orange-100 bg-cream-50/70 p-4 space-y-3">
@@ -4056,9 +4273,16 @@ export default function AuthorityDashboardPage() {
                       type="button"
                       disabled={drawerOfficerBusy}
                       onClick={() => handleDrawerOfficerAction("APPROVE")}
-                      className="px-3.5 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-50"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-60"
                     >
-                      Approve
+                      {drawerOfficerBusy && drawerOfficerActionMode === "NONE" ? (
+                        <>
+                          <VoiceLoader size="xs" inline barClassName="bg-white" />
+                          <span>Approving...</span>
+                        </>
+                      ) : (
+                        "Approve"
+                      )}
                     </button>
                     <button
                       type="button"
@@ -4095,13 +4319,27 @@ export default function AuthorityDashboardPage() {
                       <input
                         type="text"
                         value={drawerOfficerReason}
+                        disabled={drawerOfficerBusy}
                         onChange={(e) => setDrawerOfficerReason(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (
+                            e.key === "Enter" &&
+                            !drawerOfficerBusy &&
+                            drawerOfficerReason.trim().length >= 3
+                          ) {
+                            e.preventDefault();
+                            handleDrawerOfficerAction(
+                              drawerOfficerActionMode,
+                              drawerOfficerReason
+                            );
+                          }
+                        }}
                         placeholder={
                           drawerOfficerActionMode === "REJECT"
                             ? "Reason for rejection (min 3 chars)..."
                             : "What additional info is needed from citizen?"
                         }
-                        className="flex-1 px-3 py-2 bg-white border border-gray-200 rounded-xl text-xs"
+                        className="flex-1 px-3 py-2 bg-white border border-gray-200 rounded-xl text-xs disabled:bg-gray-50 disabled:text-gray-400"
                       />
                       <button
                         type="button"
@@ -4112,12 +4350,35 @@ export default function AuthorityDashboardPage() {
                             drawerOfficerReason
                           )
                         }
-                        className="px-4 py-2 rounded-xl bg-gray-900 text-white text-xs font-semibold hover:bg-gray-800 disabled:opacity-50"
+                        className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-gray-900 text-white text-xs font-semibold hover:bg-gray-800 disabled:opacity-60 min-w-[132px]"
                       >
-                        {drawerOfficerActionMode === "REJECT"
-                          ? "Confirm Reject"
-                          : "Send Request"}
+                        {drawerOfficerBusy ? (
+                          <>
+                            <VoiceLoader size="xs" inline barClassName="bg-white" />
+                            <span>
+                              {drawerOfficerActionMode === "REJECT"
+                                ? "Rejecting..."
+                                : "Sending request..."}
+                            </span>
+                          </>
+                        ) : drawerOfficerActionMode === "REJECT" ? (
+                          "Confirm Reject"
+                        ) : (
+                          "Send Request"
+                        )}
                       </button>
+                    </div>
+                  )}
+
+                  {updateFeedback && (
+                    <div
+                      className={`p-2.5 rounded-xl text-xs font-medium border ${
+                        updateFeedback.type === "success"
+                          ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                          : "bg-red-50 border-red-200 text-red-700"
+                      }`}
+                    >
+                      {updateFeedback.message}
                     </div>
                   )}
                 </div>

@@ -146,7 +146,7 @@ export default function HomePage() {
 
   useEffect(() => {
     let active = true;
-    fetch("/api/report")
+    fetch("/api/public/reports")
       .then((res) => (res.ok ? res.json() : null))
       .then((json) => {
         if (!active || !json?.success || !Array.isArray(json.data)) return;

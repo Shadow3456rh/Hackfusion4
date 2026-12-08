@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { checkRateLimit } from "@/lib/utils/rateLimit";
+import { authErrorResponse, requireUser } from "@/lib/auth/session";
 import {
   flushLangfuse,
   startGrievanceTrace,
@@ -12,16 +13,16 @@ import {
 } from "@/lib/voice/groqStt";
 
 export async function POST(request: NextRequest) {
-  const ip = request.headers.get("x-forwarded-for") || "local";
-  const rl = checkRateLimit(`transcribe:${ip}`, 40, 60_000);
-  if (!rl.allowed) {
-    return NextResponse.json(
-      { success: false, error: "Too many transcription requests. Please wait a moment." },
-      { status: 429 }
-    );
-  }
-
   try {
+    const currentUser = await requireUser();
+    const ip = request.headers.get("x-forwarded-for") || "local";
+    const rl = checkRateLimit(`transcribe:${currentUser.id}:${ip}`, 40, 60_000);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { success: false, error: "Too many transcription requests. Please wait a moment." },
+        { status: 429 }
+      );
+    }
     const formData = await request.formData();
     const audioEntry = formData.get("file");
     const languageEntry = formData.get("language");
@@ -104,6 +105,8 @@ export async function POST(request: NextRequest) {
       );
     }
   } catch (error) {
+    const authRes = authErrorResponse(error);
+    if (authRes) return authRes;
     console.error("[Transcribe API] Invalid request:", error);
     return NextResponse.json(
       { success: false, error: "Invalid audio upload request." },

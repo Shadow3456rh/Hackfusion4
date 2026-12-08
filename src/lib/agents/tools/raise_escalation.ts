@@ -11,11 +11,33 @@ export type EscalationLevel =
   | "DEPARTMENT_HEAD"
   | "DISTRICT_COMMISSIONER";
 
+export interface PrefetchedEscalationReport {
+  id: string;
+  trackingRef: string;
+  clusterId: string | null;
+  categoryId: string | null;
+  category: string;
+  subcategory: string | null;
+  departmentId: string | null;
+  locationText: string | null;
+  severity: number;
+  policyDecision: string | null;
+  policyReason: string | null;
+  identityHidden: boolean;
+}
+
 export interface RaiseEscalationInput {
   reportId: string;
   reason: string;
   level?: EscalationLevel;
   severity?: number;
+  prefetchedReport?: PrefetchedEscalationReport;
+  prefetchedDepartment?: {
+    department_id: string;
+    mock_webhook_id: string | null;
+    is_real_contact?: boolean;
+  } | null;
+  prefetchedIdentity?: { name: string | null; phone: string | null; email: string | null } | null;
   actor?: "AI_SYSTEM" | "HUMAN_OFFICER";
   userId?: string | null;
   model?: string | null;
@@ -41,34 +63,39 @@ async function runRaiseEscalation(
 ): Promise<RaiseEscalationResult> {
   const actor = input.actor ?? "AI_SYSTEM";
 
-  const report = await db.report.findUnique({
-    where: { id: input.reportId },
-    select: {
-      id: true,
-      trackingRef: true,
-      clusterId: true,
-      categoryId: true,
-      category: true,
-      subcategory: true,
-      departmentId: true,
-      locationText: true,
-      severity: true,
-      policyDecision: true,
-      policyReason: true,
-      identityHidden: true,
-    },
-  });
+  const report =
+    input.prefetchedReport ??
+    (await db.report.findUnique({
+      where: { id: input.reportId },
+      select: {
+        id: true,
+        trackingRef: true,
+        clusterId: true,
+        categoryId: true,
+        category: true,
+        subcategory: true,
+        departmentId: true,
+        locationText: true,
+        severity: true,
+        policyDecision: true,
+        policyReason: true,
+        identityHidden: true,
+      },
+    }));
 
   if (!report) {
     throw new Error(`Report not found for escalation: ${input.reportId}`);
   }
 
-  const department = report.departmentId
-    ? await db.department.findUnique({
-        where: { department_id: report.departmentId },
-        select: { department_id: true, mock_webhook_id: true },
-      })
-    : null;
+  const department =
+    input.prefetchedDepartment !== undefined
+      ? input.prefetchedDepartment
+      : report.departmentId
+        ? await db.department.findUnique({
+            where: { department_id: report.departmentId },
+            select: { department_id: true, mock_webhook_id: true, is_real_contact: true },
+          })
+        : null;
 
   const effectiveSeverity = input.severity ?? report.severity;
   const level: EscalationLevel =
@@ -132,6 +159,8 @@ async function runRaiseEscalation(
     trackingRef: report.trackingRef,
     departmentId: report.departmentId,
     mockWebhookId: department?.mock_webhook_id ?? null,
+    isRealContact: department?.is_real_contact,
+    prefetchedIdentity: input.prefetchedIdentity,
     eventType: "ESCALATION_TRIGGERED",
     categoryId: report.categoryId,
     category: report.category,

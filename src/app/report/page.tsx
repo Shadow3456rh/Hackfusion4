@@ -22,6 +22,7 @@ import {
   Sparkles,
   Copy,
   Loader2,
+  Smartphone,
 } from "lucide-react";
 import Header from "@/components/layout/Header";
 import { CategoryIcon } from "@/components/ui/CategoryIcon";
@@ -29,11 +30,7 @@ import { VoiceLoader } from "@/components/ui/VoiceLoader";
 import { CivicWatermark } from "@/components/ui/CivicWatermark";
 import { PrintableReportModal } from "@/components/ui/PrintableReport";
 import { useSpeechRecognition } from "@/lib/voice/useSpeechRecognition";
-import {
-  getCurrentUser,
-  getCitizenPreferences,
-  addMyReportRef,
-} from "@/lib/auth/auth";
+import { getClientAuthUser } from "@/lib/auth/client-auth";
 import {
   type ExtractionResult,
   type FollowUpResult,
@@ -123,6 +120,7 @@ export default function ReportIssuePage() {
   const [showPrintReport, setShowPrintReport] = useState(false);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
+  const [showPhoneBanner, setShowPhoneBanner] = useState(false);
 
   const [editDraft, setEditDraft] = useState({
     categoryId: "",
@@ -146,16 +144,33 @@ export default function ReportIssuePage() {
 
   // Auth & preference initialization
   useEffect(() => {
-    const u = getCurrentUser();
-    if (!u) {
-      router.replace("/login");
-      return;
-    }
-    if (u.role === "admin") {
-      router.replace("/dashboard");
-      return;
-    }
-    getCitizenPreferences();
+    let active = true;
+    (async () => {
+      const supaUser = await getClientAuthUser();
+      if (!active) return;
+      if (!supaUser) {
+        router.replace("/login");
+        return;
+      }
+      if (supaUser.role === "admin") {
+        router.replace("/dashboard");
+        return;
+      }
+      try {
+        const phoneRes = await fetch("/api/onboarding/phone/status", {
+          cache: "no-store",
+        });
+        const phoneJson = await phoneRes.json().catch(() => null);
+        if (active && phoneRes.ok && phoneJson?.success) {
+          setShowPhoneBanner(!phoneJson.data?.phoneVerified);
+        }
+      } catch {
+        // Ignore banner status fetch errors
+      }
+    })();
+    return () => {
+      active = false;
+    };
   }, [router]);
 
   const {
@@ -683,7 +698,6 @@ export default function ReportIssuePage() {
         throw new Error("Failed to submit report. Please try again.");
       }
 
-      addMyReportRef(json.data.trackingRef);
       setTrackingRef(json.data.trackingRef);
       setStage(6);
     } catch (err) {
@@ -816,6 +830,32 @@ export default function ReportIssuePage() {
               })}
             </nav>
           </div>
+
+          {/* Gentle banner for skipped/unverified phone */}
+          {showPhoneBanner && (
+            <div className="rounded-2xl bg-amber-50/90 border border-amber-200 px-4 py-2.5 text-xs sm:text-sm text-amber-900 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Smartphone className="w-4 h-4 text-amber-600 shrink-0" />
+                <span>Add a verified phone number to get SMS updates.</span>
+              </div>
+              <div className="flex items-center gap-3">
+                <Link
+                  href="/onboarding/phone"
+                  className="text-xs font-semibold text-brand-600 hover:text-brand-700 underline underline-offset-2"
+                >
+                  Verify phone
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setShowPhoneBanner(false)}
+                  aria-label="Dismiss phone reminder"
+                  className="text-amber-600 hover:text-amber-900"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Error Banner */}
           {(speechError || statusError) && (

@@ -7,6 +7,7 @@ import {
 } from "@/lib/sla/predictor";
 import { buildLangfuseTraceUrl } from "@/lib/observability/langfuse";
 import { serializeReportForOfficer } from "@/lib/privacy/identity";
+import { authErrorResponse, requireRole } from "@/lib/auth/session";
 
 function safeParseJsonArray(raw: string | null | undefined): unknown[] {
   if (!raw) return [];
@@ -20,6 +21,7 @@ function safeParseJsonArray(raw: string | null | undefined): unknown[] {
 
 export async function GET(request: NextRequest) {
   try {
+    await requireRole("admin");
     const { searchParams } = new URL(request.url);
     const filter = searchParams.get("filter")?.trim().toLowerCase() || "all";
     const status = searchParams.get("status")?.trim();
@@ -111,6 +113,13 @@ export async function GET(request: NextRequest) {
         traceId: r.traceId,
         traceUrl: buildLangfuseTraceUrl(r.traceId),
         retrievedCases: safe.ragEvidence,
+        statusUpdates: r.statusUpdates.map((u) => ({
+          id: u.id,
+          status: u.status,
+          actor: u.actor,
+          note: u.note,
+          createdAt: u.createdAt,
+        })),
         auditHistory: r.auditLogs.map((a) => ({
           id: a.id,
           actor: a.actor,
@@ -136,6 +145,8 @@ export async function GET(request: NextRequest) {
       data,
     });
   } catch (error) {
+    const authRes = authErrorResponse(error);
+    if (authRes) return authRes;
     console.error("[Officer Queue API] GET Error:", error);
     return NextResponse.json(
       { success: false, error: "Failed to load officer queue" },

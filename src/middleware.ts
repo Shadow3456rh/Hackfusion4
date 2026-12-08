@@ -1,64 +1,88 @@
-import { NextResponse } from "next/server";
-import type { NextRequest } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
+import { updateSession } from "@/lib/supabase/middleware";
+import { resolveMiddlewareDecision } from "@/lib/auth/middleware-rules";
 
-export function middleware(request: NextRequest) {
+function redirectWithCookies(
+  url: URL,
+  baseResponse: NextResponse
+): NextResponse {
+  const redirectRes = NextResponse.redirect(url);
+  baseResponse.cookies.getAll().forEach((cookie) => {
+    redirectRes.cookies.set(cookie.name, cookie.value);
+  });
+  return redirectRes;
+}
+
+export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
-  const role = request.cookies.get("civitas_role")?.value;
 
-  // Protected citizen routes (/report, /track, /my-reports, /profile)
-  if (
-    pathname.startsWith("/report") ||
-    pathname.startsWith("/my-reports") ||
-    pathname.startsWith("/my-reports") ||
-    pathname.startsWith("/profile")
-  ) {
-    if (!role) {
-      return NextResponse.redirect(new URL("/login", request.url));
+  // Refresh Supabase auth session via verified getUser() call
+  const { response, user, supabase } = await updateSession(request);
+  const role: "citizen" | "admin" | null = user
+    ? user.app_metadata?.role === "admin"
+      ? "admin"
+      : "citizen"
+    : null;
+
+  const phoneOnboardingEnabled =
+    process.env.ENABLE_PHONE_ONBOARDING !== "false";
+
+  let phoneVerified = Boolean(user?.phone_confirmed_at);
+  let phonePromptSkipped = false;
+
+  const needsProfileCheck =
+    phoneOnboardingEnabled &&
+    Boolean(user) &&
+    role === "citizen" &&
+    !pathname.startsWith("/api/") &&
+    !pathname.startsWith("/auth/") &&
+    !pathname.startsWith("/dashboard");
+
+  if (needsProfileCheck && user && supabase) {
+    try {
+      const { data } = await supabase
+        .from("profiles")
+        .select("phone_verified, phone_prompt_skipped")
+        .eq("id", user.id)
+        .maybeSingle();
+
+      if (data) {
+        phoneVerified = phoneVerified || Boolean(data.phone_verified);
+        phonePromptSkipped = Boolean(data.phone_prompt_skipped);
+      }
+    } catch {
+      // Fail safe: do not block navigation on transient profile lookup errors
     }
-    if (role === "admin") {
-      return NextResponse.redirect(new URL("/dashboard", request.url));
-    }
-    return NextResponse.next();
   }
 
-  // Protected admin route (/dashboard)
-  if (pathname.startsWith("/dashboard")) {
-    if (!role) {
-      return NextResponse.redirect(new URL("/login", request.url));
-    }
-    if (role !== "admin") {
-      return NextResponse.redirect(new URL("/", request.url));
-    }
-    return NextResponse.next();
+  const decision = resolveMiddlewareDecision({
+    pathname,
+    signedIn: Boolean(user),
+    role,
+    phoneVerified,
+    phonePromptSkipped,
+    phoneOnboardingEnabled,
+  });
+
+  if (decision.type === "json_error") {
+    return NextResponse.json(
+      { success: false, error: decision.error },
+      { status: decision.status }
+    );
   }
 
-  // Login route: redirect already-authenticated users to their home
-  if (pathname.startsWith("/login")) {
-    if (role === "admin") {
-      return NextResponse.redirect(new URL("/dashboard", request.url));
-    }
-    if (role === "user") {
-      return NextResponse.redirect(new URL("/", request.url));
-    }
-    return NextResponse.next();
+  if (decision.type === "redirect") {
+    return redirectWithCookies(
+      new URL(decision.destination, request.url),
+      response
+    );
   }
 
-  // Home route (/): admins only see dashboard
-  if (pathname === "/" && role === "admin") {
-    return NextResponse.redirect(new URL("/dashboard", request.url));
-  }
-
-  return NextResponse.next();
+  return response;
 }
 
 export const config = {
   matcher: [
-    "/",
-    "/login",
-    "/report/:path*",
-    "/track/:path*",
-    "/my-reports/:path*",
-    "/profile/:path*",
-    "/dashboard/:path*",
+    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
   ],
 };

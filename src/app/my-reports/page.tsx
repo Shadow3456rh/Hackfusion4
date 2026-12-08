@@ -22,6 +22,7 @@ import {
   List,
   Layers,
   Mic,
+  MessageSquareMore,
 } from "lucide-react";
 import Header from "@/components/layout/Header";
 import { CategoryIcon } from "@/components/ui/CategoryIcon";
@@ -30,14 +31,28 @@ import {
   type PrintableReportData,
 } from "@/components/ui/PrintableReport";
 import { ResolutionFeedbackBar } from "@/components/ui/ResolutionFeedbackBar";
+import {
+  OfficerInfoRequestCard,
+  extractOfficerInfoRequest,
+} from "@/components/ui/OfficerInfoRequestCard";
+import { VoiceLoader } from "@/components/ui/VoiceLoader";
 import { useCatalog } from "@/lib/hooks/useCatalog";
-import { getCurrentUser, getMyReportRefs } from "@/lib/auth/auth";
+import { getClientAuthUser } from "@/lib/auth/client-auth";
 
 interface StatusUpdateItem {
   id: string;
   status: string;
+  actor?: string | null;
   note: string | null;
   createdAt: string;
+}
+
+interface AuditLogItem {
+  id: string;
+  actor: string;
+  action: string;
+  reasoning: string;
+  timestamp: string;
 }
 
 interface ReportRecord {
@@ -59,8 +74,11 @@ interface ReportRecord {
   emotionIntensity: string | null;
   urgencyReason: string | null;
   photoUrls: string[];
+  policyReason?: string | null;
+  needsManualReview?: boolean;
   createdAt: string;
   statusUpdates: StatusUpdateItem[];
+  auditLogs?: AuditLogItem[];
   cluster: {
     id: string;
     reportCount: number;
@@ -180,7 +198,6 @@ export default function MyReportsPage() {
   const { getCategoryLabel, getDepartmentForCategory } = useCatalog();
   const [authChecked, setAuthChecked] = useState(false);
   const [reports, setReports] = useState<ReportRecord[]>([]);
-  const [myRefs, setMyRefs] = useState<string[]>([]);
   const [viewMode, setViewMode] = useState<ViewMode>("grid");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -197,17 +214,23 @@ export default function MyReportsPage() {
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
 
   useEffect(() => {
-    const user = getCurrentUser();
-    if (!user) {
-      router.replace("/login");
-      return;
-    }
-    if (user.role === "admin") {
-      router.replace("/dashboard");
-      return;
-    }
-    setMyRefs(getMyReportRefs());
-    setAuthChecked(true);
+    let active = true;
+    (async () => {
+      const supaUser = await getClientAuthUser();
+      if (!active) return;
+      if (!supaUser) {
+        router.replace("/login");
+        return;
+      }
+      if (supaUser.role === "admin") {
+        router.replace("/dashboard");
+        return;
+      }
+      setAuthChecked(true);
+    })();
+    return () => {
+      active = false;
+    };
   }, [router]);
 
   useEffect(() => {
@@ -225,7 +248,17 @@ export default function MyReportsPage() {
           setError(data.error || "Failed to load your reports.");
           return;
         }
-        setReports(data.data || []);
+        const loaded: ReportRecord[] = data.data || [];
+        setReports(loaded);
+        if (typeof window !== "undefined") {
+          const targetId = new URLSearchParams(window.location.search).get("reportId");
+          if (targetId) {
+            const matched = loaded.find(
+              (item) => item.id === targetId || item.trackingRef === targetId
+            );
+            if (matched) setSelectedReport(matched);
+          }
+        }
       } catch {
         if (active) setError("Unable to reach the server. Please try again.");
       } finally {
@@ -254,10 +287,16 @@ export default function MyReportsPage() {
 
     setTrackLookupLoading(true);
     try {
-      const res = await fetch(`/api/status?ref=${encodeURIComponent(cleaned)}`);
+      const res = await fetch(
+        `/api/report?trackingRef=${encodeURIComponent(cleaned)}`
+      );
       const json = await res.json();
       if (!res.ok || !json.success || !json.data) {
-        setTrackLookupError(`No report found for tracking ID "${cleaned}".`);
+        setTrackLookupError(
+          res.status === 403
+            ? `Report "${cleaned}" belongs to another account.`
+            : `No report found for tracking ID "${cleaned}".`
+        );
         return;
       }
       setSelectedReport(json.data);
@@ -279,11 +318,7 @@ export default function MyReportsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authChecked, loading]);
 
-  const scopedReports = useMemo(() => {
-    if (myRefs.length === 0) return [];
-    const refSet = new Set(myRefs.map((r) => r.toUpperCase()));
-    return reports.filter((r) => refSet.has(r.trackingRef.toUpperCase()));
-  }, [reports, myRefs]);
+  const scopedReports = reports;
 
   const summaryCounts = useMemo(() => {
     let pending = 0;
@@ -353,7 +388,7 @@ export default function MyReportsPage() {
   if (!authChecked) {
     return (
       <div className="min-h-screen bg-[#FFFBF5] flex items-center justify-center">
-        <div className="w-7 h-7 rounded-full border-2 border-[#F97316] border-t-transparent animate-spin" />
+        <VoiceLoader size="lg" label="Loading your reports..." />
       </div>
     );
   }
@@ -631,6 +666,7 @@ export default function MyReportsPage() {
               const stepIdx = getStepIndex(r.status);
               const title = r.structuredDescription || r.originalText;
               const dept = getDepartmentForCategory(r.category);
+              const infoRequest = extractOfficerInfoRequest(r);
 
               return (
                 <article
@@ -665,20 +701,45 @@ export default function MyReportsPage() {
                         </div>
                       </div>
 
-                      <span
-                        className={`shrink-0 inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full border ${statusMeta.badge}`}
-                      >
+                      <div className="shrink-0 flex flex-col items-end gap-1">
                         <span
-                          className={`w-1.5 h-1.5 rounded-full ${statusMeta.dot}`}
-                        />
-                        {statusMeta.label}
-                      </span>
+                          className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full border ${statusMeta.badge}`}
+                        >
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${statusMeta.dot}`}
+                          />
+                          {statusMeta.label}
+                        </span>
+                        {infoRequest?.awaitingReply && (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300">
+                            <MessageSquareMore className="w-3 h-3" />
+                            Info Requested
+                          </span>
+                        )}
+                      </div>
                     </div>
 
                     {/* Issue Title */}
                     <h3 className="text-sm font-semibold text-[#111827] line-clamp-2 leading-snug group-hover:text-[#F97316] transition-colors">
                       {title}
                     </h3>
+
+                    {infoRequest?.awaitingReply && (
+                      <div className="rounded-xl bg-amber-50/90 border border-amber-200 px-3 py-2 space-y-0.5">
+                        <div className="flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-wider text-amber-900">
+                          <span className="inline-flex items-center gap-1">
+                            <MessageSquareMore className="w-3 h-3" />
+                            Officer Question
+                          </span>
+                          <span className="text-amber-700 normal-case font-semibold">
+                            Tap to reply
+                          </span>
+                        </div>
+                        <p className="text-xs text-amber-950 line-clamp-2 leading-snug">
+                          {infoRequest.question}
+                        </p>
+                      </div>
+                    )}
 
                     {/* Thin 4-Step Progress Bar */}
                     <div className="space-y-1">
@@ -898,6 +959,38 @@ export default function MyReportsPage() {
                 </div>
               )}
 
+              <OfficerInfoRequestCard
+                key={selectedReport.id}
+                report={selectedReport}
+                onReplied={({ statusUpdate, auditLog, policyReason }) => {
+                  setSelectedReport((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          policyReason,
+                          statusUpdates: [statusUpdate, ...prev.statusUpdates],
+                          auditLogs: [auditLog, ...(prev.auditLogs ?? [])],
+                        }
+                      : null
+                  );
+                  setReports((prev) =>
+                    prev.map((item) =>
+                      item.id === selectedReport.id
+                        ? {
+                            ...item,
+                            policyReason,
+                            statusUpdates: [statusUpdate, ...item.statusUpdates],
+                            auditLogs: [auditLog, ...(item.auditLogs ?? [])],
+                          }
+                        : item
+                    )
+                  );
+                  if (typeof window !== "undefined") {
+                    window.dispatchEvent(new Event("civitas:reports-updated"));
+                  }
+                }}
+              />
+
               <ResolutionFeedbackBar
                 reportIdOrRef={selectedReport.id}
                 status={selectedReport.status}
@@ -950,9 +1043,21 @@ export default function MyReportsPage() {
                       <div key={upd.id} className="relative">
                         <span className="w-2 h-2 rounded-full bg-[#F97316] absolute -left-[21px] top-1.5 ring-4 ring-white" />
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-bold text-[#111827]">
-                            {getStatusMeta(upd.status).label}
-                          </span>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-xs font-bold text-[#111827]">
+                              {getStatusMeta(upd.status).label}
+                            </span>
+                            {upd.actor === "HUMAN_OFFICER" && (
+                              <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
+                                Officer
+                              </span>
+                            )}
+                            {upd.actor === "CITIZEN" && (
+                              <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                You
+                              </span>
+                            )}
+                          </div>
                           <span className="text-[11px] text-[#6B7280]">
                             {formatDateTime(upd.createdAt)}
                           </span>

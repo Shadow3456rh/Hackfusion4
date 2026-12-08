@@ -8,8 +8,22 @@ datasource db {
   directUrl = env("DIRECT_URL")
 }
 
+model Profile {
+  id                 String   @id @db.Uuid
+  fullName           String?  @map("full_name")
+  email              String?
+  phone              String?
+  phoneVerified      Boolean  @default(false) @map("phone_verified")
+  phonePromptSkipped Boolean  @default(false) @map("phone_prompt_skipped")
+  preferences        Json     @default("{}")
+  createdAt          DateTime @default(now()) @map("created_at")
+
+  @@map("profiles")
+}
+
 model Report {
   id                      String   @id @default(cuid())
+  userId                  String?  @db.Uuid
   trackingRef             String   @unique
   originalText            String
   originalLanguage        String   @default("en")
@@ -74,6 +88,7 @@ model Report {
   webhookEvents   WebhookEvent[]
   escalations     Escalation[]
 
+  @@index([userId])
   @@index([categoryId])
   @@index([departmentId])
   @@index([status])

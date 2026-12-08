@@ -79,7 +79,9 @@ export interface TransitionStatusOptions {
   assigneeId?: string | null;
   departmentId?: string | null;
   needsManualReview?: boolean;
+  policyReason?: string | null;
   skipIncidentUpdate?: boolean;
+  prefetchedReport?: TransitionableReport;
 }
 
 export type TransitionableReport = Pick<
@@ -92,6 +94,7 @@ export type TransitionableReport = Pick<
   | "assigneeId"
   | "status"
   | "slaDueAt"
+  | "breachRiskScore"
   | "disputeCount"
   | "needsManualReview"
   | "identityHidden"
@@ -116,15 +119,17 @@ export async function transitionStatus(
     const reportId =
       typeof reportInput === "string" ? reportInput : reportInput.id;
 
-    const loaded = await tx.report.findFirst({
-      where: {
-        OR: [{ id: reportId }, { trackingRef: reportId }],
-      },
-      include: {
-        categoryMaster: true,
-        citizenIdentity: true,
-      },
-    });
+    const loaded =
+      options.prefetchedReport ??
+      (await tx.report.findFirst({
+        where: {
+          OR: [{ id: reportId }, { trackingRef: reportId }],
+        },
+        include: {
+          categoryMaster: true,
+          citizenIdentity: true,
+        },
+      }));
 
     if (!loaded) {
       throw new StatusTransitionError("Grievance report not found", 404);
@@ -169,6 +174,9 @@ export async function transitionStatus(
         departmentId: nextDepartmentId,
         assigneeId: nextAssigneeId,
         needsManualReview: nextNeedsManualReview,
+        ...(options.policyReason !== undefined
+          ? { policyReason: options.policyReason }
+          : {}),
         breachRisk: computeBreachRisk(loaded.slaDueAt, validatedStatus),
         breachRiskScore:
           validatedStatus === "RESOLVED" || validatedStatus === "CLOSED"
@@ -251,7 +259,7 @@ export async function transitionStatus(
     return runInsideTx(options.tx as Prisma.TransactionClient);
   }
 
-  return prisma.$transaction(runInsideTx, { timeout: 20000, maxWait: 10000 });
+  return prisma.$transaction(runInsideTx, { timeout: 45000, maxWait: 15000 });
 }
 
 export interface TransitionParams {

@@ -13,6 +13,7 @@ import {
   scrubIdentityFromText,
   serializeReportForOfficer,
 } from "@/lib/privacy/identity";
+import { authErrorResponse, requireRole } from "@/lib/auth/session";
 
 const UnlinkSchema = z.object({
   reportId: z.string().min(1, "reportId or trackingRef is required"),
@@ -28,9 +29,10 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const admin = await requireRole("admin");
     const { id: incidentId } = await params;
     const raw = await request.json().catch(() => ({}));
-    const body = UnlinkSchema.parse(raw);
+    const body = { ...UnlinkSchema.parse(raw), userId: admin.id };
 
     const incident = await prisma.incident.findUnique({
       where: { id: incidentId },
@@ -215,6 +217,8 @@ export async function POST(
       },
     });
   } catch (error) {
+    const authRes = authErrorResponse(error);
+    if (authRes) return authRes;
     if (error instanceof z.ZodError) {
       return NextResponse.json(
         { success: false, error: error.errors },

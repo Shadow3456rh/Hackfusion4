@@ -4,9 +4,11 @@ import { clusterUnassignedReports } from "@/lib/geo/cluster";
 import { computeBreachRisk } from "@/lib/grievances/policy";
 import { buildLangfuseTraceUrl } from "@/lib/observability/langfuse";
 import { serializeIncidentForOfficer } from "@/lib/privacy/identity";
+import { authErrorResponse, requireRole } from "@/lib/auth/session";
 
 export async function GET() {
   try {
+    await requireRole("admin");
     const unassignedCount = await prisma.report.count({
       where: { clusterId: null },
     });
@@ -113,6 +115,8 @@ export async function GET() {
 
     return NextResponse.json({ success: true, data: formatted });
   } catch (error) {
+    const authRes = authErrorResponse(error);
+    if (authRes) return authRes;
     console.error("[Clusters API] Error:", error);
     return NextResponse.json(
       { success: false, error: "Internal server error" },

@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCategories } from "@/lib/catalog/categories";
+import { authErrorResponse, requireUser } from "@/lib/auth/session";
 
 export async function GET(request: NextRequest) {
   try {
+    await requireUser();
     const { searchParams } = new URL(request.url);
     const departmentId = searchParams.get("department_id")?.trim();
     const sensitiveParam = searchParams.get("sensitive")?.trim().toLowerCase();
@@ -40,6 +42,8 @@ export async function GET(request: NextRequest) {
       data: categories,
     });
   } catch (error) {
+    const authRes = authErrorResponse(error);
+    if (authRes) return authRes;
     console.error("[Mock Categories API] Error:", error);
     return NextResponse.json(
       { success: false, error: "Failed to fetch categories" },

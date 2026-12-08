@@ -7,9 +7,11 @@ import {
   SLA_HIGH_RISK_THRESHOLD,
 } from "@/lib/sla/predictor";
 import { scrubIdentityFromText } from "@/lib/privacy/identity";
+import { authErrorResponse, requireRole } from "@/lib/auth/session";
 
 export async function GET(request: NextRequest) {
   try {
+    await requireRole("admin");
     const forceRefresh =
       request.nextUrl.searchParams.get("refresh") === "true";
 
@@ -266,6 +268,8 @@ export async function GET(request: NextRequest) {
       },
     });
   } catch (error) {
+    const authRes = authErrorResponse(error);
+    if (authRes) return authRes;
     console.error("[SLA Bottlenecks API] GET Error:", error);
     return NextResponse.json(
       { success: false, error: "Failed to load bottleneck insights" },

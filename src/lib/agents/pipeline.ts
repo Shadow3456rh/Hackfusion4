@@ -21,6 +21,7 @@ export interface RunPipelineInput {
   photoUrls?: string[];
   traceId?: string | null;
   citizenIdentity?: RawIdentityInput | null;
+  userId?: string | null;
   preExtracted?: Partial<ExtractionResult> & {
     needsManualReview?: boolean;
     model?: string | null;
@@ -170,6 +171,7 @@ export async function runGrievancePipeline(input: RunPipelineInput) {
         decision,
         photoUrls: input.photoUrls,
         citizenIdentity: input.citizenIdentity,
+        userId: input.userId,
         skipClustering: input.skipClustering,
       }),
     { trackingRef, targetStatus: decision.targetStatus }

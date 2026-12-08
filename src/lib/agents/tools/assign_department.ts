@@ -6,12 +6,31 @@ import { parseTalukasFromDepartments } from "@/lib/catalog/categories";
 
 type ToolTx = Prisma.TransactionClient | PrismaClient;
 
+export interface PrefetchedDepartmentRecord {
+  department_id: string;
+  department_name: string;
+  jurisdiction_type: string;
+  jurisdiction_mapping: string;
+  mock_webhook_id: string | null;
+  is_real_contact: boolean;
+}
+
+export interface PrefetchedCategoryRecord {
+  category_id: string;
+  responsible_department_id: string | null;
+  default_assignee: string | null;
+  sla_days: number;
+  department?: PrefetchedDepartmentRecord | null;
+}
+
 export interface AssignDepartmentInput {
   reportId: string;
   trackingRef: string;
   categoryId: string | null;
   taluka?: string | null;
   locationText?: string | null;
+  prefetchedCategory?: PrefetchedCategoryRecord | null;
+  skipReportUpdate?: boolean;
   actor?: "AI_SYSTEM" | "HUMAN_OFFICER";
   userId?: string | null;
   model?: string | null;
@@ -40,12 +59,15 @@ async function runAssignDepartment(
 ): Promise<AssignDepartmentResult> {
   const actor = input.actor ?? "AI_SYSTEM";
 
-  const category = input.categoryId
-    ? await db.category.findUnique({
-        where: { category_id: input.categoryId },
-        include: { department: true },
-      })
-    : null;
+  const category =
+    input.prefetchedCategory !== undefined
+      ? input.prefetchedCategory
+      : input.categoryId
+        ? await db.category.findUnique({
+            where: { category_id: input.categoryId },
+            include: { department: true },
+          })
+        : null;
 
   const departmentId = category?.responsible_department_id ?? null;
   const department =
@@ -71,14 +93,16 @@ async function runAssignDepartment(
       ? new Date(Date.now() + slaDays * 24 * 60 * 60 * 1000)
       : null;
 
-  await db.report.update({
-    where: { id: input.reportId },
-    data: {
-      departmentId,
-      assigneeId,
-      ...(slaDueAt ? { slaDueAt } : {}),
-    },
-  });
+  if (!input.skipReportUpdate) {
+    await db.report.update({
+      where: { id: input.reportId },
+      data: {
+        departmentId,
+        assigneeId,
+        ...(slaDueAt ? { slaDueAt } : {}),
+      },
+    });
+  }
 
   const reasoning = department
     ? `Assigned to ${department.department_name} (${department.department_id}), assignee ${assigneeId ?? "UNASSIGNED"} per category ${category?.category_id ?? "N/A"}. Jurisdiction check (${department.jurisdiction_type}: ${department.jurisdiction_mapping}) against taluka '${input.taluka ?? "unspecified"}' -> ${jurisdictionMatched ? "MATCHED" : "FALLBACK_TO_RESPONSIBLE_DEPT"}.`

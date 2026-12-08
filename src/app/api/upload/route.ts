@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { writeFile, mkdir } from "fs/promises";
 import { join } from "path";
+import { authErrorResponse, requireUser } from "@/lib/auth/session";
 
 export async function POST(request: NextRequest) {
   try {
+    await requireUser();
     const formData = await request.formData();
     const file = formData.get("file") as File | null;
 
@@ -49,6 +51,8 @@ export async function POST(request: NextRequest) {
       data: { url: `/uploads/${filename}` },
     });
   } catch (error) {
+    const authRes = authErrorResponse(error);
+    if (authRes) return authRes;
     console.error("[Upload API] Error:", error);
     return NextResponse.json(
       { success: false, error: "Upload failed" },

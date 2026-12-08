@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 import { scrubIdentityFromText } from "@/lib/privacy/identity";
+import { authErrorResponse, requireRole } from "@/lib/auth/session";
 
 function safeParseJson(raw: string | null): unknown {
   if (!raw) return null;
@@ -13,6 +14,7 @@ function safeParseJson(raw: string | null): unknown {
 
 export async function GET(request: NextRequest) {
   try {
+    await requireRole("admin");
     const limitParam = Number(request.nextUrl.searchParams.get("limit") || 100);
     const limit = Number.isFinite(limitParam)
       ? Math.min(Math.max(limitParam, 1), 250)
@@ -125,6 +127,8 @@ export async function GET(request: NextRequest) {
       escalations,
     });
   } catch (error) {
+    const authRes = authErrorResponse(error);
+    if (authRes) return authRes;
     console.error("[Outbox API] GET Error:", error);
     return NextResponse.json(
       { success: false, error: "Failed to load outbox events" },

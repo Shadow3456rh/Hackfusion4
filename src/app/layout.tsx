@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { GlobalPageLoader } from "@/components/ui/GlobalPageLoader";
+import { SessionMonitor } from "@/components/auth/SessionMonitor";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -17,6 +18,7 @@ export default function RootLayout({
     <html lang="en" suppressHydrationWarning>
       <body className="min-h-screen bg-cream-100 font-body" suppressHydrationWarning>
         <GlobalPageLoader />
+        <SessionMonitor />
         {children}
       </body>
     </html>

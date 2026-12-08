@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 import type { Prisma } from "@prisma/client";
+import { authErrorResponse, requireRole } from "@/lib/auth/session";
 
 export async function GET(request: NextRequest) {
   try {
+    await requireRole("admin");
     const { searchParams } = new URL(request.url);
     const category = searchParams.get("category")?.trim();
     const taluka = searchParams.get("taluka")?.trim();
@@ -67,6 +69,8 @@ export async function GET(request: NextRequest) {
       data: rows,
     });
   } catch (error) {
+    const authRes = authErrorResponse(error);
+    if (authRes) return authRes;
     console.error("[Mock History Search API] Error:", error);
     return NextResponse.json(
       { success: false, error: "Failed to search grievance history" },

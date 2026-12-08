@@ -13,6 +13,7 @@ import {
   withSpan,
 } from "@/lib/observability/langfuse";
 import { serializeReportForOfficer } from "@/lib/privacy/identity";
+import { authErrorResponse, requireUser } from "@/lib/auth/session";
 
 const DisputeSchema = z.object({
   reason: z
@@ -27,6 +28,7 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const currentUser = await requireUser();
     const { id } = await params;
     const rawBody = await request.json().catch(() => ({}));
     const body = DisputeSchema.parse(rawBody);
@@ -42,6 +44,13 @@ export async function POST(
       return NextResponse.json(
         { success: false, error: "Grievance report not found" },
         { status: 404 }
+      );
+    }
+
+    if (currentUser.role !== "admin" && existing.userId !== currentUser.id) {
+      return NextResponse.json(
+        { success: false, error: "Forbidden: you do not have access to this report" },
+        { status: 403 }
       );
     }
 
@@ -153,6 +162,8 @@ export async function POST(
       },
     });
   } catch (error) {
+    const authRes = authErrorResponse(error);
+    if (authRes) return authRes;
     if (error instanceof StatusTransitionError) {
       return NextResponse.json(
         { success: false, error: error.message },

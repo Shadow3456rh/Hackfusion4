@@ -1,8 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
 import { runSlaMonitoringSweep } from "@/lib/sla/cron-runner";
+import { authErrorResponse, requireRole } from "@/lib/auth/session";
 
 async function handleCron(request: NextRequest) {
   try {
+    const cronSecret = process.env.CRON_SECRET?.trim();
+    const providedSecret =
+      request.headers.get("x-cron-secret")?.trim() ||
+      request.headers.get("authorization")?.replace(/^Bearer\s+/i, "").trim();
+
+    if (!cronSecret || providedSecret !== cronSecret) {
+      await requireRole("admin");
+    }
+
     const { searchParams } = new URL(request.url);
     const refresh = searchParams.get("refresh") === "true";
     const reportId = searchParams.get("reportId")?.trim() || undefined;
@@ -17,6 +27,8 @@ async function handleCron(request: NextRequest) {
       data: summary,
     });
   } catch (error) {
+    const authRes = authErrorResponse(error);
+    if (authRes) return authRes;
     console.error("[SLA Cron API] Error:", error);
     return NextResponse.json(
       { success: false, error: "SLA sweep failed" },

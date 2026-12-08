@@ -3,12 +3,14 @@ import { prisma } from "@/lib/db/prisma";
 import { computeBreachRisk } from "@/lib/grievances/policy";
 import { buildLangfuseTraceUrl } from "@/lib/observability/langfuse";
 import { serializeReportForOfficer } from "@/lib/privacy/identity";
+import { authErrorResponse, requireUser } from "@/lib/auth/session";
 
 export async function GET(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const currentUser = await requireUser();
     const { id } = await params;
 
     const report = await prisma.report.findFirst({
@@ -26,6 +28,13 @@ export async function GET(
       return NextResponse.json(
         { success: false, error: "Grievance report not found" },
         { status: 404 }
+      );
+    }
+
+    if (currentUser.role !== "admin" && report.userId !== currentUser.id) {
+      return NextResponse.json(
+        { success: false, error: "Forbidden: you do not have access to this report" },
+        { status: 403 }
       );
     }
 
@@ -88,6 +97,8 @@ export async function GET(
       },
     });
   } catch (error) {
+    const authRes = authErrorResponse(error);
+    if (authRes) return authRes;
     console.error("[Evidence API] GET Error:", error);
     return NextResponse.json(
       { success: false, error: "Internal server error" },

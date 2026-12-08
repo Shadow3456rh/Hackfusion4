@@ -12,61 +12,122 @@ import {
   CheckCircle2,
   AlertCircle,
   Save,
+  Smartphone,
+  ShieldCheck,
+  Mail,
 } from "lucide-react";
 import Header from "@/components/layout/Header";
 import { CivicWatermark } from "@/components/ui/CivicWatermark";
 import { SignOutConfirmModal } from "@/components/ui/SignOutConfirmModal";
+import { UserAvatar } from "@/components/ui/UserAvatar";
+import { VoiceLoader } from "@/components/ui/VoiceLoader";
+import { PhoneVerificationCard } from "@/components/auth/PhoneVerificationCard";
+import type { PhoneVerificationMode } from "@/lib/auth/phone";
 import {
-  getCurrentUser,
-  getCitizenPreferences,
-  saveCitizenPreferences,
-  logoutUser,
+  getClientAuthUser,
+  getDefaultCitizenPreferences,
+  signOutSupabase,
   type CitizenPreferences,
-} from "@/lib/auth/auth";
+  type ClientAuthUser,
+} from "@/lib/auth/client-auth";
+import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import { mapAuthErrorMessage, validatePassword } from "@/lib/auth/validation";
 
 export default function CitizenProfilePage() {
   const router = useRouter();
   const [authChecked, setAuthChecked] = useState(false);
+  const [authUser, setAuthUser] = useState<ClientAuthUser | null>(null);
 
-  const [prefs, setPrefs] = useState<CitizenPreferences>({
-    name: "",
-    email: "",
-    phone: "",
-    preferredLanguage: "Auto-Detect",
-    autoDetectLocation: true,
-    autoReadBack: true,
-  });
+  const [prefs, setPrefs] = useState<CitizenPreferences>(
+    getDefaultCitizenPreferences()
+  );
 
   const [profileFeedback, setProfileFeedback] = useState<{
     type: "success" | "error";
     text: string;
   } | null>(null);
 
-  const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [updatingPassword, setUpdatingPassword] = useState(false);
   const [passwordFeedback, setPasswordFeedback] = useState<{
     type: "success" | "error";
     text: string;
   } | null>(null);
 
   const [showSignOutConfirm, setShowSignOutConfirm] = useState(false);
+  const [phoneVerified, setPhoneVerified] = useState(false);
+  const [phoneMode, setPhoneMode] = useState<PhoneVerificationMode | undefined>(
+    undefined
+  );
+  const [phoneMockHint, setPhoneMockHint] = useState<string | null>(null);
+  const [savingProfile, setSavingProfile] = useState(false);
 
   useEffect(() => {
-    const user = getCurrentUser();
-    if (!user) {
-      router.replace("/login");
-      return;
-    }
-    if (user.role === "admin") {
-      router.replace("/dashboard");
-      return;
-    }
-    setPrefs(getCitizenPreferences());
-    setAuthChecked(true);
+    let active = true;
+    (async () => {
+      const supaUser = await getClientAuthUser();
+      if (!active) return;
+      if (!supaUser) {
+        router.replace("/login");
+        return;
+      }
+      if (supaUser.role === "admin") {
+        router.replace("/dashboard");
+        return;
+      }
+
+      setAuthUser(supaUser);
+
+      let nextPrefs: CitizenPreferences = {
+        ...getDefaultCitizenPreferences(),
+        name: supaUser.name,
+        email: supaUser.email,
+      };
+      try {
+        const res = await fetch("/api/profile", { cache: "no-store" });
+        const json = await res.json();
+        if (active && res.ok && json?.success && json.data) {
+          const p = json.data;
+          const serverPrefs =
+            p.preferences && typeof p.preferences === "object"
+              ? (p.preferences as Record<string, unknown>)
+              : {};
+          nextPrefs = {
+            ...nextPrefs,
+            name: p.fullName || nextPrefs.name,
+            email: p.email || nextPrefs.email,
+            phone: p.phone || "",
+            preferredLanguage:
+              typeof serverPrefs.preferredLanguage === "string"
+                ? serverPrefs.preferredLanguage
+                : nextPrefs.preferredLanguage,
+            autoDetectLocation:
+              typeof serverPrefs.autoDetectLocation === "boolean"
+                ? serverPrefs.autoDetectLocation
+                : nextPrefs.autoDetectLocation,
+            autoReadBack:
+              typeof serverPrefs.autoReadBack === "boolean"
+                ? serverPrefs.autoReadBack
+                : nextPrefs.autoReadBack,
+          };
+          setPhoneVerified(Boolean(p.phoneVerified));
+          setPhoneMode(p.phoneMode === "mock" ? "mock" : "supabase");
+          setPhoneMockHint(p.phoneMode === "mock" ? p.mockHint ?? null : null);
+        }
+      } catch {
+        setPhoneVerified(supaUser.phoneVerified);
+      }
+      if (!active) return;
+      setPrefs(nextPrefs);
+      setAuthChecked(true);
+    })();
+    return () => {
+      active = false;
+    };
   }, [router]);
 
-  const handleSavePreferences = (e: React.FormEvent) => {
+  const handleSavePreferences = async (e: React.FormEvent) => {
     e.preventDefault();
     setProfileFeedback(null);
 
@@ -77,41 +138,61 @@ export default function CitizenProfilePage() {
       });
       return;
     }
-    if (!prefs.email.trim() || !prefs.email.includes("@")) {
+
+    setSavingProfile(true);
+    try {
+      const res = await fetch("/api/profile", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fullName: prefs.name.trim(),
+          preferences: {
+            preferredLanguage: prefs.preferredLanguage,
+            autoDetectLocation: prefs.autoDetectLocation,
+            autoReadBack: prefs.autoReadBack,
+          },
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) {
+        setProfileFeedback({
+          type: "error",
+          text: json?.error || "Could not save profile preferences.",
+        });
+        return;
+      }
+      setAuthUser((prev) =>
+        prev
+          ? {
+              ...prev,
+              name: prefs.name.trim(),
+              initial: prefs.name.trim().charAt(0).toUpperCase() || prev.initial,
+            }
+          : prev
+      );
+      setProfileFeedback({
+        type: "success",
+        text: "Profile & reporting preferences saved.",
+      });
+    } catch {
       setProfileFeedback({
         type: "error",
-        text: "Please enter a valid email address.",
+        text: "Network error while saving preferences.",
       });
-      return;
+    } finally {
+      setSavingProfile(false);
     }
-
-    saveCitizenPreferences({
-      ...prefs,
-      name: prefs.name.trim(),
-      email: prefs.email.trim(),
-      phone: prefs.phone.trim(),
-    });
-    setProfileFeedback({
-      type: "success",
-      text: "Profile & reporting preferences saved.",
-    });
   };
 
-  const handleUpdatePassword = (e: React.FormEvent) => {
+  const handleUpdatePassword = async (e: React.FormEvent) => {
     e.preventDefault();
     setPasswordFeedback(null);
 
-    if (!currentPassword || !newPassword || !confirmPassword) {
+    const pwCheck = validatePassword(newPassword);
+    if (!pwCheck.valid) {
       setPasswordFeedback({
         type: "error",
-        text: "Please fill in all password fields.",
-      });
-      return;
-    }
-    if (newPassword.length < 6) {
-      setPasswordFeedback({
-        type: "error",
-        text: "New password must be at least 6 characters.",
+        text: pwCheck.errors[0],
       });
       return;
     }
@@ -123,349 +204,410 @@ export default function CitizenProfilePage() {
       return;
     }
 
-    setCurrentPassword("");
-    setNewPassword("");
-    setConfirmPassword("");
-    setPasswordFeedback({
-      type: "success",
-      text: "Password updated for this session.",
-    });
+    setUpdatingPassword(true);
+    try {
+      const supabase = createSupabaseBrowserClient();
+      const { error } = await supabase.auth.updateUser({
+        password: newPassword,
+      });
+      if (error) {
+        setPasswordFeedback({
+          type: "error",
+          text: mapAuthErrorMessage(error, "update_password"),
+        });
+        return;
+      }
+
+      setNewPassword("");
+      setConfirmPassword("");
+      setPasswordFeedback({
+        type: "success",
+        text: "Password updated for your account.",
+      });
+    } catch (err) {
+      setPasswordFeedback({
+        type: "error",
+        text: mapAuthErrorMessage(err, "update_password"),
+      });
+    } finally {
+      setUpdatingPassword(false);
+    }
   };
 
-  const handleConfirmSignOut = () => {
+  const handleConfirmSignOut = async () => {
     setShowSignOutConfirm(false);
-    logoutUser();
-    router.push("/");
+    await signOutSupabase();
+    window.location.assign("/login");
   };
 
   if (!authChecked) {
     return (
       <div className="min-h-screen bg-[#FFFBF5] flex items-center justify-center">
-        <div className="w-8 h-8 rounded-full border-2 border-[#F97316] border-t-transparent animate-spin" />
+        <VoiceLoader size="lg" label="Loading profile..." />
       </div>
     );
   }
+
+  const displayName = prefs.name.trim() || authUser?.name || "Citizen";
+  const displayInitial =
+    displayName.charAt(0).toUpperCase() || authUser?.initial || "C";
 
   return (
     <div className="min-h-screen bg-[#FFFBF5] text-[#111827] flex flex-col relative overflow-x-clip">
       <CivicWatermark />
       <Header />
 
-      <main className="flex-1 max-w-3xl w-full mx-auto px-4 sm:px-6 pt-6 sm:pt-8 pb-16 relative z-10 space-y-6">
-        {/* Page Heading */}
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#F97316] bg-orange-50 border border-orange-100 px-3 py-1 rounded-full mb-2">
-              <User className="w-3.5 h-3.5" />
-              Account
-            </span>
-            <h1 className="font-serif text-3xl sm:text-4xl font-bold text-[#111827] tracking-tight">
-              Profile &amp; Settings
-            </h1>
-            <p className="text-sm text-[#4B5563] mt-1">
-              Manage your contact details, preferred reporting language, and voice/location defaults.
-            </p>
-          </div>
-        </div>
-
-        <form onSubmit={handleSavePreferences} className="space-y-5">
-          {/* Section 1: Personal Information */}
-          <section className="bg-white rounded-3xl border border-orange-100 p-6 shadow-card space-y-4">
-            <div className="flex items-center gap-2.5 border-b border-orange-50 pb-3">
-              <div className="w-8 h-8 rounded-xl bg-orange-50 text-[#F97316] flex items-center justify-center">
-                <User className="w-4 h-4" />
-              </div>
-              <div>
-                <h2 className="text-base font-bold text-[#111827]">
-                  Personal Information
-                </h2>
-                <p className="text-xs text-[#6B7280]">
-                  Shown in your citizen portal header and optional report follow-ups.
-                </p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-[#374151]">
-                  Full Name
-                </label>
-                <input
-                  type="text"
-                  value={prefs.name}
-                  onChange={(e) =>
-                    setPrefs((p) => ({ ...p, name: e.target.value }))
-                  }
-                  placeholder="Aarav Sharma"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#FFFBF5] border border-orange-100 text-sm text-[#111827] focus:outline-none focus:border-[#F97316]"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-[#374151]">
-                  Email Address
-                </label>
-                <input
-                  type="email"
-                  value={prefs.email}
-                  onChange={(e) =>
-                    setPrefs((p) => ({ ...p, email: e.target.value }))
-                  }
-                  placeholder="citizen@civitas.in"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#FFFBF5] border border-orange-100 text-sm text-[#111827] focus:outline-none focus:border-[#F97316]"
-                />
-              </div>
-
-              <div className="space-y-1.5 sm:col-span-2">
-                <label className="text-xs font-semibold text-[#374151]">
-                  Phone Number (Optional)
-                </label>
-                <input
-                  type="tel"
-                  value={prefs.phone}
-                  onChange={(e) =>
-                    setPrefs((p) => ({ ...p, phone: e.target.value }))
-                  }
-                  placeholder="+91 98765 43210"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#FFFBF5] border border-orange-100 text-sm text-[#111827] focus:outline-none focus:border-[#F97316]"
-                />
-              </div>
-            </div>
-          </section>
-
-          {/* Section 2: Automatic Language Detection */}
-          <section className="bg-white rounded-3xl border border-orange-100 p-6 shadow-card space-y-4">
-            <div className="flex items-center gap-2.5 border-b border-orange-50 pb-3">
-              <div className="w-8 h-8 rounded-xl bg-orange-50 text-[#F97316] flex items-center justify-center">
-                <Globe className="w-4 h-4" />
-              </div>
-              <div>
-                <h2 className="text-base font-bold text-[#111827]">
-                  Language Detection
-                </h2>
-                <p className="text-xs text-[#6B7280]">
-                  Automatically detects all Indian languages and code-mixed speech when reporting.
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between gap-4 p-3.5 rounded-2xl bg-[#FFFBF5] border border-orange-100">
-              <div>
-                <div className="text-sm font-semibold text-[#111827]">
-                  Auto-Detect Enabled (All Indian Languages)
-                </div>
-                <div className="text-xs text-[#6B7280]">
-                  Supports Hindi, Marathi, Tamil, Telugu, Kannada, Malayalam, Bengali, Gujarati, Punjabi, Odia, Urdu, Hinglish &amp; English automatically.
-                </div>
-              </div>
-              <span className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                Active
-              </span>
-            </div>
-          </section>
-
-          {/* Section 3: Location & Voice Preferences */}
-          <section className="bg-white rounded-3xl border border-orange-100 p-6 shadow-card space-y-4">
-            <div className="flex items-center gap-2.5 border-b border-orange-50 pb-3">
-              <div className="w-8 h-8 rounded-xl bg-orange-50 text-[#F97316] flex items-center justify-center">
-                <Mic className="w-4 h-4" />
-              </div>
-              <div>
-                <h2 className="text-base font-bold text-[#111827]">
-                  Voice &amp; Location Preferences
-                </h2>
-                <p className="text-xs text-[#6B7280]">
-                  Customize hands-free guidance and automatic GPS detection.
-                </p>
-              </div>
-            </div>
-
-            <div className="space-y-3">
-              <label className="flex items-center justify-between gap-4 p-3.5 rounded-2xl bg-[#FFFBF5] border border-orange-100 cursor-pointer">
-                <div className="flex items-start gap-3">
-                  <MapPin className="w-4 h-4 text-[#F97316] mt-0.5 shrink-0" />
-                  <div>
-                    <div className="text-sm font-semibold text-[#111827]">
-                      Auto-detect GPS location
-                    </div>
-                    <div className="text-xs text-[#6B7280]">
-                      Automatically pre-fill your coordinates during Step 4 of reporting.
-                    </div>
-                  </div>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={prefs.autoDetectLocation}
-                  onChange={(e) =>
-                    setPrefs((p) => ({
-                      ...p,
-                      autoDetectLocation: e.target.checked,
-                    }))
-                  }
-                  className="w-4 h-4 accent-[#F97316] rounded"
-                />
-              </label>
-
-              <label className="flex items-center justify-between gap-4 p-3.5 rounded-2xl bg-[#FFFBF5] border border-orange-100 cursor-pointer">
-                <div className="flex items-start gap-3">
-                  <Mic className="w-4 h-4 text-[#F97316] mt-0.5 shrink-0" />
-                  <div>
-                    <div className="text-sm font-semibold text-[#111827]">
-                      Voice summary read-back
-                    </div>
-                    <div className="text-xs text-[#6B7280]">
-                      Enable audio playback of your structured report summary before submission.
-                    </div>
-                  </div>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={prefs.autoReadBack}
-                  onChange={(e) =>
-                    setPrefs((p) => ({
-                      ...p,
-                      autoReadBack: e.target.checked,
-                    }))
-                  }
-                  className="w-4 h-4 accent-[#F97316] rounded"
-                />
-              </label>
-            </div>
-
-            {profileFeedback && (
-              <div
-                className={`flex items-center gap-2 text-xs font-semibold px-3.5 py-2.5 rounded-xl border ${
-                  profileFeedback.type === "success"
-                    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                    : "bg-red-50 text-red-700 border-red-200"
-                }`}
-              >
-                {profileFeedback.type === "success" ? (
-                  <CheckCircle2 className="w-4 h-4 shrink-0" />
-                ) : (
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                )}
-                {profileFeedback.text}
-              </div>
-            )}
-
-            <div className="flex justify-end pt-1">
-              <button
-                type="submit"
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#F97316] hover:bg-[#EA580C] text-white text-sm font-semibold shadow-sm transition-colors"
-              >
-                <Save className="w-4 h-4" />
-                Save Preferences
-              </button>
-            </div>
-          </section>
-        </form>
-
-        {/* Section 4: Account & Password Management */}
-        <form
-          onSubmit={handleUpdatePassword}
-          className="bg-white rounded-3xl border border-orange-100 p-6 shadow-card space-y-4"
-        >
-          <div className="flex items-center gap-2.5 border-b border-orange-50 pb-3">
-            <div className="w-8 h-8 rounded-xl bg-orange-50 text-[#F97316] flex items-center justify-center">
-              <Lock className="w-4 h-4" />
-            </div>
-            <div>
-              <h2 className="text-base font-bold text-[#111827]">
-                Account &amp; Password
-              </h2>
-              <p className="text-xs text-[#6B7280]">
-                Update your citizen portal password.
-              </p>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-[#374151]">
-                Current Password
-              </label>
-              <input
-                type="password"
-                value={currentPassword}
-                onChange={(e) => setCurrentPassword(e.target.value)}
-                placeholder="••••••••"
-                className="w-full px-3.5 py-2 rounded-xl bg-[#FFFBF5] border border-orange-100 text-sm text-[#111827] focus:outline-none focus:border-[#F97316]"
-              />
-            </div>
+      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 pt-6 sm:pt-8 pb-16 relative z-10 space-y-6">
+        {/* Subtle Editorial Identity Card */}
+        <section className="rounded-[2rem] bg-white/95 backdrop-blur-sm border border-orange-100/90 shadow-card p-6 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+            <UserAvatar
+              name={displayName}
+              initial={displayInitial}
+              avatarUrl={authUser?.avatarUrl}
+              size="lg"
+              className="ring-4 ring-orange-50 shadow-sm"
+            />
 
             <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-[#374151]">
-                New Password
-              </label>
-              <input
-                type="password"
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="Min 6 characters"
-                className="w-full px-3.5 py-2 rounded-xl bg-[#FFFBF5] border border-orange-100 text-sm text-[#111827] focus:outline-none focus:border-[#F97316]"
-              />
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[#111827] tracking-tight">
+                  {displayName}
+                </h1>
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-orange-50 text-brand-700 border border-orange-200/70">
+                  <User className="w-3 h-3" />
+                  Citizen
+                </span>
+              </div>
+
+                <div className="flex flex-wrap items-center gap-2 text-xs text-[#6B7280]">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Mail className="w-3.5 h-3.5 text-gray-400" />
+                    {prefs.email || authUser?.email}
+                  </span>
+                  <span className="text-gray-300">•</span>
+                  {phoneVerified ? (
+                    <span className="inline-flex items-center gap-1 text-emerald-700 font-medium">
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                      SMS Verified
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 text-amber-700 font-medium">
+                      <Smartphone className="w-3.5 h-3.5" />
+                      Phone not verified
+                    </span>
+                  )}
+                </div>
+              </div>
             </div>
 
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-[#374151]">
-                Confirm Password
-              </label>
-              <input
-                type="password"
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                placeholder="Repeat password"
-                className="w-full px-3.5 py-2 rounded-xl bg-[#FFFBF5] border border-orange-100 text-sm text-[#111827] focus:outline-none focus:border-[#F97316]"
-              />
-            </div>
-          </div>
-
-          {passwordFeedback && (
-            <div
-              className={`flex items-center gap-2 text-xs font-semibold px-3.5 py-2.5 rounded-xl border ${
-                passwordFeedback.type === "success"
-                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                  : "bg-red-50 text-red-700 border-red-200"
-              }`}
-            >
-              {passwordFeedback.type === "success" ? (
-                <CheckCircle2 className="w-4 h-4 shrink-0" />
-              ) : (
-                <AlertCircle className="w-4 h-4 shrink-0" />
-              )}
-              {passwordFeedback.text}
-            </div>
-          )}
-
-          <div className="flex justify-end">
-            <button
-              type="submit"
-              className="px-4 py-2 rounded-full bg-[#111827] hover:bg-black text-white text-xs font-semibold transition-colors"
-            >
-              Update Password
-            </button>
-          </div>
-        </form>
-
-        {/* Section 5: Sign Out */}
-        <section className="bg-white rounded-3xl border border-red-100 p-5 shadow-card flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h2 className="text-sm font-bold text-[#111827]">Session</h2>
-            <p className="text-xs text-[#6B7280]">
-              Sign out of your citizen account on this device.
-            </p>
-          </div>
           <button
             type="button"
             onClick={() => setShowSignOutConfirm(true)}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-semibold transition-colors"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-red-200/80 bg-white hover:bg-red-50 text-red-600 text-xs font-semibold transition-colors self-start sm:self-center shrink-0"
           >
             <LogOut className="w-3.5 h-3.5" />
             Sign Out
           </button>
         </section>
+
+        {/* Gentle banner for unverified/skipped phone */}
+        {!phoneVerified && (
+          <div className="rounded-2xl bg-amber-50/85 border border-amber-200/90 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs sm:text-sm text-amber-900">
+            <div className="flex items-center gap-2.5">
+              <Smartphone className="w-4 h-4 text-amber-600 shrink-0" />
+              <span>Add a verified phone number to get SMS updates.</span>
+            </div>
+            <a
+              href="#phone-verification-section"
+              className="text-xs font-semibold text-brand-600 hover:text-brand-700 underline underline-offset-2 shrink-0"
+            >
+              Verify phone →
+            </a>
+          </div>
+        )}
+
+        {/* Balanced 2-Column Editorial Layout */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* LEFT COLUMN (7 cols): Personal Details & Reporting Preferences */}
+          <form
+            onSubmit={handleSavePreferences}
+            className="lg:col-span-7 space-y-6"
+          >
+            <section className="bg-white/95 rounded-3xl border border-orange-100/90 p-6 shadow-card space-y-5">
+              <div className="flex items-center gap-3 border-b border-orange-50 pb-3.5">
+                <div className="w-9 h-9 rounded-2xl bg-orange-50 text-[#F97316] flex items-center justify-center">
+                  <User className="w-4 h-4" />
+                </div>
+                <div>
+                  <h2 className="text-base font-bold text-[#111827]">
+                    Identity &amp; Voice Defaults
+                  </h2>
+                  <p className="text-xs text-[#6B7280]">
+                    Customize how your name, language, and GPS defaults work while reporting.
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="profile-full-name"
+                    className="text-xs font-semibold text-[#374151]"
+                  >
+                    Display Name
+                  </label>
+                  <input
+                    id="profile-full-name"
+                    type="text"
+                    value={prefs.name}
+                    onChange={(e) =>
+                      setPrefs((p) => ({ ...p, name: e.target.value }))
+                    }
+                    placeholder="Aarav Sharma"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#FFFBF5] border border-orange-100 text-sm text-[#111827] focus:outline-none focus:border-[#F97316]"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="profile-email"
+                    className="text-xs font-semibold text-[#374151]"
+                  >
+                    Account Email
+                  </label>
+                  <input
+                    id="profile-email"
+                    type="email"
+                    value={prefs.email}
+                    readOnly
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-gray-50/80 border border-gray-200/80 text-sm text-[#6B7280] cursor-not-allowed"
+                  />
+                </div>
+              </div>
+
+              {/* Language Pill */}
+              <div className="flex items-center justify-between gap-4 p-4 rounded-2xl bg-gradient-to-r from-[#FFFBF5] to-[#FFF7ED]/70 border border-orange-100/80">
+                <div className="flex items-start gap-3">
+                  <Globe className="w-4 h-4 text-[#F97316] mt-0.5 shrink-0" />
+                  <div>
+                    <div className="text-sm font-semibold text-[#111827]">
+                      Auto-Detect All Indian Languages
+                    </div>
+                    <div className="text-xs text-[#6B7280] mt-0.5">
+                      Supports Hindi, Marathi, Tamil, Telugu, Kannada, Bengali, Hinglish &amp; English automatically.
+                    </div>
+                  </div>
+                </div>
+                <span className="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-semibold">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                  Active
+                </span>
+              </div>
+
+              {/* Subtle Interactive Toggles */}
+              <div className="space-y-3">
+                <label className="flex items-center justify-between gap-4 p-3.5 rounded-2xl bg-[#FFFBF5]/70 hover:bg-[#FFFBF5] border border-orange-100/80 cursor-pointer transition-colors">
+                  <div className="flex items-start gap-3">
+                    <MapPin className="w-4 h-4 text-[#F97316] mt-0.5 shrink-0" />
+                    <div>
+                      <div className="text-sm font-semibold text-[#111827]">
+                        Auto-detect GPS location
+                      </div>
+                      <div className="text-xs text-[#6B7280]">
+                        Pre-fill coordinates during Step 4 of grievance reporting.
+                      </div>
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={prefs.autoDetectLocation}
+                    onChange={(e) =>
+                      setPrefs((p) => ({
+                        ...p,
+                        autoDetectLocation: e.target.checked,
+                      }))
+                    }
+                    className="w-4 h-4 accent-[#F97316] rounded shrink-0"
+                  />
+                </label>
+
+                <label className="flex items-center justify-between gap-4 p-3.5 rounded-2xl bg-[#FFFBF5]/70 hover:bg-[#FFFBF5] border border-orange-100/80 cursor-pointer transition-colors">
+                  <div className="flex items-start gap-3">
+                    <Mic className="w-4 h-4 text-[#F97316] mt-0.5 shrink-0" />
+                    <div>
+                      <div className="text-sm font-semibold text-[#111827]">
+                        Voice summary read-back
+                      </div>
+                      <div className="text-xs text-[#6B7280]">
+                        Enable audio playback of your structured summary before submission.
+                      </div>
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={prefs.autoReadBack}
+                    onChange={(e) =>
+                      setPrefs((p) => ({
+                        ...p,
+                        autoReadBack: e.target.checked,
+                      }))
+                    }
+                    className="w-4 h-4 accent-[#F97316] rounded shrink-0"
+                  />
+                </label>
+              </div>
+
+              {profileFeedback && (
+                <div
+                  className={`flex items-center gap-2 text-xs font-semibold px-3.5 py-2.5 rounded-xl border ${
+                    profileFeedback.type === "success"
+                      ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                      : "bg-red-50 text-red-700 border-red-200"
+                  }`}
+                >
+                  {profileFeedback.type === "success" ? (
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                  )}
+                  {profileFeedback.text}
+                </div>
+              )}
+
+              <div className="flex justify-end pt-1">
+                <button
+                  type="submit"
+                  disabled={savingProfile}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#F97316] hover:bg-[#EA580C] text-white text-sm font-semibold shadow-sm transition-colors disabled:opacity-60"
+                >
+                  <Save className="w-4 h-4" />
+                  {savingProfile ? "Saving..." : "Save Preferences"}
+                </button>
+              </div>
+            </section>
+          </form>
+
+          {/* RIGHT COLUMN (5 cols): Phone Verification & Password */}
+          <div className="lg:col-span-5 space-y-6">
+            <section
+              id="phone-verification-section"
+              className="bg-white/95 rounded-3xl border border-orange-100/90 p-6 shadow-card space-y-4"
+            >
+              <div className="flex items-center gap-3 border-b border-orange-50 pb-3.5">
+                <div className="w-9 h-9 rounded-2xl bg-orange-50 text-[#F97316] flex items-center justify-center">
+                  <Smartphone className="w-4 h-4" />
+                </div>
+                <div>
+                  <h2 className="text-base font-bold text-[#111827]">
+                    Phone &amp; SMS Updates
+                  </h2>
+                  <p className="text-xs text-[#6B7280]">
+                    Verify via 6-digit code. Changing resets status.
+                  </p>
+                </div>
+              </div>
+
+              <PhoneVerificationCard
+                initialPhone={prefs.phone}
+                initialVerified={phoneVerified}
+                initialMode={phoneMode}
+                initialMockHint={phoneMockHint}
+                compact
+                onVerified={(confirmedPhone) => {
+                  setPhoneVerified(true);
+                  setPrefs((p) => ({ ...p, phone: confirmedPhone }));
+                }}
+              />
+            </section>
+
+            <form
+              onSubmit={handleUpdatePassword}
+              className="bg-white/95 rounded-3xl border border-orange-100/90 p-6 shadow-card space-y-4"
+            >
+              <div className="flex items-center gap-3 border-b border-orange-50 pb-3.5">
+                <div className="w-9 h-9 rounded-2xl bg-orange-50 text-[#F97316] flex items-center justify-center">
+                  <Lock className="w-4 h-4" />
+                </div>
+                <div>
+                  <h2 className="text-base font-bold text-[#111827]">
+                    Password &amp; Security
+                  </h2>
+                  <p className="text-xs text-[#6B7280]">
+                    Set or update your password (8+ chars, 1 letter &amp; 1 number).
+                  </p>
+                </div>
+              </div>
+
+              <div className="space-y-3">
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="profile-new-password"
+                    className="text-xs font-semibold text-[#374151]"
+                  >
+                    New Password
+                  </label>
+                  <input
+                    id="profile-new-password"
+                    type="password"
+                    autoComplete="new-password"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder="Min 8 chars, 1 letter & 1 number"
+                    disabled={updatingPassword}
+                    className="w-full px-3.5 py-2 rounded-xl bg-[#FFFBF5] border border-orange-100 text-sm text-[#111827] focus:outline-none focus:border-[#F97316]"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="profile-confirm-password"
+                    className="text-xs font-semibold text-[#374151]"
+                  >
+                    Confirm New Password
+                  </label>
+                  <input
+                    id="profile-confirm-password"
+                    type="password"
+                    autoComplete="new-password"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="Repeat new password"
+                    disabled={updatingPassword}
+                    className="w-full px-3.5 py-2 rounded-xl bg-[#FFFBF5] border border-orange-100 text-sm text-[#111827] focus:outline-none focus:border-[#F97316]"
+                  />
+                </div>
+              </div>
+
+              {passwordFeedback && (
+                <div
+                  className={`flex items-center gap-2 text-xs font-semibold px-3.5 py-2.5 rounded-xl border ${
+                    passwordFeedback.type === "success"
+                      ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                      : "bg-red-50 text-red-700 border-red-200"
+                  }`}
+                >
+                  {passwordFeedback.type === "success" ? (
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                  )}
+                  {passwordFeedback.text}
+                </div>
+              )}
+
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={updatingPassword}
+                  className="px-4 py-2 rounded-full bg-[#111827] hover:bg-black text-white text-xs font-semibold transition-colors disabled:opacity-60"
+                >
+                  {updatingPassword ? "Updating..." : "Update Password"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       </main>
 
       <SignOutConfirmModal

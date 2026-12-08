@@ -10,6 +10,7 @@ import {
   startGrievanceTrace,
   withSpan,
 } from "@/lib/observability/langfuse";
+import { authErrorResponse, requireRole } from "@/lib/auth/session";
 
 const EscalateSchema = z.object({
   reason: z.string().min(3).default("Officer triggered SLA / safety escalation"),
@@ -25,9 +26,10 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const admin = await requireRole("admin");
     const { id } = await params;
     const raw = await request.json().catch(() => ({}));
-    const body = EscalateSchema.parse(raw);
+    const body = { ...EscalateSchema.parse(raw), userId: admin.id };
 
     const incident = await prisma.incident.findUnique({
       where: { id },
@@ -106,6 +108,8 @@ export async function POST(
       escalations: results,
     });
   } catch (error) {
+    const authRes = authErrorResponse(error);
+    if (authRes) return authRes;
     if (error instanceof z.ZodError) {
       return NextResponse.json(
         { success: false, error: error.errors },

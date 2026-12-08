@@ -97,6 +97,15 @@ export async function executeOfficerReview(input: OfficerReviewInput) {
         : catInDept?.default_assignee ?? `${dept.department_name} - Duty Officer`;
   }
 
+  const prefetchedIdentity = existing.citizenIdentity
+    ? {
+        name: existing.citizenIdentity.name ?? null,
+        phone: existing.citizenIdentity.phone ?? null,
+        email: existing.citizenIdentity.email ?? null,
+      }
+    : null;
+  const existingDeptIsReal = Boolean(existing.department?.is_real_contact);
+
   const trace = startGrievanceTrace(existing.trackingRef, {
     name: `officer-review-${input.action.toLowerCase()}`,
     input: {
@@ -129,6 +138,7 @@ export async function executeOfficerReview(input: OfficerReviewInput) {
             reasoning: reason,
             note: input.note || reason,
             needsManualReview: false,
+            prefetchedReport: existing,
             trace,
             tx,
           });
@@ -156,6 +166,8 @@ export async function executeOfficerReview(input: OfficerReviewInput) {
             category: existing.category,
             note: input.note || reason,
             departmentId: existing.departmentId,
+            deptIsRealContact: existingDeptIsReal,
+            prefetchedIdentity,
             identityHidden: existing.identityHidden,
             channels: ["MOCK_WHATSAPP"],
             actor: "HUMAN_OFFICER",
@@ -327,17 +339,13 @@ export async function executeOfficerReview(input: OfficerReviewInput) {
             reasoning: `Rejected by officer: ${reason}`,
             note: input.note || `Rejected: ${reason}`,
             needsManualReview: false,
+            policyReason: "OFFICER_REJECTED",
+            prefetchedReport: existing,
             trace,
             tx,
           });
 
-          const updatedReport = await tx.report.update({
-            where: { id: existing.id },
-            data: {
-              policyReason: "OFFICER_REJECTED",
-              needsManualReview: false,
-            },
-          });
+          const updatedReport = statusRes.transition.report;
 
           const auditLog = await writeAudit(
             {
@@ -361,6 +369,8 @@ export async function executeOfficerReview(input: OfficerReviewInput) {
             category: existing.category,
             note: input.note || `Complaint rejected after review: ${reason}`,
             departmentId: existing.departmentId,
+            deptIsRealContact: existingDeptIsReal,
+            prefetchedIdentity,
             identityHidden: existing.identityHidden,
             channels: ["MOCK_WHATSAPP"],
             actor: "HUMAN_OFFICER",
@@ -390,17 +400,13 @@ export async function executeOfficerReview(input: OfficerReviewInput) {
             reasoning: `More information requested: ${reason}`,
             note: input.note || `More information required: ${reason}`,
             needsManualReview: true,
+            policyReason: "MORE_INFO_REQUIRED",
+            prefetchedReport: existing,
             trace,
             tx,
           });
 
-          const updatedReport = await tx.report.update({
-            where: { id: existing.id },
-            data: {
-              policyReason: "MORE_INFO_REQUIRED",
-              needsManualReview: true,
-            },
-          });
+          const updatedReport = statusRes.transition.report;
 
           const auditLog = await writeAudit(
             {
@@ -424,6 +430,8 @@ export async function executeOfficerReview(input: OfficerReviewInput) {
             category: existing.category,
             note: input.note || `More information requested by officer: ${reason}`,
             departmentId: existing.departmentId,
+            deptIsRealContact: existingDeptIsReal,
+            prefetchedIdentity,
             identityHidden: existing.identityHidden,
             channels: ["MOCK_WHATSAPP"],
             actor: "HUMAN_OFFICER",
@@ -534,7 +542,7 @@ export async function executeOfficerReview(input: OfficerReviewInput) {
           notifications: notifRes.notifications,
         };
       },
-      { timeout: 30000, maxWait: 10000 }
+      { timeout: 60000, maxWait: 15000 }
     )
   );
 

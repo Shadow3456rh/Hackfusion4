@@ -19,6 +19,8 @@ export interface SendWebhookInput {
   trackingRef: string;
   departmentId: string | null;
   mockWebhookId?: string | null;
+  isRealContact?: boolean;
+  prefetchedIdentity?: { name: string | null; phone: string | null; email: string | null } | null;
   eventType: WebhookEventType;
   categoryId?: string | null;
   category: string;
@@ -114,22 +116,32 @@ async function dispatchToInternalMockReceiver(params: {
 
 async function runSendWebhook(
   db: ToolTx,
-  input: SendWebhookInput
+  input: SendWebhookInput,
+  insideTransaction = false
 ): Promise<SendWebhookResult> {
   const actor = input.actor ?? "AI_SYSTEM";
 
+  const hasPrefetchedDepartment =
+    !input.departmentId ||
+    (input.mockWebhookId !== undefined && input.isRealContact !== undefined);
+  const hasPrefetchedIdentity =
+    input.identityHidden || input.prefetchedIdentity !== undefined;
+
   const [department, rawIdentity] = await Promise.all([
-    input.departmentId
-      ? db.department.findUnique({ where: { department_id: input.departmentId } })
-      : Promise.resolve(null),
-    input.identityHidden
+    hasPrefetchedDepartment
       ? Promise.resolve(null)
+      : db.department.findUnique({ where: { department_id: input.departmentId! } }),
+    hasPrefetchedIdentity
+      ? Promise.resolve(input.identityHidden ? null : (input.prefetchedIdentity ?? null))
       : db.citizenIdentity.findUnique({ where: { reportId: input.reportId } }),
   ]);
 
   const resolvedWebhookId =
     input.mockWebhookId?.trim() || department?.mock_webhook_id || "MOCK-DEPT-DEFAULT";
-  const isRealContact = Boolean(department?.is_real_contact);
+  const isRealContact =
+    input.isRealContact !== undefined
+      ? Boolean(input.isRealContact)
+      : Boolean(department?.is_real_contact);
 
   const basePayload = buildMaskedWebhookPayload({
     trackingRef: input.trackingRef,
@@ -160,14 +172,24 @@ async function runSendWebhook(
     ...(input.extra ?? {}),
   };
 
-  const receiverResponse = await dispatchToInternalMockReceiver({
-    mockWebhookId: resolvedWebhookId,
-    eventType: input.eventType,
-    reportId: input.reportId,
-    departmentId: input.departmentId,
-    isRealContact,
-    payload: requestPayload,
-  });
+  // Never block an open Prisma interactive transaction on a loopback HTTP fetch.
+  const receiverResponse = insideTransaction
+    ? receiveMockWebhook({
+        mockWebhookId: resolvedWebhookId,
+        eventType: input.eventType,
+        reportId: input.reportId,
+        departmentId: input.departmentId,
+        isRealContact,
+        payload: requestPayload,
+      })
+    : await dispatchToInternalMockReceiver({
+        mockWebhookId: resolvedWebhookId,
+        eventType: input.eventType,
+        reportId: input.reportId,
+        departmentId: input.departmentId,
+        isRealContact,
+        payload: requestPayload,
+      });
 
   const status: "DELIVERED" | "FAILED" = receiverResponse.accepted
     ? "DELIVERED"
@@ -240,11 +262,11 @@ export async function sendWebhookTool(
     "tool:send_webhook",
     async () => {
       if (input.tx) {
-        return runSendWebhook(input.tx, input);
+        return runSendWebhook(input.tx, input, true);
       }
       return prisma.$transaction(
-        (tx: Prisma.TransactionClient) => runSendWebhook(tx, input),
-        { timeout: 20000, maxWait: 10000 }
+        (tx: Prisma.TransactionClient) => runSendWebhook(tx, input, true),
+        { timeout: 30000, maxWait: 10000 }
       );
     },
     {

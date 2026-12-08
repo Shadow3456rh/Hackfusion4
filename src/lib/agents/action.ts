@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/db/prisma";
-import { writeAudit } from "@/lib/audit/audit";
+import { writeAuditBatch } from "@/lib/audit/audit";
 import { clusterReport } from "@/lib/geo/cluster";
 import {
   serializeReportForOfficer,
@@ -33,6 +33,7 @@ export interface ActionAgentInput {
   decision: DecisionAgentOutput;
   photoUrls?: string[];
   citizenIdentity?: RawIdentityInput | null;
+  userId?: string | null;
   skipClustering?: boolean;
 }
 
@@ -46,10 +47,11 @@ export async function runActionAgent(input: ActionAgentInput) {
     decision,
     photoUrls = [],
     citizenIdentity,
+    userId = null,
     skipClustering = false,
   } = input;
 
-  const [benchmarks, deptBacklogCount, recurrence] = await Promise.all([
+  const [benchmarks, deptBacklogCount, recurrence, prefetchedCategory] = await Promise.all([
     getCachedSlaBenchmarks().catch(() => []),
     decision.departmentId
       ? prisma.report.count({
@@ -64,7 +66,23 @@ export async function runActionAgent(input: ActionAgentInput) {
       category: intake.category,
       locationText: intake.location.locationText,
     }).catch(() => ({ isChronic: false, recentCount: 0, localityKey: null })),
+    intake.category_id
+      ? prisma.category
+          .findUnique({
+            where: { category_id: intake.category_id },
+            include: { department: true },
+          })
+          .catch(() => null)
+      : Promise.resolve(null),
   ]);
+
+  const prefetchedIdentity = citizenIdentity
+    ? {
+        name: citizenIdentity.name ?? null,
+        phone: citizenIdentity.phone ?? null,
+        email: citizenIdentity.email ?? null,
+      }
+    : null;
 
   const matchedBenchmark = matchBenchmark(
     benchmarks,
@@ -86,6 +104,7 @@ export async function runActionAgent(input: ActionAgentInput) {
     async (tx) => {
       const report = await tx.report.create({
         data: {
+          ...(userId ? { userId } : {}),
           trackingRef,
           originalText: intake.originalText,
           originalLanguage: intake.originalLanguage,
@@ -169,43 +188,45 @@ export async function runActionAgent(input: ActionAgentInput) {
         }),
       ];
 
-      if (citizenIdentity) {
+      if (prefetchedIdentity) {
         parallelOps.push(
           tx.citizenIdentity.create({
             data: {
               reportId: report.id,
-              name: citizenIdentity.name ?? null,
-              phone: citizenIdentity.phone ?? null,
-              email: citizenIdentity.email ?? null,
+              name: prefetchedIdentity.name,
+              phone: prefetchedIdentity.phone,
+              email: prefetchedIdentity.email,
             },
           })
         );
       }
 
-      const auditPromises = stageAudits.map((stage) =>
-        writeAudit(
-          {
-            actor: "AI_SYSTEM",
-            model: intake.model,
-            confidence: intake.confidence,
-            reasoning: stage.reasoning,
-            action: stage.action,
-            grievanceId: report.id,
-            metadata: {
-              traceId,
-              policyDecision: decision.policyDecision,
-              policyReason: decision.policyReason,
-              identityHidden: decision.identityHidden,
-            },
-          },
-          tx
-        )
-      );
+      const auditInputs = stageAudits.map((stage) => ({
+        actor: "AI_SYSTEM" as const,
+        model: intake.model,
+        confidence: intake.confidence,
+        reasoning: stage.reasoning,
+        action: stage.action,
+        grievanceId: report.id,
+        metadata: {
+          traceId,
+          policyDecision: decision.policyDecision,
+          policyReason: decision.policyReason,
+          identityHidden: decision.identityHidden,
+        },
+      }));
 
       const [, stageAuditLogs] = await Promise.all([
         Promise.all(parallelOps),
-        Promise.all(auditPromises),
+        writeAuditBatch(auditInputs, tx),
       ]);
+
+      const resolvedDeptId = prefetchedCategory?.responsible_department_id ?? null;
+      const resolvedAssigneeId = prefetchedCategory?.default_assignee ?? null;
+      const canSkipAssignmentUpdate =
+        prefetchedCategory !== null &&
+        resolvedDeptId === report.departmentId &&
+        resolvedAssigneeId === report.assigneeId;
 
       // Tool 1: assign_department (resolves responsible dept + assignee + jurisdiction check)
       const assignment = await assignDepartmentTool({
@@ -214,6 +235,8 @@ export async function runActionAgent(input: ActionAgentInput) {
         categoryId: intake.category_id,
         taluka: intake.location.taluka,
         locationText: intake.location.locationText,
+        prefetchedCategory: prefetchedCategory ?? undefined,
+        skipReportUpdate: canSkipAssignmentUpdate,
         actor: "AI_SYSTEM",
         model: intake.model,
         confidence: intake.confidence,
@@ -226,6 +249,8 @@ export async function runActionAgent(input: ActionAgentInput) {
         trackingRef,
         departmentId: assignment.departmentId,
         mockWebhookId: assignment.mockWebhookId,
+        isRealContact: assignment.isRealContact,
+        prefetchedIdentity,
         eventType: "WORK_ORDER_ROUTED",
         categoryId: report.categoryId,
         category: report.category,
@@ -255,6 +280,8 @@ export async function runActionAgent(input: ActionAgentInput) {
           ? `Assigned to ${assignment.departmentName}`
           : "Queued for officer review",
         departmentId: assignment.departmentId,
+        deptIsRealContact: assignment.isRealContact,
+        prefetchedIdentity,
         identityHidden: decision.identityHidden,
         channels: ["MOCK_EMAIL", "MOCK_WHATSAPP"],
         actor: "AI_SYSTEM",
@@ -296,6 +323,28 @@ export async function runActionAgent(input: ActionAgentInput) {
             initialPrediction.breachRisk >= 0.85
               ? "DEPARTMENT_HEAD"
               : "SUPERVISOR",
+          prefetchedReport: {
+            id: report.id,
+            trackingRef: report.trackingRef,
+            clusterId: report.clusterId,
+            categoryId: report.categoryId,
+            category: report.category,
+            subcategory: report.subcategory,
+            departmentId: assignment.departmentId,
+            locationText: report.locationText,
+            severity: report.severity,
+            policyDecision: report.policyDecision,
+            policyReason: report.policyReason,
+            identityHidden: report.identityHidden,
+          },
+          prefetchedDepartment: assignment.departmentId
+            ? {
+                department_id: assignment.departmentId,
+                mock_webhook_id: assignment.mockWebhookId,
+                is_real_contact: assignment.isRealContact,
+              }
+            : null,
+          prefetchedIdentity,
           actor: "AI_SYSTEM",
           model: intake.model,
           confidence: intake.confidence,
@@ -303,17 +352,8 @@ export async function runActionAgent(input: ActionAgentInput) {
         });
       }
 
-      const updatedReport = await tx.report.findUniqueOrThrow({
-        where: { id: report.id },
-        include: {
-          categoryMaster: true,
-          department: true,
-          auditLogs: { orderBy: { timestamp: "desc" } },
-        },
-      });
-
       return {
-        report: updatedReport,
+        reportId: report.id,
         auditLogs: [...stageAuditLogs],
         notifications: notificationResult.notifications,
         notification: notificationResult.notifications[0] ?? null,
@@ -321,25 +361,34 @@ export async function runActionAgent(input: ActionAgentInput) {
         escalation: escalationResult,
       };
     },
-    { timeout: 30000, maxWait: 10000 }
+    { timeout: 90000, maxWait: 15000 }
   );
+
+  const updatedReport = await prisma.report.findUniqueOrThrow({
+    where: { id: persisted.reportId },
+    include: {
+      categoryMaster: true,
+      department: true,
+      auditLogs: { orderBy: { timestamp: "desc" } },
+    },
+  });
 
   if (!skipClustering) {
     try {
       await clusterReport({
-        id: persisted.report.id,
-        category: persisted.report.category,
-        categoryId: persisted.report.categoryId,
-        lat: persisted.report.lat,
-        lng: persisted.report.lng,
-        severity: persisted.report.severity,
-        escalationFlag: persisted.report.escalationFlag,
-        structuredDescription: persisted.report.structuredDescription,
-        citizenVoiceSummary: persisted.report.citizenVoiceSummary || "",
-        safetyRisk: persisted.report.safetyRisk,
-        locationText: persisted.report.locationText,
-        durationText: persisted.report.durationText,
-        createdAt: persisted.report.createdAt,
+        id: updatedReport.id,
+        category: updatedReport.category,
+        categoryId: updatedReport.categoryId,
+        lat: updatedReport.lat,
+        lng: updatedReport.lng,
+        severity: updatedReport.severity,
+        escalationFlag: updatedReport.escalationFlag,
+        structuredDescription: updatedReport.structuredDescription,
+        citizenVoiceSummary: updatedReport.citizenVoiceSummary || "",
+        safetyRisk: updatedReport.safetyRisk,
+        locationText: updatedReport.locationText,
+        durationText: updatedReport.durationText,
+        createdAt: updatedReport.createdAt,
         identityHidden: decision.identityHidden,
         citizenIdentity: citizenIdentity ?? null,
       });
@@ -350,7 +399,7 @@ export async function runActionAgent(input: ActionAgentInput) {
 
   return {
     report: serializeReportForOfficer({
-      ...persisted.report,
+      ...updatedReport,
       citizenIdentity: citizenIdentity ?? null,
     }),
     auditLogs: persisted.auditLogs,
