@@ -4,6 +4,7 @@ import { clusterUnassignedReports } from "@/lib/geo/cluster";
 import { computeBreachRisk } from "@/lib/grievances/policy";
 import { buildLangfuseTraceUrl } from "@/lib/observability/langfuse";
 import { serializeIncidentForOfficer } from "@/lib/privacy/identity";
+import { parseStoredImageAnalysis } from "@/lib/ai/image-analysis";
 import { authErrorResponse, requireRole } from "@/lib/auth/session";
 
 export async function GET() {
@@ -67,6 +68,7 @@ export async function GET() {
             traceId: true,
             ragEvidence: true,
             photoUrls: true,
+            imageAnalysis: true,
             createdAt: true,
             categoryMaster: {
               select: { policy_note: true, sensitive: true, sla_days: true },
@@ -108,10 +110,21 @@ export async function GET() {
             traceUrl: buildLangfuseTraceUrl(r.traceId),
             emotionTags: JSON.parse(r.emotionTags),
             photoUrls: JSON.parse(r.photoUrls),
+            imageAnalysis: r.imageAnalysis,
             ragEvidence: r.ragEvidence ? JSON.parse(r.ragEvidence) : [],
           })),
         })
-      );
+      )
+      .map((inc) => ({
+        ...inc,
+        reports: inc.reports.map((r) => ({
+          ...r,
+          imageAnalysis:
+            typeof r.imageAnalysis === "string"
+              ? parseStoredImageAnalysis(r.imageAnalysis)
+              : null,
+        })),
+      }));
 
     return NextResponse.json({ success: true, data: formatted });
   } catch (error) {

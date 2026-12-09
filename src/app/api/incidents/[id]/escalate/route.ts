@@ -11,6 +11,7 @@ import {
   withSpan,
 } from "@/lib/observability/langfuse";
 import { authErrorResponse, requireRole } from "@/lib/auth/session";
+import { dispatchLiveCitizenEmail } from "@/lib/notifications/citizenEmail";
 
 const EscalateSchema = z.object({
   reason: z.string().min(3).default("Officer triggered SLA / safety escalation"),
@@ -101,6 +102,16 @@ export async function POST(
     );
 
     await flushLangfuse();
+
+    await Promise.all(
+      reports.map((rep) =>
+        dispatchLiveCitizenEmail({
+          reportId: rep.id,
+          status: rep.status,
+          note: `Case escalated for priority review: ${body.reason}`,
+        })
+      )
+    );
 
     return NextResponse.json({
       success: true,

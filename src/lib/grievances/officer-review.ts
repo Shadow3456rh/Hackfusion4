@@ -16,6 +16,7 @@ import {
   withSpan,
 } from "@/lib/observability/langfuse";
 import { serializeReportForOfficer } from "@/lib/privacy/identity";
+import { dispatchLiveCitizenEmail } from "@/lib/notifications/citizenEmail";
 
 export const OfficerReviewSchema = z
   .object({
@@ -547,6 +548,16 @@ export async function executeOfficerReview(input: OfficerReviewInput) {
   );
 
   await flushLangfuse();
+
+  const emailNotif = outcome.notifications.find(
+    (n) => n && "channel" in n && n.channel === "MOCK_EMAIL"
+  );
+  await dispatchLiveCitizenEmail({
+    reportId: outcome.report.id,
+    notificationId: emailNotif?.id ?? null,
+    status: outcome.report.status,
+    note: input.note || input.reason || null,
+  });
 
   return {
     report: serializeReportForOfficer({

@@ -16,6 +16,7 @@ import {
   predictBreachRisk,
   SLA_HIGH_RISK_THRESHOLD,
 } from "./predictor";
+import { dispatchLiveCitizenEmail } from "@/lib/notifications/citizenEmail";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -292,6 +293,12 @@ export async function runSlaMonitoringSweep(options?: {
       );
 
       await flushLangfuse();
+      await dispatchLiveCitizenEmail({
+        reportId: report.id,
+        notificationId: alertOutcome.supervisorNotificationId,
+        status: report.status,
+        note: `Pre-emptive SLA escalation raised: ${escReason}`,
+      });
       openEscalationByReport.set(report.id, alertOutcome.escalationId);
       escalationsCreated += 1;
 

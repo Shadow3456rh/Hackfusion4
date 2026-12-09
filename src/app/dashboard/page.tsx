@@ -20,6 +20,9 @@ import {
   PanelLeftOpen,
   ExternalLink,
   MessageSquareMore,
+  CheckCircle2,
+  Loader2,
+  RefreshCw,
 } from "lucide-react";
 import { PrintableReportModal } from "@/components/ui/PrintableReport";
 import { SignOutConfirmModal } from "@/components/ui/SignOutConfirmModal";
@@ -138,6 +141,28 @@ interface StatusUpdateItem {
   createdAt: string;
 }
 
+interface ImageAnalysisFindingItem {
+  index: number;
+  url?: string;
+  description: string;
+  matchesComplaint: boolean;
+  confidence: number;
+  visibleObjects: string[];
+  concernNote?: string | null;
+}
+
+interface ImageAnalysisItem {
+  overallMatch: "MATCH" | "PARTIAL_MATCH" | "MISMATCH" | "UNABLE_TO_VERIFY";
+  confidence: number;
+  adminDescription: string;
+  verificationSummary: string;
+  mismatchReasons: string[];
+  images: ImageAnalysisFindingItem[];
+  model: string;
+  analyzedAt: string;
+  label: string;
+}
+
 interface RagEvidenceItem {
   grievance_id: string;
   similarity: number;
@@ -207,6 +232,7 @@ interface ReportItem {
   aiSummaryLabel?: string;
   ragEvidence?: RagEvidenceItem[];
   photoUrls: string[];
+  imageAnalysis?: ImageAnalysisItem | null;
   createdAt: string;
   updatedAt?: string;
   statusUpdates?: StatusUpdateItem[];
@@ -667,6 +693,7 @@ export default function AuthorityDashboardPage() {
   const [noteInput, setNoteInput] = useState("");
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const [escalating, setEscalating] = useState(false);
+  const [analyzingImageReportId, setAnalyzingImageReportId] = useState<string | null>(null);
   const [unlinkingReportId, setUnlinkingReportId] = useState<string | null>(null);
   const [updateFeedback, setUpdateFeedback] = useState<{
     type: "success" | "error";
@@ -801,6 +828,56 @@ export default function AuthorityDashboardPage() {
     },
     [incidents]
   );
+
+  const handleAnalyzeImages = async (reportId: string) => {
+    setAnalyzingImageReportId(reportId);
+    setUpdateFeedback(null);
+    try {
+      const res = await fetch(`/api/grievances/${reportId}/analyze-images`, {
+        method: "POST",
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || "Image verification failed");
+      }
+      const nextAnalysis = json.data as ImageAnalysisItem;
+      setSelectedIncident((prev) =>
+        prev
+          ? {
+              ...prev,
+              reports: prev.reports.map((rep) =>
+                rep.id === reportId ? { ...rep, imageAnalysis: nextAnalysis } : rep
+              ),
+            }
+          : prev
+      );
+      setIncidents((prev) =>
+        prev.map((inc) => ({
+          ...inc,
+          reports: inc.reports.map((rep) =>
+            rep.id === reportId ? { ...rep, imageAnalysis: nextAnalysis } : rep
+          ),
+        }))
+      );
+      setReports((prev) =>
+        prev.map((rep) =>
+          rep.id === reportId ? { ...rep, imageAnalysis: nextAnalysis } : rep
+        )
+      );
+      setUpdateFeedback({
+        type: "success",
+        message: "AI image verification updated for officer review.",
+      });
+    } catch (err) {
+      setUpdateFeedback({
+        type: "error",
+        message:
+          err instanceof Error ? err.message : "Could not analyze uploaded images.",
+      });
+    } finally {
+      setAnalyzingImageReportId(null);
+    }
+  };
 
   const handleEscalateIncident = async () => {
     if (!selectedIncident) return;
@@ -4062,11 +4139,11 @@ export default function AuthorityDashboardPage() {
                 </div>
               </div>
 
-              {/* Photo Evidence (all photos across cluster/report) */}
+              {/* Photo Evidence & AI Image Verification */}
               <div className="rounded-2xl border border-gray-200/80 bg-white p-4 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="font-heading text-sm font-bold text-gray-900">
-                    Photo Evidence
+                    Photo Evidence &amp; AI Image Verification
                   </h3>
                   <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-cream-100 text-gray-600">
                     {drawerPhotos.length} photo{drawerPhotos.length === 1 ? "" : "s"}
@@ -4074,22 +4151,167 @@ export default function AuthorityDashboardPage() {
                 </div>
 
                 {drawerPhotos.length > 0 ? (
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                    {drawerPhotos.map((url, idx) => (
-                      <button
-                        key={`${url}-${idx}`}
-                        type="button"
-                        onClick={() => setLightboxUrl(url)}
-                        className="group relative aspect-video rounded-xl overflow-hidden border border-gray-200 bg-cream-200"
-                      >
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={url}
-                          alt={`Incident evidence ${idx + 1}`}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
-                        />
-                      </button>
-                    ))}
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                      {drawerPhotos.map((url, idx) => (
+                        <button
+                          key={`${url}-${idx}`}
+                          type="button"
+                          onClick={() => setLightboxUrl(url)}
+                          className="group relative aspect-video rounded-xl overflow-hidden border border-gray-200 bg-cream-200"
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={url}
+                            alt={`Incident evidence ${idx + 1}`}
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                          />
+                        </button>
+                      ))}
+                    </div>
+
+                    {/* Per-report AI image description and complaint verification */}
+                    <div className="space-y-2.5 pt-1">
+                      {selectedIncident.reports
+                        .filter((rep) => Array.isArray(rep.photoUrls) && rep.photoUrls.length > 0)
+                        .map((rep) => {
+                          const ia = rep.imageAnalysis;
+                          const isAnalyzing = analyzingImageReportId === rep.id;
+                          const badgeConfig =
+                            ia?.overallMatch === "MATCH"
+                              ? {
+                                  label: "Verified Match",
+                                  cls: "bg-emerald-50 text-emerald-700 border-emerald-200",
+                                  icon: <CheckCircle2 className="w-3.5 h-3.5" />,
+                                }
+                              : ia?.overallMatch === "PARTIAL_MATCH"
+                              ? {
+                                  label: "Partial Match",
+                                  cls: "bg-amber-50 text-amber-800 border-amber-200",
+                                  icon: <AlertTriangle className="w-3.5 h-3.5" />,
+                                }
+                              : ia?.overallMatch === "MISMATCH"
+                              ? {
+                                  label: "Mismatch Flagged",
+                                  cls: "bg-red-50 text-red-700 border-red-200",
+                                  icon: <ShieldAlert className="w-3.5 h-3.5" />,
+                                }
+                              : {
+                                  label: "Needs Manual Check",
+                                  cls: "bg-gray-100 text-gray-700 border-gray-200",
+                                  icon: <AlertTriangle className="w-3.5 h-3.5" />,
+                                };
+
+                          return (
+                            <div
+                              key={rep.id}
+                              className="rounded-xl border border-gray-200 bg-cream-50/70 p-3 space-y-2"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  {selectedIncident.reports.length > 1 && (
+                                    <span className="text-[11px] font-mono font-semibold text-gray-600">
+                                      {rep.trackingRef}
+                                    </span>
+                                  )}
+                                  {ia ? (
+                                    <span
+                                      className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full border ${badgeConfig.cls}`}
+                                    >
+                                      {badgeConfig.icon}
+                                      <span>
+                                        {badgeConfig.label} · {Math.round(ia.confidence * 100)}%
+                                      </span>
+                                    </span>
+                                  ) : (
+                                    <span className="text-[11px] font-medium text-gray-600">
+                                      Not analyzed yet
+                                    </span>
+                                  )}
+                                  <span className="text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200/80">
+                                    {ia?.label || "AI-generated, unverified"}
+                                  </span>
+                                </div>
+
+                                <button
+                                  type="button"
+                                  onClick={() => void handleAnalyzeImages(rep.id)}
+                                  disabled={isAnalyzing}
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-gray-300 bg-white text-[11px] font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-60"
+                                >
+                                  {isAnalyzing ? (
+                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                  ) : (
+                                    <RefreshCw className="w-3 h-3" />
+                                  )}
+                                  <span>
+                                    {isAnalyzing
+                                      ? "Analyzing..."
+                                      : ia
+                                      ? "Re-verify"
+                                      : "Verify Image"}
+                                  </span>
+                                </button>
+                              </div>
+
+                              {ia && (
+                                <div className="space-y-1.5 text-xs text-gray-800">
+                                  <div>
+                                    <p className="text-[10px] font-semibold uppercase tracking-wider text-gray-500">
+                                      Admin Image Description
+                                    </p>
+                                    <p className="mt-0.5 leading-relaxed">{ia.adminDescription}</p>
+                                  </div>
+                                  <div>
+                                    <p className="text-[10px] font-semibold uppercase tracking-wider text-gray-500">
+                                      Complaint Verification
+                                    </p>
+                                    <p className="mt-0.5 leading-relaxed text-gray-700">
+                                      {ia.verificationSummary}
+                                    </p>
+                                  </div>
+                                  {ia.mismatchReasons.length > 0 && (
+                                    <ul className="list-disc list-inside text-[11px] text-red-700 bg-red-50/70 border border-red-200/70 rounded-lg px-2.5 py-1.5 space-y-0.5">
+                                      {ia.mismatchReasons.map((reason, rIdx) => (
+                                        <li key={rIdx}>{reason}</li>
+                                      ))}
+                                    </ul>
+                                  )}
+                                  {ia.images.length > 0 && (
+                                    <div className="space-y-1 pt-1">
+                                      {ia.images.map((imgItem, imgIdx) => (
+                                        <div
+                                          key={imgIdx}
+                                          className="text-[11px] bg-white/90 border border-gray-200/70 rounded-lg px-2.5 py-1.5 space-y-1"
+                                        >
+                                          <div className="flex items-center justify-between gap-2">
+                                            <span className="font-semibold text-gray-700">
+                                              Photo {imgIdx + 1}:{" "}
+                                              {imgItem.matchesComplaint ? "Matches" : "Discrepancy"} (
+                                              {Math.round(imgItem.confidence * 100)}%)
+                                            </span>
+                                            {imgItem.visibleObjects.length > 0 && (
+                                              <span className="text-[10px] text-gray-500 truncate max-w-[220px]">
+                                                {imgItem.visibleObjects.join(", ")}
+                                              </span>
+                                            )}
+                                          </div>
+                                          <p className="text-gray-700">{imgItem.description}</p>
+                                          {imgItem.concernNote && (
+                                            <p className="text-[10px] text-amber-800 font-medium">
+                                              Note: {imgItem.concernNote}
+                                            </p>
+                                          )}
+                                        </div>
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                    </div>
                   </div>
                 ) : (
                   <p className="text-xs text-gray-500">

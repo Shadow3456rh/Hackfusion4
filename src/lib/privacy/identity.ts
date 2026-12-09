@@ -110,6 +110,7 @@ export interface OfficerSerializableReport {
   address?: string | null;
   urgencyReason?: string | null;
   toneRewriteNote?: string | null;
+  imageAnalysis?: string | null;
   identityHidden?: boolean;
   citizenIdentity?: RawIdentityInput | null;
   statusUpdates?: Array<{ note?: string | null; [key: string]: unknown }>;
@@ -173,6 +174,10 @@ export function serializeReportForOfficer<T extends OfficerSerializableReport>(
     ),
     toneRewriteNote: scrubIdentityFromText(
       report.toneRewriteNote,
+      citizenIdentity
+    ),
+    imageAnalysis: scrubIdentityFromText(
+      report.imageAnalysis,
       citizenIdentity
     ),
     citizenIdentity: masked,

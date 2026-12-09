@@ -11,6 +11,7 @@ import {
   startGrievanceTrace,
 } from "@/lib/observability/langfuse";
 import { serializeReportForOfficer } from "@/lib/privacy/identity";
+import { dispatchLiveCitizenEmail } from "@/lib/notifications/citizenEmail";
 import { authErrorResponse, requireRole } from "@/lib/auth/session";
 
 const PatchGrievanceSchema = z.object({
@@ -101,6 +102,13 @@ export async function PATCH(
       });
       await flushLangfuse();
     }
+
+    await dispatchLiveCitizenEmail({
+      reportId: result.report.id,
+      notificationId: result.notification?.id ?? null,
+      status: result.report.status,
+      note: input.note || input.reasoning || null,
+    });
 
     return NextResponse.json({
       success: true,

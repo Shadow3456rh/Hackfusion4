@@ -9,6 +9,7 @@ import {
   withSpan,
 } from "@/lib/observability/langfuse";
 import { serializeReportForOfficer } from "@/lib/privacy/identity";
+import { dispatchLiveCitizenEmail } from "@/lib/notifications/citizenEmail";
 import { authErrorResponse, requireUser } from "@/lib/auth/session";
 
 const ConfirmSchema = z.object({
@@ -116,6 +117,14 @@ export async function POST(
     );
 
     await flushLangfuse();
+
+    await dispatchLiveCitizenEmail({
+      reportId: outcome.report.id,
+      notificationId:
+        outcome.notifications.find((n) => n.channel === "MOCK_EMAIL")?.id ?? null,
+      status: outcome.report.status,
+      note,
+    });
 
     return NextResponse.json({
       success: true,

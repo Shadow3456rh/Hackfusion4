@@ -23,6 +23,7 @@ import type { IntakeAgentOutput } from "./intake";
 import type { RagAgentOutput } from "./rag";
 import type { PolicyAgentOutput } from "./policy";
 import type { DecisionAgentOutput } from "./decision";
+import type { ImageAnalysisRecord } from "@/lib/ai/image-analysis";
 
 export interface ActionAgentInput {
   trackingRef: string;
@@ -32,6 +33,7 @@ export interface ActionAgentInput {
   policy: PolicyAgentOutput;
   decision: DecisionAgentOutput;
   photoUrls?: string[];
+  imageAnalysis?: ImageAnalysisRecord | null;
   citizenIdentity?: RawIdentityInput | null;
   userId?: string | null;
   skipClustering?: boolean;
@@ -46,6 +48,7 @@ export async function runActionAgent(input: ActionAgentInput) {
     policy,
     decision,
     photoUrls = [],
+    imageAnalysis = null,
     citizenIdentity,
     userId = null,
     skipClustering = false,
@@ -133,10 +136,22 @@ export async function runActionAgent(input: ActionAgentInput) {
           escalationFlag: intake.emotion.escalationFlag,
           toneRewriteNote: intake.emotion.toneRewriteNote,
           safetyRisk: intake.urgency.safetyRisk,
-          needsManualReview: decision.needsManualReview,
-          status: decision.targetStatus,
-          policyDecision: decision.policyDecision,
-          policyReason: decision.policyReason,
+          needsManualReview:
+            decision.needsManualReview ||
+            imageAnalysis?.overallMatch === "MISMATCH",
+          status:
+            imageAnalysis?.overallMatch === "MISMATCH" &&
+            decision.targetStatus === "RECEIVED"
+              ? "UNDER_REVIEW"
+              : decision.targetStatus,
+          policyDecision:
+            imageAnalysis?.overallMatch === "MISMATCH"
+              ? "HUMAN_REVIEW"
+              : decision.policyDecision,
+          policyReason:
+            imageAnalysis?.overallMatch === "MISMATCH"
+              ? `${decision.policyReason}; IMAGE_MISMATCH_FLAGGED`
+              : decision.policyReason,
           confidence: intake.confidence,
           slaDueAt: decision.slaDueAt,
           breachRisk: initialPrediction.breachRiskBand,
@@ -147,6 +162,7 @@ export async function runActionAgent(input: ActionAgentInput) {
           traceId,
           ragEvidence: JSON.stringify(rag.cases),
           photoUrls: JSON.stringify(photoUrls),
+          imageAnalysis: imageAnalysis ? JSON.stringify(imageAnalysis) : null,
         },
         include: {
           categoryMaster: true,
@@ -175,6 +191,14 @@ export async function runActionAgent(input: ActionAgentInput) {
           action: "STAGE_ACTION",
           reasoning: `Persisted report ${trackingRef} with status=${decision.targetStatus}, policyDecision=${decision.policyDecision}, identityHidden=${decision.identityHidden}`,
         },
+        ...(imageAnalysis
+          ? [
+              {
+                action: "STAGE_IMAGE_VERIFICATION",
+                reasoning: `Image check=${imageAnalysis.overallMatch} (confidence=${imageAnalysis.confidence.toFixed(2)}, model=${imageAnalysis.model}): ${imageAnalysis.verificationSummary}`,
+              },
+            ]
+          : []),
       ];
 
       const parallelOps: Promise<unknown>[] = [

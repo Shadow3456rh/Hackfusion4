@@ -75,6 +75,7 @@ model Report {
   clusterLinkReason       String?
   textEmbedding           String?  // Cached JSON embedding vector
   photoUrls               String   @default("[]") // JSON array
+  imageAnalysis           String?  // JSON: AI image verification & description
   createdAt               DateTime @default(now())
   updatedAt               DateTime @updatedAt
 

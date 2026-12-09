@@ -14,6 +14,8 @@ import {
   withSpan,
 } from "@/lib/observability/langfuse";
 import { serializeIncidentForOfficer } from "@/lib/privacy/identity";
+import { parseStoredImageAnalysis } from "@/lib/ai/image-analysis";
+import { dispatchLiveCitizenEmail } from "@/lib/notifications/citizenEmail";
 import { authErrorResponse, requireRole } from "@/lib/auth/session";
 import { z } from "zod";
 
@@ -97,6 +99,12 @@ export async function PATCH(
         )
       );
       await flushLangfuse();
+      await dispatchLiveCitizenEmail({
+        reportId: report.id,
+        notificationId: outcome.statusRes.transition.notification?.id ?? null,
+        status: outcome.statusRes.transition.report.status,
+        note: note || reasoning || null,
+      });
       return NextResponse.json({
         success: true,
         isReportOnly: true,
@@ -173,6 +181,16 @@ export async function PATCH(
     );
     await flushLangfuse();
 
+    await Promise.all(
+      incident.reports.map((rep) =>
+        dispatchLiveCitizenEmail({
+          reportId: rep.id,
+          status,
+          note: note || reasoning || `Incident status updated to ${status}`,
+        })
+      )
+    );
+
     return NextResponse.json({ success: true, ...fanoutResult });
   } catch (error) {
     const authRes = authErrorResponse(error);
@@ -234,11 +252,23 @@ export async function GET(
         ...r,
         emotionTags: JSON.parse(r.emotionTags),
         photoUrls: JSON.parse(r.photoUrls),
+        imageAnalysis: r.imageAnalysis,
         ragEvidence: r.ragEvidence ? JSON.parse(r.ragEvidence) : [],
       })),
     });
 
-    return NextResponse.json({ success: true, data: formatted });
+    const formattedWithAnalysis = {
+      ...formatted,
+      reports: formatted.reports.map((r) => ({
+        ...r,
+        imageAnalysis:
+          typeof r.imageAnalysis === "string"
+            ? parseStoredImageAnalysis(r.imageAnalysis)
+            : null,
+      })),
+    };
+
+    return NextResponse.json({ success: true, data: formattedWithAnalysis });
   } catch (error) {
     const authRes = authErrorResponse(error);
     if (authRes) return authRes;

@@ -7,6 +7,7 @@ import {
 } from "@/lib/sla/predictor";
 import { buildLangfuseTraceUrl } from "@/lib/observability/langfuse";
 import { serializeReportForOfficer } from "@/lib/privacy/identity";
+import { parseStoredImageAnalysis } from "@/lib/ai/image-analysis";
 import { authErrorResponse, requireRole } from "@/lib/auth/session";
 
 function safeParseJsonArray(raw: string | null | undefined): unknown[] {
@@ -112,6 +113,11 @@ export async function GET(request: NextRequest) {
         inHumanReviewQueue,
         traceId: r.traceId,
         traceUrl: buildLangfuseTraceUrl(r.traceId),
+        imageAnalysis: parseStoredImageAnalysis(
+          typeof safe.imageAnalysis === "string"
+            ? safe.imageAnalysis
+            : r.imageAnalysis
+        ),
         retrievedCases: safe.ragEvidence,
         statusUpdates: r.statusUpdates.map((u) => ({
           id: u.id,

@@ -11,6 +11,11 @@ import { runRagAgent } from "./rag";
 import { runPolicyAgent } from "./policy";
 import { runDecisionAgent } from "./decision";
 import { runActionAgent } from "./action";
+import {
+  analyzeComplaintImages,
+  type ImageAnalysisRecord,
+} from "@/lib/ai/image-analysis";
+import { dispatchLiveCitizenEmail } from "@/lib/notifications/citizenEmail";
 
 export interface RunPipelineInput {
   transcript: string;
@@ -19,6 +24,7 @@ export interface RunPipelineInput {
   locationText?: string | null;
   address?: string | null;
   photoUrls?: string[];
+  imageAnalysisOverride?: ImageAnalysisRecord | null;
   traceId?: string | null;
   citizenIdentity?: RawIdentityInput | null;
   userId?: string | null;
@@ -75,6 +81,39 @@ export async function runGrievancePipeline(input: RunPipelineInput) {
       taluka: intake.location.taluka,
     },
   });
+
+  const imageAnalysis =
+    input.imageAnalysisOverride !== undefined
+      ? input.imageAnalysisOverride
+      : input.photoUrls && input.photoUrls.length > 0
+      ? await withSpan(
+          trace,
+          "ImageVerification",
+          () =>
+            analyzeComplaintImages({
+              photoUrls: input.photoUrls!,
+              complaintText: intake.originalText,
+              structuredDescription: intake.description,
+              category: intake.category,
+              subcategory: intake.subcategory,
+              locationText: intake.location.locationText,
+              trace,
+            }),
+          { photoCount: input.photoUrls.length, category: intake.category }
+        )
+      : null;
+
+  if (imageAnalysis) {
+    spans.push({
+      name: "ImageVerification",
+      output: {
+        overallMatch: imageAnalysis.overallMatch,
+        confidence: imageAnalysis.confidence,
+        model: imageAnalysis.model,
+        imageCount: imageAnalysis.images.length,
+      },
+    });
+  }
 
   const rag = await withSpan(
     trace,
@@ -170,6 +209,7 @@ export async function runGrievancePipeline(input: RunPipelineInput) {
         policy,
         decision,
         photoUrls: input.photoUrls,
+        imageAnalysis,
         citizenIdentity: input.citizenIdentity,
         userId: input.userId,
         skipClustering: input.skipClustering,
@@ -187,12 +227,21 @@ export async function runGrievancePipeline(input: RunPipelineInput) {
 
   const langfuse = await flushLangfuse();
 
+  await dispatchLiveCitizenEmail({
+    reportId: action.report.id,
+    notificationId: action.notification?.id ?? null,
+    status: decision.targetStatus,
+    note: action.notification?.body ?? null,
+    isNewSubmission: true,
+  });
+
   return {
     id: action.report.id,
     trackingRef: action.report.trackingRef,
     traceId: trace.traceId,
     spans,
     intake,
+    imageAnalysis,
     rag,
     policy,
     decision,
