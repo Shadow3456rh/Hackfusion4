@@ -27,7 +27,16 @@ if (fs.existsSync(parentEnvPath)) {
 const nextConfig: NextConfig = {
   output: "standalone",
   images: {
-    remotePatterns: [],
+    remotePatterns: [
+      {
+        protocol: "https",
+        hostname: "**.supabase.co",
+      },
+      {
+        protocol: "https",
+        hostname: "**.supabase.in",
+      },
+    ],
   },
   experimental: {
     serverActions: {

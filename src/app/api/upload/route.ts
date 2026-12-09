@@ -1,58 +1,78 @@
 import { NextRequest, NextResponse } from "next/server";
-import { writeFile, mkdir } from "fs/promises";
-import { join } from "path";
 import { authErrorResponse, requireUser } from "@/lib/auth/session";
+import {
+  ImageValidationError,
+  MAX_IMAGE_UPLOAD_BYTES,
+  SupabaseS3ConfigError,
+  SupabaseS3UploadError,
+  uploadEvidenceImage,
+} from "@/lib/storage/supabaseS3";
 
 export async function POST(request: NextRequest) {
   try {
-    await requireUser();
+    const user = await requireUser();
     const formData = await request.formData();
-    const file = formData.get("file") as File | null;
+    const file = formData.get("file");
 
-    if (!file) {
+    if (!(file instanceof Blob)) {
       return NextResponse.json(
         { success: false, error: "No file provided" },
         { status: 400 }
       );
     }
 
-    // Validate file
-    const maxSize = 10 * 1024 * 1024; // 10MB
-    if (file.size > maxSize) {
+    if (file.size === 0) {
+      return NextResponse.json(
+        { success: false, error: "Uploaded file is empty." },
+        { status: 400 }
+      );
+    }
+
+    if (file.size > MAX_IMAGE_UPLOAD_BYTES) {
       return NextResponse.json(
         { success: false, error: "File too large. Maximum size is 10MB." },
         { status: 400 }
       );
     }
 
-    const allowedTypes = ["image/jpeg", "image/png", "image/webp", "image/gif"];
-    if (!allowedTypes.includes(file.type)) {
-      return NextResponse.json(
-        { success: false, error: "Invalid file type. Please upload a JPEG, PNG, or WebP image." },
-        { status: 400 }
-      );
-    }
-
-    // Create uploads directory
-    const uploadsDir = join(process.cwd(), "public", "uploads");
-    await mkdir(uploadsDir, { recursive: true });
-
-    // Generate unique filename
-    const ext = file.name.split(".").pop() || "jpg";
-    const filename = `${Date.now()}-${Math.random().toString(36).substring(2, 8)}.${ext}`;
-    const filepath = join(uploadsDir, filename);
-
-    // Write file
     const buffer = Buffer.from(await file.arrayBuffer());
-    await writeFile(filepath, buffer);
+    const result = await uploadEvidenceImage({
+      buffer,
+      declaredMimeType: file.type || undefined,
+      userId: user.id,
+    });
 
     return NextResponse.json({
       success: true,
-      data: { url: `/uploads/${filename}` },
+      data: result,
     });
   } catch (error) {
     const authRes = authErrorResponse(error);
     if (authRes) return authRes;
+
+    if (error instanceof ImageValidationError) {
+      return NextResponse.json(
+        { success: false, error: error.message },
+        { status: error.statusCode }
+      );
+    }
+
+    if (error instanceof SupabaseS3ConfigError) {
+      console.error("[Upload API] Configuration error:", error.message);
+      return NextResponse.json(
+        { success: false, error: error.message },
+        { status: 503 }
+      );
+    }
+
+    if (error instanceof SupabaseS3UploadError) {
+      console.error("[Upload API] Supabase S3 error:", error.message);
+      return NextResponse.json(
+        { success: false, error: "Could not upload image to storage." },
+        { status: 502 }
+      );
+    }
+
     console.error("[Upload API] Error:", error);
     return NextResponse.json(
       { success: false, error: "Upload failed" },

@@ -16,6 +16,7 @@
     "postinstall": "prisma generate"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1186.0",
     "@google/genai": "^1.0.0",
     "@langfuse/otel": "^6.2.0",
     "@langfuse/tracing": "^6.2.0",
