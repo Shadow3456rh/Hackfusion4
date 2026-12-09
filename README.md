@@ -134,12 +134,12 @@ Open `http://localhost:3000` in Chrome or Edge.
 
 ## Hackathon Demo Accounts
 
-Demo credentials are provisioned via `npm run auth:seed` (there is no admin signup UI). Update values anytime in `.env`:
+Demo credentials are provisioned via `npm run auth:seed` (there is no admin signup UI). Configure your own credentials in `.env` (`DEMO_CITIZEN_EMAIL` / `DEMO_CITIZEN_PASSWORD` and `DEMO_ADMIN_EMAIL` / `DEMO_ADMIN_PASSWORD`):
 
-| Role | Email | Password | Access |
-| :--- | :--- | :--- | :--- |
-| **Citizen** | `demo.citizen@civitaslens.local` | `DemoCitizen2026` | Home (`/`), Report Issue (`/report`), My Reports (`/my-reports`), Profile (`/profile`). |
-| **Admin** | `demo.admin@civitaslens.local` | `DemoAdmin2026` | Authority Command Dashboard (`/dashboard`) and officer/SLA/cluster APIs. |
+| Role | Env Variables | Access |
+| :--- | :--- | :--- |
+| **Citizen** | `DEMO_CITIZEN_EMAIL` / `DEMO_CITIZEN_PASSWORD` | Home (`/`), Report Issue (`/report`), My Reports (`/my-reports`), Profile (`/profile`). |
+| **Admin** | `DEMO_ADMIN_EMAIL` / `DEMO_ADMIN_PASSWORD` | Authority Command Dashboard (`/dashboard`) and officer/SLA/cluster APIs. |
 
 ---
 

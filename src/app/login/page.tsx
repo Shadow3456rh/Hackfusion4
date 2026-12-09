@@ -1098,12 +1098,15 @@ export default function LoginPage() {
                     <code className="font-mono text-[10px] bg-cream-100 px-1 py-0.5 rounded">
                       npm run auth:seed
                     </code>
-                    : use the citizen or admin credentials from{" "}
+                    : use the citizen or admin account configured in{" "}
                     <code className="font-mono text-[10px] bg-cream-100 px-1 py-0.5 rounded">
-                      .env.example
+                      DEMO_CITIZEN_EMAIL
                     </code>{" "}
-                    / README (<code className="font-mono text-[10px]">demo.citizen@civitaslens.local</code>{" "}
-                    or <code className="font-mono text-[10px]">demo.admin@civitaslens.local</code>).
+                    /{" "}
+                    <code className="font-mono text-[10px] bg-cream-100 px-1 py-0.5 rounded">
+                      DEMO_ADMIN_EMAIL
+                    </code>
+                    .
                   </p>
                 </details>
               )}
