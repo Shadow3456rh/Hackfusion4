@@ -169,7 +169,7 @@ export function buildCitizenStatusEmailContent(
     : null;
 
   const trackUrl = appBaseUrl
-    ? `${appBaseUrl.replace(/\/+$/, "")}/track?ref=${encodeURIComponent(payload.trackingRef)}`
+    ? `${appBaseUrl.replace(/\/+$/, "")}/my-reports?ref=${encodeURIComponent(payload.trackingRef)}`
     : null;
 
   const greeting = payload.identityHidden
@@ -265,7 +265,9 @@ export async function sendGmailNotificationEmail(
   }
 
   const appBaseUrl =
-    cleanEnvVal(env.NEXT_PUBLIC_APP_URL) || cleanEnvVal(env.APP_URL);
+    cleanEnvVal(env.NEXT_PUBLIC_APP_URL) ||
+    cleanEnvVal(env.NEXT_PUBLIC_SITE_URL) ||
+    cleanEnvVal(env.APP_URL);
   const content = buildCitizenStatusEmailContent(payload, appBaseUrl);
 
   try {

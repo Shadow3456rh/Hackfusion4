@@ -145,7 +145,7 @@ async function runTests() {
   );
   assert.ok(rendered.subject.includes("CL-2026-0042"));
   assert.ok(rendered.html.includes("Public Works Department"));
-  assert.ok(rendered.text.includes("http://localhost:3000/track?ref=CL-2026-0042"));
+  assert.ok(rendered.text.includes("http://localhost:3000/my-reports?ref=CL-2026-0042"));
 
   const sentMails: Array<{ to: string; subject: string; from: string }> = [];
   const smtpRes = await sendGmailNotificationEmail(
