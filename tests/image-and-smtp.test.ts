@@ -113,11 +113,11 @@ async function runTests() {
   assert.equal(isDeliverableCitizenEmail("asha.deshmukh@example.com"), false);
   assert.equal(isDeliverableCitizenEmail("ramesh.patil@example.test"), false);
   assert.equal(isDeliverableCitizenEmail("protected-citizen+cl-1@mock.civitas.local"), false);
-  assert.equal(isDeliverableCitizenEmail("abhishekangadismailbox@gmail.com"), true);
+  assert.equal(isDeliverableCitizenEmail("citizen.user@gmail.com"), true);
 
   // 5. SMTP config defaults to Gmail & strips spaces from App Password
   const smtpCfg = resolveSmtpConfig({
-    SMTP_USER: "abhishekangadismailbox@gmail.com",
+    SMTP_USER: "notifications@civitas-demo.in",
     SMTP_PASS: "abcd efgh ijkl mnop",
   });
   assert.equal(smtpCfg.enabled, true);
@@ -127,7 +127,7 @@ async function runTests() {
   assert.equal(smtpCfg.pass, "abcdefghijklmnop");
   assert.equal(
     smtpCfg.from,
-    "Civitas Lens <abhishekangadismailbox@gmail.com>"
+    "Civitas Lens <notifications@civitas-demo.in>"
   );
 
   // 6. Email rendering & mock SMTP transport dispatch
@@ -163,14 +163,14 @@ async function runTests() {
       },
     },
     {
-      SMTP_USER: "abhishekangadismailbox@gmail.com",
+      SMTP_USER: "notifications@civitas-demo.in",
       SMTP_PASS: "abcdefghijklmnop",
     }
   );
   assert.equal(smtpRes.sent, true);
   assert.equal(sentMails.length, 1);
   assert.equal(sentMails[0].to, "citizen@gmail.com");
-  assert.ok(sentMails[0].from.includes("abhishekangadismailbox@gmail.com"));
+  assert.ok(sentMails[0].from.includes("notifications@civitas-demo.in"));
 
   // Synthetic email is cleanly skipped without calling sendMail
   const skippedRes = await sendGmailNotificationEmail(
@@ -186,7 +186,7 @@ async function runTests() {
       },
     },
     {
-      SMTP_USER: "abhishekangadismailbox@gmail.com",
+      SMTP_USER: "notifications@civitas-demo.in",
       SMTP_PASS: "abcdefghijklmnop",
     }
   );
