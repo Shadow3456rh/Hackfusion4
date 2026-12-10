@@ -2897,8 +2897,8 @@ export default function AuthorityDashboardPage() {
               <section className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-cream-200 via-cream-100 to-orange-50/80 border border-orange-100 p-6 sm:p-8">
                 <div className="relative z-10 max-w-2xl">
                   <h1 className="font-heading text-3xl sm:text-4xl font-bold text-gray-900 tracking-tight">
-                    A clearer view of{" "}
-                    <span className="italic text-brand-500">your city.</span>
+                    Where every voice{" "}
+                    <span className="italic text-brand-500">shapes the city.</span>
                   </h1>
                   <p className="mt-2.5 text-sm sm:text-base text-gray-600 font-body max-w-xl">
                     Prioritize clustered citizen issues, neutralize abusive tone into

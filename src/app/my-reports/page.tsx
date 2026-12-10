@@ -397,113 +397,65 @@ export default function MyReportsPage() {
     <div className="min-h-screen bg-[#FFFBF5] text-[#111827] flex flex-col">
       <Header />
 
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 pt-6 sm:pt-8 pb-16 space-y-6">
-        {/* Minimal Editorial Header */}
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-5 border-b border-gray-200/80">
-          <div>
-            <p className="text-[11px] font-bold uppercase tracking-widest text-[#F97316] mb-1">
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 pt-6 sm:pt-10 pb-16 space-y-6">
+        {/* Subtle Editorial Header + Inline Live Summary Strip */}
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 pb-6 border-b border-gray-200/70">
+          <div className="space-y-2">
+            <div className="inline-flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-[#F97316]">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#F97316]" />
               Citizen Portal
-            </p>
-            <h1 className="font-serif text-3xl sm:text-4xl font-bold text-[#111827] tracking-tight">
-              My Reports
-            </h1>
-            <p className="text-sm text-[#6B7280] mt-1">
-              Track your submitted civic issues and municipal progress.
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <h1 className="font-serif text-3xl sm:text-4xl font-bold text-[#111827] tracking-tight">
+                My Reports
+              </h1>
+              <Link
+                href="/report"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#111827] hover:bg-black text-white text-xs font-semibold transition-colors"
+              >
+                <Plus className="w-3.5 h-3.5 text-[#F97316]" />
+                New Report
+              </Link>
+            </div>
+            <p className="text-sm text-[#6B7280] max-w-md">
+              Where every voice shapes the city — track your submissions and officer updates in one place.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <Link
-              href="/report"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#F97316] hover:bg-[#EA580C] text-white text-xs font-semibold transition-colors"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              New Report
-            </Link>
+          {/* Integrated Minimal 4-Metric Pill Strip */}
+          <div className="inline-grid grid-cols-4 bg-white rounded-2xl border border-gray-200/80 p-1.5 shadow-2xs self-start lg:self-auto">
+            {(
+              [
+                { id: "ALL", label: "Total", count: summaryCounts.total, activeCls: "bg-[#111827] text-white" },
+                { id: "PENDING", label: "Pending", count: summaryCounts.pending, activeCls: "bg-orange-50 text-[#F97316]" },
+                { id: "ONGOING", label: "Ongoing", count: summaryCounts.ongoing, activeCls: "bg-blue-50 text-blue-700" },
+                { id: "RESOLVED", label: "Resolved", count: summaryCounts.resolved, activeCls: "bg-emerald-50 text-emerald-700" },
+              ] as const
+            ).map((stat) => {
+              const active = statusFilter === stat.id;
+              return (
+                <button
+                  key={stat.id}
+                  type="button"
+                  onClick={() => setStatusFilter(stat.id)}
+                  className={`px-3 sm:px-4 py-2 rounded-xl text-left transition-all ${
+                    active ? stat.activeCls : "text-[#6B7280] hover:bg-gray-50"
+                  }`}
+                >
+                  <div className="text-[10px] font-semibold uppercase tracking-wider opacity-80">
+                    {stat.label}
+                  </div>
+                  <div className="text-lg sm:text-xl font-serif font-bold tabular-nums leading-tight mt-0.5">
+                    {stat.count}
+                  </div>
+                </button>
+              );
+            })}
           </div>
         </div>
 
-        {/* Minimal 4-Stat Strip */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <button
-            type="button"
-            onClick={() => setStatusFilter("ALL")}
-            className={`text-left rounded-2xl p-4 bg-white border transition-colors ${statusFilter === "ALL"
-              ? "border-[#111827]"
-              : "border-gray-200 hover:border-gray-300"
-              }`}
-          >
-            <div className="flex items-center justify-between text-[#6B7280]">
-              <span className="text-[11px] font-semibold uppercase tracking-wider">
-                Total
-              </span>
-              <Layers className="w-4 h-4" />
-            </div>
-            <div className="text-2xl font-serif font-bold text-[#111827] mt-1 tabular-nums">
-              {summaryCounts.total}
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setStatusFilter("PENDING")}
-            className={`text-left rounded-2xl p-4 bg-white border transition-colors ${statusFilter === "PENDING"
-              ? "border-[#F97316]"
-              : "border-gray-200 hover:border-gray-300"
-              }`}
-          >
-            <div className="flex items-center justify-between text-[#F97316]">
-              <span className="text-[11px] font-semibold uppercase tracking-wider">
-                Pending
-              </span>
-              <Clock className="w-4 h-4" />
-            </div>
-            <div className="text-2xl font-serif font-bold text-[#111827] mt-1 tabular-nums">
-              {summaryCounts.pending}
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setStatusFilter("ONGOING")}
-            className={`text-left rounded-2xl p-4 bg-white border transition-colors ${statusFilter === "ONGOING"
-              ? "border-blue-600"
-              : "border-gray-200 hover:border-gray-300"
-              }`}
-          >
-            <div className="flex items-center justify-between text-blue-600">
-              <span className="text-[11px] font-semibold uppercase tracking-wider">
-                In Progress
-              </span>
-              <Activity className="w-4 h-4" />
-            </div>
-            <div className="text-2xl font-serif font-bold text-[#111827] mt-1 tabular-nums">
-              {summaryCounts.ongoing}
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setStatusFilter("RESOLVED")}
-            className={`text-left rounded-2xl p-4 bg-white border transition-colors ${statusFilter === "RESOLVED"
-              ? "border-emerald-600"
-              : "border-gray-200 hover:border-gray-300"
-              }`}
-          >
-            <div className="flex items-center justify-between text-emerald-600">
-              <span className="text-[11px] font-semibold uppercase tracking-wider">
-                Resolved
-              </span>
-              <CheckCircle2 className="w-4 h-4" />
-            </div>
-            <div className="text-2xl font-serif font-bold text-[#111827] mt-1 tabular-nums">
-              {summaryCounts.resolved}
-            </div>
-          </button>
-        </div>
-
-        {/* Minimal Search & Filter Bar */}
-        <div className="bg-white rounded-2xl border border-gray-200 p-3 flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between">
+        {/* Minimalist Search & Filter Bar */}
+        <div className="bg-white/90 backdrop-blur-sm rounded-2xl border border-gray-200/80 p-2.5 flex flex-col lg:flex-row gap-2.5 items-stretch lg:items-center justify-between">
           <div className="relative flex-1">
             <Search className="w-4 h-4 text-[#9CA3AF] absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
@@ -574,20 +526,6 @@ export default function MyReportsPage() {
                 <List className="w-4 h-4" />
               </button>
             </div>
-
-            {(searchQuery || statusFilter !== "ALL" || dateFilter !== "all") && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSearchQuery("");
-                  setStatusFilter("ALL");
-                  setDateFilter("all");
-                }}
-                className="px-2.5 py-2 text-xs font-semibold text-[#F97316] hover:underline"
-              >
-                Reset
-              </button>
-            )}
           </div>
         </div>
 
@@ -672,7 +610,7 @@ export default function MyReportsPage() {
                 <article
                   key={r.id}
                   onClick={() => setSelectedReport(r)}
-                  className="group bg-white rounded-2xl border border-gray-200 hover:border-[#F97316] p-5 transition-colors cursor-pointer flex flex-col justify-between"
+                  className="group bg-white rounded-3xl border border-gray-100 shadow-xs hover:shadow-lg hover:border-orange-200 hover:-translate-y-0.5 p-5 sm:p-6 transition-all duration-200 cursor-pointer flex flex-col justify-between"
                 >
                   <div className="space-y-3">
                     {/* Top Row */}
