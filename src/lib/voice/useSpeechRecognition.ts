@@ -120,6 +120,12 @@ export function useSpeechRecognition(
   const audioChunksRef = useRef<Blob[]>([]);
   const cancelledStartRef = useRef(false);
   const discardAudioRef = useRef(false);
+  const startingRef = useRef(false);
+  const recordingStartedAtRef = useRef<number>(0);
+  const peakRmsRef = useRef<number>(0);
+  const hasMeteredRef = useRef<boolean>(false);
+  const audioContextRef = useRef<AudioContext | null>(null);
+  const meterTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const browserRecognitionRef = useRef<BrowserSpeechRecognitionInstance | null>(null);
 
   const selectedLanguageRef = useRef(selectedLanguage);
@@ -145,12 +151,24 @@ export function useSpeechRecognition(
     }
   }, [selectedLanguage, transcript]);
 
+  const stopAudioMeter = useCallback(() => {
+    if (meterTimerRef.current) {
+      clearInterval(meterTimerRef.current);
+      meterTimerRef.current = null;
+    }
+    if (audioContextRef.current) {
+      void audioContextRef.current.close().catch(() => {});
+      audioContextRef.current = null;
+    }
+  }, []);
+
   const stopMediaStream = useCallback(() => {
+    stopAudioMeter();
     if (mediaStreamRef.current) {
       mediaStreamRef.current.getTracks().forEach((track) => track.stop());
       mediaStreamRef.current = null;
     }
-  }, []);
+  }, [stopAudioMeter]);
 
   const uploadAudioToWhisper = useCallback(async (audioBlob: Blob) => {
     if (audioBlob.size < 100) {
@@ -271,7 +289,7 @@ export function useSpeechRecognition(
   }, [continuous]);
 
   const startListening = useCallback(() => {
-    if (isListening || isTranscribing) return;
+    if (isListening || isTranscribing || startingRef.current) return;
     setError(null);
     setInterimTranscript("");
     cancelledStartRef.current = false;
@@ -282,9 +300,21 @@ export function useSpeechRecognition(
       return;
     }
 
+    startingRef.current = true;
     void (async () => {
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        let stream: MediaStream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: {
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true,
+            },
+          });
+        } catch {
+          stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        }
         if (cancelledStartRef.current) {
           stream.getTracks().forEach((track) => track.stop());
           return;
@@ -298,6 +328,40 @@ export function useSpeechRecognition(
         mediaStreamRef.current = stream;
         mediaRecorderRef.current = recorder;
         audioChunksRef.current = [];
+        peakRmsRef.current = 0;
+        hasMeteredRef.current = false;
+
+        try {
+          const win = window as unknown as {
+            AudioContext?: typeof AudioContext;
+            webkitAudioContext?: typeof AudioContext;
+          };
+          const AudioCtx = win.AudioContext || win.webkitAudioContext;
+          if (AudioCtx) {
+            const ctx = new AudioCtx();
+            const source = ctx.createMediaStreamSource(stream);
+            const analyser = ctx.createAnalyser();
+            analyser.fftSize = 1024;
+            source.connect(analyser);
+            const sampleBuf = new Float32Array(analyser.fftSize);
+            audioContextRef.current = ctx;
+            hasMeteredRef.current = true;
+            meterTimerRef.current = setInterval(() => {
+              analyser.getFloatTimeDomainData(sampleBuf);
+              let sumSq = 0;
+              for (let i = 0; i < sampleBuf.length; i++) {
+                const v = sampleBuf[i];
+                sumSq += v * v;
+              }
+              const rms = Math.sqrt(sumSq / sampleBuf.length);
+              if (rms > peakRmsRef.current) {
+                peakRmsRef.current = rms;
+              }
+            }, 80);
+          }
+        } catch {
+          hasMeteredRef.current = false;
+        }
 
         recorder.ondataavailable = (event: BlobEvent) => {
           if (event.data && event.data.size > 0) {
@@ -312,6 +376,10 @@ export function useSpeechRecognition(
         };
 
         recorder.onstop = () => {
+          const durationMs = Date.now() - recordingStartedAtRef.current;
+          const peakRms = peakRmsRef.current;
+          const metered = hasMeteredRef.current;
+
           setIsListening(false);
           stopMediaStream();
           const chunks = audioChunksRef.current;
@@ -325,9 +393,16 @@ export function useSpeechRecognition(
 
           const blobType = recorder.mimeType || mimeType || "audio/webm";
           const audioBlob = new Blob(chunks, { type: blobType });
+          if (durationMs < 350 || audioBlob.size < 800 || (metered && peakRms < 0.004)) {
+            setError(
+              "No clear voice detected. Please check your microphone and speak clearly."
+            );
+            return;
+          }
           void uploadAudioToWhisper(audioBlob);
         };
 
+        recordingStartedAtRef.current = Date.now();
         recorder.start(250);
         setIsListening(true);
       } catch (err) {
@@ -341,6 +416,8 @@ export function useSpeechRecognition(
         }
         setIsListening(false);
         stopMediaStream();
+      } finally {
+        startingRef.current = false;
       }
     })();
   }, [

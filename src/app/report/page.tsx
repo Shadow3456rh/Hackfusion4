@@ -387,28 +387,37 @@ export default function ReportIssuePage() {
       setExtractionModel(extractJson.meta?.model ?? null);
       setReportData(extracted);
 
-      // Ask follow-up questions only when critical details are missing or uncertain
+      // Ask follow-up questions whenever important civic context or specific location details are missing
+      const words = rawText.trim().split(/\s+/).filter(Boolean);
       const hasCategory =
         Boolean(extracted.category) &&
         extracted.category !== "Uncategorized" &&
-        (extracted.confidence ?? 0) >= 0.65;
-      const hasLocation =
-        Boolean(extracted.locationText?.trim()) || Boolean(location?.address);
-      const hasCriticalMissing = (extracted.missingFields || []).some((f) =>
-        ["location", "category", "subcategory", "issue", "what"].some((k) =>
-          f.toLowerCase().includes(k)
-        )
-      );
+        (extracted.confidence ?? 0) >= 0.78;
+      const hasExplicitLocation = Boolean(extracted.locationText?.trim());
+      const hasDetailedContext =
+        words.length >= 6 &&
+        Boolean(extracted.structuredDescription?.trim()) &&
+        Boolean(extracted.subcategory || extracted.durationText?.trim() || extracted.urgencyReason?.trim());
+      const hasAnyMissingFields = (extracted.missingFields?.length ?? 0) > 0;
+      const hasImportantContext =
+        hasCategory &&
+        hasDetailedContext &&
+        !hasAnyMissingFields &&
+        (hasExplicitLocation || (Boolean(location?.address) && words.length >= 8));
 
-      if (hasCategory && hasLocation && !hasCriticalMissing) {
+      if (hasImportantContext) {
         setStage(4);
         return;
       }
 
-      // Check if follow-up details are genuinely missing (with 9s timeout)
+      const fallbackClarificationQuestion = !hasExplicitLocation
+        ? "Could you describe the exact problem and which street or landmark it is near?"
+        : "Could you share a bit more detail about what exactly happened and how urgent or long-standing it is?";
+
+      // Ask AI follow-up when context is incomplete (with 18s timeout)
       try {
         const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 9000);
+        const timeoutId = setTimeout(() => controller.abort(), 18000);
         const followupRes = await fetch("/api/followup", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -436,7 +445,14 @@ export default function ReportIssuePage() {
           }
         }
       } catch {
-        // Proceed smoothly to Location & Evidence if follow-up times out
+        // Fall through to deterministic fallback check below if critical context is still missing
+      }
+
+      if (!hasCategory || !hasExplicitLocation || words.length < 5 || hasAnyMissingFields) {
+        setQuestionsAsked(1);
+        appendMessage("assistant", fallbackClarificationQuestion);
+        setStage(3);
+        return;
       }
 
       setStage(4);

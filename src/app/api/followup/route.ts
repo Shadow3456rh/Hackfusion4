@@ -55,10 +55,22 @@ export async function POST(request: NextRequest) {
       });
     } catch (llmError) {
       console.warn(
-        "[FollowUp API] LLM failed, marking follow-up complete:",
+        "[FollowUp API] LLM failed, returning safe fallback decision:",
         llmError
       );
       await flushLangfuse();
+      if (questionsAsked === 0) {
+        return NextResponse.json({
+          success: true,
+          data: {
+            question:
+              "Could you please share what civic issue is happening and the exact landmark or street location?",
+            updatedReport: {},
+            isComplete: false,
+          },
+          meta: { traceId: trace.traceId, langfuseEnabled: trace.enabled },
+        });
+      }
       return NextResponse.json({
         success: true,
         data: {

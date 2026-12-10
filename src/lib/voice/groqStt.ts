@@ -32,11 +32,63 @@ const WHISPER_NAME_TO_CODE: Record<string, string> = {
   urdu: "ur",
 };
 
+const GroqWhisperSegmentSchema = z.object({
+  text: z.string(),
+  no_speech_prob: z.number().optional(),
+  avg_logprob: z.number().optional(),
+  compression_ratio: z.number().optional(),
+});
+
 export const GroqWhisperResponseSchema = z.object({
   text: z.string(),
   language: z.string().optional(),
   duration: z.number().optional(),
+  segments: z.array(GroqWhisperSegmentSchema).optional(),
 });
+
+const WHISPER_SILENCE_HALLUCINATION_RE =
+  /^(?:thank\s*you(?:\s+(?:very\s+much|so\s+much|for\s+(?:watching|listening)))?|thanks(?:\s+for\s+watching)?|you'?re\s+welcome|bye(?:\s+bye)?|goodbye|see\s+you|please\s+subscribe|subtitles?\s+by\b.*|transcribed\s+by\b.*|amara\.?org|mbc|shukriya|dhanyawad|dhanyavaad|धन्यवाद|शुक्रिया)$/i;
+
+/**
+ * Strips known Whisper silence/outro hallucinations and high no_speech_prob segments.
+ */
+export function filterWhisperTranscript(
+  parsed: z.infer<typeof GroqWhisperResponseSchema>
+): string {
+  let candidate = parsed.text.trim();
+
+  if (parsed.segments && parsed.segments.length > 0) {
+    const validSegments = parsed.segments.filter((seg) => {
+      const noSpeech = seg.no_speech_prob ?? 0;
+      const avgLogprob = seg.avg_logprob ?? 0;
+      const compression = seg.compression_ratio ?? 1;
+      if (noSpeech > 0.65) return false;
+      if (noSpeech > 0.45 && avgLogprob < -1.0) return false;
+      if (compression > 2.6) return false;
+      return true;
+    });
+
+    if (validSegments.length === 0) {
+      return "";
+    }
+    candidate = validSegments
+      .map((s) => s.text.trim())
+      .filter(Boolean)
+      .join(" ")
+      .trim();
+  }
+
+  const normalized = candidate
+    .replace(/[.!?,;:"'()\[\]।॥]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (!normalized || WHISPER_SILENCE_HALLUCINATION_RE.test(normalized)) {
+    return "";
+  }
+
+  return candidate;
+}
 
 export interface GroqTranscriptionResult {
   text: string;
@@ -132,7 +184,7 @@ export async function transcribeAudioWithGroq(params: {
   form.append("temperature", "0");
   form.append(
     "prompt",
-    "Multilingual civic grievance spoken in Marathi, Hindi, English, or code-mixed Indian speech."
+    "Civic grievance report spoken in Marathi, Hindi, or English."
   );
   if (hint) {
     form.append("language", hint);
@@ -172,7 +224,7 @@ export async function transcribeAudioWithGroq(params: {
 
   const rawJson: unknown = await response.json();
   const parsed = GroqWhisperResponseSchema.parse(rawJson);
-  const text = parsed.text.trim();
+  const text = filterWhisperTranscript(parsed);
   const detectedLanguage = normalizeWhisperLanguage(
     parsed.language ?? hint,
     text

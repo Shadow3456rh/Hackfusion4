@@ -636,6 +636,33 @@ export default function AuthorityDashboardPage() {
   const [activeTab, setActiveTab] = useState<NavTab>("overview");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarWidth, setSidebarWidth] = useState(220);
+  const [isResizingSidebar, setIsResizingSidebar] = useState(false);
+
+  const handleSidebarResizeStart = useCallback(
+    (e: React.MouseEvent<HTMLDivElement>) => {
+      if (sidebarCollapsed) return;
+      e.preventDefault();
+      setIsResizingSidebar(true);
+      const startX = e.clientX;
+      const startWidth = sidebarWidth;
+
+      const onMouseMove = (moveEvent: MouseEvent) => {
+        const nextWidth = Math.min(340, Math.max(190, startWidth + (moveEvent.clientX - startX)));
+        setSidebarWidth(nextWidth);
+      };
+
+      const onMouseUp = () => {
+        setIsResizingSidebar(false);
+        window.removeEventListener("mousemove", onMouseMove);
+        window.removeEventListener("mouseup", onMouseUp);
+      };
+
+      window.addEventListener("mousemove", onMouseMove);
+      window.addEventListener("mouseup", onMouseUp);
+    },
+    [sidebarCollapsed, sidebarWidth]
+  );
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
@@ -2203,12 +2230,25 @@ export default function AuthorityDashboardPage() {
       {/* LEFT SIDEBAR (~210px wide, white/cream bg)   */}
       {/* ============================================ */}
       <aside
-        className={`fixed md:sticky top-0 left-0 self-start z-50 h-screen overflow-y-auto shrink-0 bg-cream-50 border-r border-orange-100/90 flex flex-col justify-between transition-all duration-200 ease-out ${
+        style={!sidebarCollapsed ? { width: `${sidebarWidth}px` } : undefined}
+        className={`fixed md:sticky top-0 left-0 self-start z-50 h-screen overflow-y-auto shrink-0 bg-cream-50 border-r border-orange-100/90 flex flex-col justify-between ${
+          isResizingSidebar ? "" : "transition-all duration-200 ease-out"
+        } ${
           sidebarCollapsed ? "w-[212px] md:w-[76px]" : "w-[212px]"
         } ${
           mobileMenuOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0"
         }`}
       >
+        {!sidebarCollapsed && (
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize sidebar"
+            onMouseDown={handleSidebarResizeStart}
+            className="hidden md:block absolute top-0 right-0 w-1.5 h-full cursor-col-resize hover:bg-brand-400/50 active:bg-brand-500/60 transition-colors z-20"
+            title="Drag to resize sidebar"
+          />
+        )}
         <div>
           {/* Logo Header (no external nav links for admin) */}
           <div
@@ -3064,6 +3104,7 @@ export default function AuthorityDashboardPage() {
                           type="monotone"
                           dataKey="reports"
                           name="Reports"
+                          tooltipType="none"
                           stroke="none"
                           fill="url(#creamAreaFill)"
                         />

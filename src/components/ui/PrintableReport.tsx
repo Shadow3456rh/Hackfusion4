@@ -282,7 +282,7 @@ export function PrintableReportModal({ report, onClose }: PrintableReportModalPr
 
         {/* Document Footer */}
         <div className="pt-2.5 border-t border-gray-200 flex items-center justify-between text-[10px] text-gray-500">
-          <span>Civitas Lens — Speak naturally. Be understood better.</span>
+          <span>Civitas Lens — Where every voice shapes the city.</span>
           <span>Ref: {report.trackingRef}</span>
         </div>
       </div>

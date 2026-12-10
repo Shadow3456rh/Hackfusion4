@@ -692,7 +692,7 @@ export default function Header() {
                 </div>
               </div>
               <p className="text-center font-heading italic text-xs text-gray-500">
-                Speak naturally. Be understood better.
+                Where every voice shapes the city.
               </p>
             </div>
           </nav>

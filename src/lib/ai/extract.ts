@@ -28,7 +28,8 @@ ${categoryBlock}
 ${talukaHint}
 CRITICAL RULES:
 1. NEVER fabricate locations, durations, or counts. If the citizen didn't mention it, set it to null and add it to missingFields.
-2. You MUST choose "categoryId", "category", and "subcategory" strictly from the CONFIGURED GRIEVANCE CATEGORY MASTER above.
+2. If the transcript is too brief, vague, off-topic, conversational (e.g. "thank you", "hello"), or lacks clear civic issue context (what specifically is broken/wrong, exact spot or landmark, impact/duration), lower confidence below 0.55 and ALWAYS include the missing aspects (e.g., "issue_details", "location", "duration") in missingFields — even if GPS coordinates were supplied.
+3. You MUST choose "categoryId", "category", and "subcategory" strictly from the CONFIGURED GRIEVANCE CATEGORY MASTER above.
 3. Supply a "confidence" score between 0.0 and 1.0 reflecting how clearly the transcript maps to the chosen category.
 4. Automatically detect the citizen's language. The input may be in ANY Indian language (Hindi, Marathi, Tamil, Telugu, Kannada, Malayalam, Bengali, Gujarati, Punjabi, Odia, Urdu, Assamese, etc.), Hinglish / Romanised regional languages, code-mixed speech, or English. Handle all gracefully.
 5. The transcript may contain misspellings, missing punctuation, or mis-transcribed words from speech recognition. Infer intent carefully.

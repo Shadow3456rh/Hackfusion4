@@ -11,6 +11,8 @@ import {
   MapPin,
   Clock,
   ChevronRight,
+  ChevronDown,
+  ChevronUp,
   X,
   History,
   Sparkles,
@@ -185,6 +187,7 @@ export function HumanReviewPanel({
   const [correctLocation, setCorrectLocation] = useState("");
   const [correctSeverity, setCorrectSeverity] = useState(3);
   const [correctDeptId, setCorrectDeptId] = useState("");
+  const [auditHistoryOpen, setAuditHistoryOpen] = useState(false);
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
     text: string;
@@ -227,6 +230,7 @@ export function HumanReviewPanel({
     setSelectedReport(report);
     setActionMode("NONE");
     setActionReason("");
+    setAuditHistoryOpen(false);
     setCorrectCategory(report.category);
     setCorrectLocation(report.locationText || report.address || "");
     setCorrectSeverity(report.severity ?? 3);
@@ -447,15 +451,19 @@ export function HumanReviewPanel({
         </div>
       )}
 
-      {/* Detail & Decision Drawer Modal */}
+      {/* Detail & Decision Centered Card Popup */}
       {selectedReport && (
-        <div className="fixed inset-0 z-50 flex justify-end">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6">
           <div
-            className="fixed inset-0 bg-black/35 backdrop-blur-[1px]"
+            className="fixed inset-0 bg-black/40 backdrop-blur-[2px] transition-opacity"
             onClick={() => setSelectedReport(null)}
           />
-          <aside className="relative z-10 w-full max-w-2xl bg-white h-full shadow-drawer flex flex-col">
-            <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between gap-3">
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="relative z-10 w-full max-w-2xl max-h-[90vh] bg-white rounded-3xl shadow-2xl border border-orange-100 border-t-4 border-t-brand-500 flex flex-col overflow-hidden animate-fade-slide"
+          >
+            <div className="px-6 py-4 border-b border-orange-100/80 bg-gradient-to-br from-cream-50 via-white to-orange-50/40 flex items-center justify-between gap-3 shrink-0">
               <div>
                 <div className="flex items-center gap-2">
                   <span className="font-mono text-sm font-bold text-gray-900">
@@ -887,44 +895,62 @@ export function HumanReviewPanel({
                 )}
               </div>
 
-              {/* Decision Audit History */}
-              <div className="space-y-2.5">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-gray-500 flex items-center gap-1.5">
-                  <History className="w-3.5 h-3.5" />
-                  Decision Audit History
-                </h3>
-                {!selectedReport.auditHistory || selectedReport.auditHistory.length === 0 ? (
-                  <p className="text-xs text-gray-500 bg-cream-50 rounded-xl p-3 border border-gray-100">
-                    No prior officer decisions recorded yet.
-                  </p>
-                ) : (
-                  <div className="space-y-2">
-                    {selectedReport.auditHistory.map((log) => (
-                      <div
-                        key={log.id}
-                        className="rounded-xl bg-cream-50 border border-gray-100 p-3 text-xs space-y-1"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-semibold text-gray-900">
-                            {formatAuditAction(log.action)}
-                          </span>
-                          <span className="text-[10px] text-gray-500">
-                            {new Date(log.timestamp).toLocaleString("en-IN")}
-                          </span>
-                        </div>
-                        <p className="text-gray-600">
-                          Reviewed by: <span className="font-medium">{log.userId || log.actor}</span>
-                        </p>
-                        {log.reasoning && (
-                          <p className="text-gray-700 italic">{log.reasoning}</p>
-                        )}
+              {/* Decision Audit History (Collapsible) */}
+              <div className="rounded-2xl border border-gray-200/80 bg-cream-50/60 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setAuditHistoryOpen((prev) => !prev)}
+                  className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-cream-100/80 transition-colors"
+                >
+                  <span className="text-xs font-bold uppercase tracking-wider text-gray-600 flex items-center gap-1.5">
+                    <History className="w-3.5 h-3.5" />
+                    Decision Audit History
+                    <span className="ml-1 px-1.5 py-0.5 rounded-full bg-white border border-gray-200 text-[10px] font-semibold text-gray-700">
+                      {selectedReport.auditHistory?.length ?? 0}
+                    </span>
+                  </span>
+                  {auditHistoryOpen ? (
+                    <ChevronUp className="w-4 h-4 text-gray-500" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4 text-gray-500" />
+                  )}
+                </button>
+                {auditHistoryOpen && (
+                  <div className="px-4 pb-4 pt-1 border-t border-gray-100">
+                    {!selectedReport.auditHistory || selectedReport.auditHistory.length === 0 ? (
+                      <p className="text-xs text-gray-500 bg-white rounded-xl p-3 border border-gray-100">
+                        No prior officer decisions recorded yet.
+                      </p>
+                    ) : (
+                      <div className="space-y-2 mt-2">
+                        {selectedReport.auditHistory.map((log) => (
+                          <div
+                            key={log.id}
+                            className="rounded-xl bg-white border border-gray-100 p-3 text-xs space-y-1"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-semibold text-gray-900">
+                                {formatAuditAction(log.action)}
+                              </span>
+                              <span className="text-[10px] text-gray-500">
+                                {new Date(log.timestamp).toLocaleString("en-IN")}
+                              </span>
+                            </div>
+                            <p className="text-gray-600">
+                              Reviewed by: <span className="font-medium">{log.userId || log.actor}</span>
+                            </p>
+                            {log.reasoning && (
+                              <p className="text-gray-700 italic">{log.reasoning}</p>
+                            )}
+                          </div>
+                        ))}
                       </div>
-                    ))}
+                    )}
                   </div>
                 )}
               </div>
             </div>
-          </aside>
+          </div>
         </div>
       )}
     </div>

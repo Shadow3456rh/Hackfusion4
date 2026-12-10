@@ -1235,7 +1235,7 @@ export default function HomePage() {
                   </span>
                 </div>
                 <p className="text-xs text-gray-400 leading-relaxed">
-                  Speak naturally. Be understood better. Voice-first, multilingual
+                  Where every voice shapes the city. Voice-first, multilingual
                   civic incident reporting that preserves citizen urgency.
                 </p>
               </div>
@@ -1284,7 +1284,7 @@ export default function HomePage() {
             {/* Bottom Copyright Bar */}
             <div className="flex flex-row items-center justify-between gap-3 text-[11px] sm:text-xs text-gray-500">
               <p>© {new Date().getFullYear()} Civitas Lens. All rights reserved.</p>
-              <p className="text-right">Speak naturally. Be understood better.</p>
+              <p className="text-right">Where every voice shapes the city.</p>
             </div>
 
             {/* Oversized Editorial Footer Wordmark (Solid Theme Colors) */}

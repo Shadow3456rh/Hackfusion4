@@ -4,7 +4,7 @@ import { SessionMonitor } from "@/components/auth/SessionMonitor";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Civitas Lens — Speak naturally. Be understood better.",
+  title: "Civitas Lens — Where every voice shapes the city",
   description:
     "Voice-first, multilingual civic incident reporting assistant. Report local issues by speaking in your language.",
 };

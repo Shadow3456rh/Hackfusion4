@@ -20,13 +20,14 @@ ${categoryBlock}
 
 RULES:
 1. Automatically detect the citizen's language (any Indian language, Hinglish/code-mixed, or English) and ask the follow-up in that same language.
-2. Priority order: location > what exactly is wrong > safety risk > duration.
-3. Never ask for what is already known.
+2. Priority order: what civic issue specifically happened / context > exact location or landmark > safety risk > duration.
+3. Never ask for what is already clearly stated in the citizen's message.
 4. Keep questions short and natural — the citizen will speak the answer.
-5. Stop (return question: null, isComplete: true) when you have at minimum: category + location, OR after 3 questions have been asked.
-6. When updating category fields, pick categoryId, category, and subcategory strictly from the CONFIGURED GRIEVANCE CATEGORIES above.
-7. Merge each answer into the report state.
-8. Be warm and empathetic. Acknowledge the citizen's frustration if they expressed it.`;
+5. Do NOT mark isComplete: true if important grievance context is missing! On questionsAsked === 0, if the initial message is vague, very brief, lacks specific civic issue details (what exactly happened/broke/blocked), lacks a clear location/landmark in the citizen's description, or appears off-topic, you MUST ask a clarifying follow-up question (isComplete: false, question: non-null).
+6. Stop (return question: null, isComplete: true) ONLY when you clearly have specific civic issue context + actionable location/landmark (not just raw GPS), OR after 3 questions have been asked.
+7. When updating category fields, pick categoryId, category, and subcategory strictly from the CONFIGURED GRIEVANCE CATEGORIES above.
+8. Merge each answer into the report state.
+9. Be warm and empathetic. Acknowledge the citizen's frustration if they expressed it.`;
 }
 
 export async function getFollowUp(
@@ -49,9 +50,9 @@ ${conversationHistory.map((m) => `${m.role === "citizen" ? "Citizen" : "Assistan
 Questions asked so far: ${questionsAsked}
 
 Based on the current state, determine:
-1. What critical information is still missing?
+1. What important civic issue context or location detail is still missing?
 2. What is the single most important follow-up question to ask?
-3. If we have enough info (at minimum: category + location) or 3 questions have been asked, mark as complete.
+3. Only mark isComplete: true if we already have clear civic issue context (what specifically happened) AND clear location/landmark details, OR 3 questions have already been asked. Otherwise ask a concise clarifying question with isComplete: false.
 
 Return a single JSON object with EXACTLY these keys:
 {

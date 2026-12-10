@@ -482,9 +482,9 @@ export default function LoginPage() {
 
             <div className="space-y-3 pt-2">
               <h1 className="font-heading text-3xl sm:text-4xl font-bold text-gray-900 leading-tight">
-                Speak naturally.{" "}
+                Where every voice{" "}
                 <span className="text-brand-500 italic font-semibold">
-                  Be understood better.
+                  shapes the city.
                 </span>
               </h1>
               <p className="text-sm text-gray-600 leading-relaxed">
