@@ -403,9 +403,9 @@ export default function HomePage() {
             {/* Left Column: Copy, CTAs, Social Proof */}
             <div className="lg:col-span-6 space-y-6 sm:space-y-7">
               <h1 className="font-heading text-3xl sm:text-5xl lg:text-[3.4rem] font-bold tracking-tight text-gray-900 leading-[1.12]">
-                Every citizen has a voice.{" "}
+                Where every voice{" "}
                 <span className="block sm:inline text-brand-500 italic font-semibold">
-                  Make yours heard.
+                  shapes the city.
                 </span>
               </h1>
 
