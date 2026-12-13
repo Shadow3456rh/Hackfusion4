@@ -23,6 +23,7 @@ import {
   CheckCircle2,
   Loader2,
   RefreshCw,
+  Image as ImageIcon,
 } from "lucide-react";
 import { PrintableReportModal } from "@/components/ui/PrintableReport";
 import { SignOutConfirmModal } from "@/components/ui/SignOutConfirmModal";
@@ -294,33 +295,33 @@ const STATUS_META: Record<
   },
   UNDER_REVIEW: {
     label: "Under Review",
-    dotClass: "bg-amber-500",
-    badgeClass: "bg-amber-50 text-amber-800 border border-amber-200",
-    textClass: "text-amber-800",
+    dotClass: "bg-[#334155]",
+    badgeClass: "bg-[#F1F5F9] text-[#334155] border border-[#CBD5E1]",
+    textClass: "text-[#334155]",
   },
   IN_PROGRESS: {
     label: "In Progress",
-    dotClass: "bg-brand-500",
-    badgeClass: "bg-orange-50 text-brand-700 border border-orange-200",
-    textClass: "text-brand-700",
+    dotClass: "bg-[#0F172A]",
+    badgeClass: "bg-[#F1F5F9] text-[#0F172A] border border-[#CBD5E1]",
+    textClass: "text-[#0F172A]",
   },
   REOPENED: {
     label: "Reopened",
-    dotClass: "bg-purple-500",
-    badgeClass: "bg-purple-50 text-purple-700 border border-purple-200",
-    textClass: "text-purple-700",
+    dotClass: "bg-[#DC5252]",
+    badgeClass: "bg-[#FEE2E2] text-[#DC5252] border border-[#FECACA]",
+    textClass: "text-[#DC5252]",
   },
   RESOLVED: {
     label: "Resolved",
-    dotClass: "bg-green-500",
-    badgeClass: "bg-green-50 text-green-700 border border-green-200",
-    textClass: "text-green-700",
+    dotClass: "bg-[#059669]",
+    badgeClass: "bg-[#ECFDF5] text-[#059669] border border-[#A7F3D0]",
+    textClass: "text-[#059669]",
   },
   CLOSED: {
     label: "Closed",
-    dotClass: "bg-gray-600",
-    badgeClass: "bg-gray-100 text-gray-800 border border-gray-300",
-    textClass: "text-gray-800",
+    dotClass: "bg-[#475569]",
+    badgeClass: "bg-slate-100 text-[#475569] border border-[#DCE3E1]",
+    textClass: "text-[#475569]",
   },
 };
 
@@ -473,128 +474,6 @@ function estimateDurationDays(incident: IncidentItem): number {
 }
 
 // Community Impact Score replaced by computeIncidentPriority (src/lib/grievances/priority.ts)
-
-// ============================================
-// Decorative SVG Illustrations
-// ============================================
-function IndianMonumentWatermark({ className = "" }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 360 240"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      className={className}
-      aria-hidden="true"
-    >
-      {/* Heritage Gateway & Dome silhouette inspired by Indian civic architecture */}
-      <path
-        d="M30 220H330"
-        stroke="currentColor"
-        strokeWidth="3"
-        strokeLinecap="round"
-      />
-      <rect
-        x="58"
-        y="196"
-        width="244"
-        height="24"
-        rx="2"
-        fill="currentColor"
-        fillOpacity="0.12"
-        stroke="currentColor"
-        strokeWidth="2"
-      />
-      {/* Left Wing */}
-      <rect
-        x="72"
-        y="112"
-        width="64"
-        height="84"
-        fill="currentColor"
-        fillOpacity="0.08"
-        stroke="currentColor"
-        strokeWidth="2"
-      />
-      <path
-        d="M88 196V146C88 134 120 134 120 146V196"
-        stroke="currentColor"
-        strokeWidth="2"
-      />
-      <path
-        d="M78 112C78 92 130 92 130 112"
-        fill="currentColor"
-        fillOpacity="0.14"
-        stroke="currentColor"
-        strokeWidth="2"
-      />
-      <line x1="104" y1="78" x2="104" y2="95" stroke="currentColor" strokeWidth="2" />
-
-      {/* Right Wing */}
-      <rect
-        x="224"
-        y="112"
-        width="64"
-        height="84"
-        fill="currentColor"
-        fillOpacity="0.08"
-        stroke="currentColor"
-        strokeWidth="2"
-      />
-      <path
-        d="M240 196V146C240 134 272 134 272 146V196"
-        stroke="currentColor"
-        strokeWidth="2"
-      />
-      <path
-        d="M230 112C230 92 282 92 282 112"
-        fill="currentColor"
-        fillOpacity="0.14"
-        stroke="currentColor"
-        strokeWidth="2"
-      />
-      <line x1="256" y1="78" x2="256" y2="95" stroke="currentColor" strokeWidth="2" />
-
-      {/* Central Gateway Arch & Chhatri Dome */}
-      <rect
-        x="136"
-        y="76"
-        width="88"
-        height="120"
-        fill="currentColor"
-        fillOpacity="0.12"
-        stroke="currentColor"
-        strokeWidth="2"
-      />
-      <path
-        d="M154 196V132C154 106 206 106 206 132V196"
-        fill="currentColor"
-        fillOpacity="0.1"
-        stroke="currentColor"
-        strokeWidth="2.5"
-      />
-      <rect
-        x="128"
-        y="64"
-        width="104"
-        height="12"
-        rx="2"
-        fill="currentColor"
-        fillOpacity="0.18"
-        stroke="currentColor"
-        strokeWidth="2"
-      />
-      <path
-        d="M144 64C144 34 216 34 216 64"
-        fill="currentColor"
-        fillOpacity="0.18"
-        stroke="currentColor"
-        strokeWidth="2"
-      />
-      <line x1="180" y1="18" x2="180" y2="41" stroke="currentColor" strokeWidth="2" />
-      <circle cx="180" cy="16" r="3.5" fill="currentColor" />
-    </svg>
-  );
-}
 
 // ============================================
 // Main Dashboard Component
@@ -2072,9 +1951,33 @@ export default function AuthorityDashboardPage() {
                   </div>
 
                   <div className="flex items-start gap-2.5">
-                    <span className="mt-0.5 shrink-0">
-                      <CategoryIcon category={report.category} className="w-4 h-4 text-brand-500" />
-                    </span>
+                    {Array.isArray(report.photoUrls) && report.photoUrls.length > 0 ? (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setLightboxUrl(report.photoUrls[0]);
+                        }}
+                        className="relative w-14 h-10 rounded-lg overflow-hidden border border-[#DCE3E1] bg-[#F8FAFC] shrink-0"
+                        title="Preview evidence photo"
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={report.photoUrls[0]}
+                          alt="Evidence thumbnail"
+                          className="w-full h-full object-cover"
+                        />
+                        {report.photoUrls.length > 1 && (
+                          <span className="absolute bottom-0.5 right-0.5 px-1 rounded bg-[#0F172A]/80 text-white text-[9px] font-bold">
+                            +{report.photoUrls.length - 1}
+                          </span>
+                        )}
+                      </button>
+                    ) : (
+                      <span className="mt-0.5 shrink-0">
+                        <CategoryIcon category={report.category} className="w-4 h-4 text-brand-500" />
+                      </span>
+                    )}
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-medium text-gray-900">
                         {getReportTopicLabel(report, categoryLabels)}
@@ -2103,7 +2006,8 @@ export default function AuthorityDashboardPage() {
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="bg-cream-100/80 border-b border-gray-100 text-[11px] uppercase tracking-wider text-gray-500 font-semibold">
-                  <th className="py-3 px-6">Report ID</th>
+                  <th className="py-3 pl-6 pr-3">Evidence</th>
+                  <th className="py-3 px-4">Report ID</th>
                   <th className="py-3 px-4">Issue Summary</th>
                   <th className="py-3 px-4">Cluster</th>
                   <th className="py-3 px-6">Status &amp; Priority</th>
@@ -2121,7 +2025,40 @@ export default function AuthorityDashboardPage() {
                       onClick={() => openIncidentDrawer({ report })}
                       className="hover:bg-cream-100/60 transition-colors cursor-pointer group"
                     >
-                      <td className="py-3.5 px-6 whitespace-nowrap">
+                      <td className="py-3.5 pl-6 pr-3 whitespace-nowrap">
+                        {Array.isArray(report.photoUrls) && report.photoUrls.length > 0 ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setLightboxUrl(report.photoUrls[0]);
+                            }}
+                            className="group/thumb relative w-16 h-11 rounded-lg overflow-hidden border border-[#DCE3E1] bg-[#F8FAFC] hover:border-[#0F172A] transition-colors block"
+                            title="Click to preview evidence photo"
+                          >
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={report.photoUrls[0]}
+                              alt="Evidence thumbnail"
+                              className="w-full h-full object-cover group-hover/thumb:scale-105 transition-transform duration-200"
+                            />
+                            {report.photoUrls.length > 1 && (
+                              <span className="absolute bottom-0.5 right-0.5 px-1 rounded bg-[#0F172A]/80 text-white text-[9px] font-bold leading-tight">
+                                +{report.photoUrls.length - 1}
+                              </span>
+                            )}
+                          </button>
+                        ) : (
+                          <span
+                            className="inline-flex w-16 h-11 rounded-lg bg-[#F8FAFC] border border-[#DCE3E1] items-center justify-center text-[#94A3B8]"
+                            title="No photo attached"
+                          >
+                            <ImageIcon className="w-4 h-4" />
+                          </span>
+                        )}
+                      </td>
+
+                      <td className="py-3.5 px-4 whitespace-nowrap">
                         <div className="flex flex-col gap-1">
                           <div className="flex items-center gap-2">
                             <span className="font-mono text-xs font-semibold text-gray-800 bg-cream-200 px-2.5 py-1 rounded-lg">
@@ -2231,7 +2168,7 @@ export default function AuthorityDashboardPage() {
       {/* ============================================ */}
       <aside
         style={!sidebarCollapsed ? { width: `${sidebarWidth}px` } : undefined}
-        className={`fixed md:sticky top-0 left-0 self-start z-50 h-screen overflow-y-auto shrink-0 bg-cream-50 border-r border-orange-100/90 flex flex-col justify-between ${
+        className={`fixed md:sticky top-0 left-0 self-start z-50 h-screen overflow-y-auto shrink-0 bg-[#0F172A] text-white border-r border-white/10 flex flex-col justify-between ${
           isResizingSidebar ? "" : "transition-all duration-200 ease-out"
         } ${
           sidebarCollapsed ? "w-[212px] md:w-[76px]" : "w-[212px]"
@@ -2245,28 +2182,28 @@ export default function AuthorityDashboardPage() {
             aria-orientation="vertical"
             aria-label="Resize sidebar"
             onMouseDown={handleSidebarResizeStart}
-            className="hidden md:block absolute top-0 right-0 w-1.5 h-full cursor-col-resize hover:bg-brand-400/50 active:bg-brand-500/60 transition-colors z-20"
+            className="hidden md:block absolute top-0 right-0 w-1.5 h-full cursor-col-resize hover:bg-white/20 active:bg-[#F97316]/70 transition-colors z-20"
             title="Drag to resize sidebar"
           />
         )}
         <div>
           {/* Logo Header (no external nav links for admin) */}
           <div
-            className={`h-16 flex items-center border-b border-orange-100/70 ${
+            className={`h-16 flex items-center border-b border-white/10 ${
               sidebarCollapsed
                 ? "px-5 md:px-3 justify-between md:justify-center"
                 : "px-5 justify-between"
             }`}
           >
             <div className={sidebarCollapsed ? "md:hidden" : ""}>
-              <CivitasLogo size="sm" />
+              <CivitasLogo size="sm" textColorClassName="text-white" />
             </div>
 
             {sidebarCollapsed ? (
               <button
                 type="button"
                 onClick={() => setSidebarCollapsed(false)}
-                className="group hidden md:inline-flex items-center justify-center w-9 h-9 rounded-lg text-gray-600 hover:bg-cream-200 hover:text-gray-900 transition-colors"
+                className="group hidden md:inline-flex items-center justify-center w-9 h-9 rounded-lg text-white/80 hover:bg-white/10 hover:text-white transition-colors"
                 aria-label="Expand sidebar"
                 title="Expand sidebar"
               >
@@ -2279,7 +2216,7 @@ export default function AuthorityDashboardPage() {
               <button
                 type="button"
                 onClick={() => setSidebarCollapsed(true)}
-                className="hidden md:inline-flex items-center justify-center p-1.5 rounded-lg text-gray-500 hover:bg-cream-200 hover:text-gray-800 transition-colors"
+                className="hidden md:inline-flex items-center justify-center p-1.5 rounded-lg text-white/75 hover:bg-white/10 hover:text-white transition-colors"
                 aria-label="Collapse sidebar"
                 title="Collapse sidebar"
               >
@@ -2290,7 +2227,7 @@ export default function AuthorityDashboardPage() {
             <button
               type="button"
               onClick={() => setMobileMenuOpen(false)}
-              className="md:hidden p-1 rounded-lg text-gray-500 hover:bg-cream-200"
+              className="md:hidden p-1 rounded-lg text-white/80 hover:bg-white/10"
               aria-label="Close navigation"
             >
               <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -2308,7 +2245,7 @@ export default function AuthorityDashboardPage() {
           <nav ref={navRef} className="relative p-3.5 space-y-1.5" aria-label="Dashboard navigation">
             <span
               aria-hidden="true"
-              className="pointer-events-none absolute left-3.5 right-3.5 rounded-xl bg-brand-500 shadow-sm transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
+              className="pointer-events-none absolute left-3.5 right-3.5 rounded-xl bg-[#1E293B] border border-white/10 shadow-sm transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
               style={{
                 top: `${navPillStyle.top}px`,
                 height: `${navPillStyle.height}px`,
@@ -2332,8 +2269,8 @@ export default function AuthorityDashboardPage() {
                       : "justify-between px-3.5 py-2.5"
                   } ${
                     isActive
-                      ? "text-white"
-                      : "text-gray-700 hover:bg-cream-200/70 hover:text-gray-900"
+                      ? "text-white font-semibold"
+                      : "text-[#CBD5E1] hover:bg-white/5 hover:text-white"
                   }`}
                 >
                   <span className="flex items-center gap-2.5">
@@ -2351,7 +2288,7 @@ export default function AuthorityDashboardPage() {
                       } ${
                         isActive
                           ? "bg-white/20 text-white"
-                          : "bg-cream-300 text-gray-700"
+                          : "bg-[#F97316] text-white"
                       }`}
                     >
                       {item.badge}
@@ -2363,27 +2300,32 @@ export default function AuthorityDashboardPage() {
           </nav>
         </div>
 
-        {/* Bottom Tagline + Monument Illustration */}
+        {/* Bottom Tagline + City Illustration Container */}
         <div
-          className={`p-4 m-3 rounded-2xl bg-gradient-to-b from-cream-200/70 to-cream-300/70 border border-orange-100/80 text-center ${
+          className={`m-3 rounded-2xl bg-[#1E293B]/90 border border-white/10 pt-4 text-center overflow-hidden ${
             sidebarCollapsed ? "md:hidden" : ""
           }`}
         >
-          <IndianMonumentWatermark className="w-28 h-20 mx-auto text-brand-600 opacity-75" />
-          <p className="mt-1.5 font-heading italic text-xs font-semibold text-gray-800 leading-snug">
-            Smarter Cities.
+          <p className="mb-3 px-3 font-heading italic text-xs font-semibold text-white leading-snug">
+            Where every voice
             <br />
-            Stronger Communities.
+            shapes the city.
           </p>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/images/sidebar-civic-city.webp"
+            alt="Civitas Lens city illustration"
+            className="w-full h-auto block object-cover scale-[1.35] translate-y-4 origin-bottom select-none"
+          />
         </div>
       </aside>
 
       {/* ============================================ */}
       {/* MAIN CONTENT SHELL                           */}
       {/* ============================================ */}
-      <div className="flex-1 min-w-0 flex flex-col">
+      <div className="flex-1 min-w-0 flex flex-col bg-[#F1F5F4]">
         {/* TOP BAR */}
-        <header className="sticky top-0 z-30 h-16 bg-white/85 backdrop-blur-md border-b border-orange-100/80 px-3 sm:px-8 flex items-center justify-between gap-2 sm:gap-4">
+        <header className="sticky top-0 z-30 h-16 bg-white/95 backdrop-blur-md border-b border-[#DCE3E1] px-3 sm:px-8 flex items-center justify-between gap-2 sm:gap-4">
           <div className="flex items-center gap-2 sm:gap-3 flex-1 min-w-0 max-w-md">
             {/* Mobile Hamburger */}
             <button
@@ -2894,20 +2836,26 @@ export default function AuthorityDashboardPage() {
           {activeTab === "overview" && (
             <>
               {/* HERO SECTION */}
-              <section className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-cream-200 via-cream-100 to-orange-50/80 border border-orange-100 p-6 sm:p-8">
-                <div className="relative z-10 max-w-2xl">
-                  <h1 className="font-heading text-3xl sm:text-4xl font-bold text-gray-900 tracking-tight">
+              <section className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#F1F5F9] via-white to-[#F8FAFC] border border-[#DCE3E1] p-6 sm:p-8 flex flex-col md:block">
+                <div className="relative z-10 max-w-xl md:pr-12">
+                  <h1 className="font-heading text-3xl sm:text-4xl font-bold text-[#0F172A] tracking-tight">
                     Where every voice{" "}
-                    <span className="italic text-brand-500">shapes the city.</span>
+                    <span className="italic text-[#F97316]">shapes the city.</span>
                   </h1>
-                  <p className="mt-2.5 text-sm sm:text-base text-gray-600 font-body max-w-xl">
+                  <p className="mt-2.5 text-sm sm:text-base text-[#475569] font-body max-w-xl">
                     Prioritize clustered citizen issues, neutralize abusive tone into
                     actionable briefs, and coordinate ward-level resolution in real time.
                   </p>
                 </div>
 
-                {/* Monument Watermark Illustration on Right */}
-                <IndianMonumentWatermark className="hidden sm:block absolute right-4 md:right-10 -bottom-2 w-64 md:w-80 h-44 md:h-52 text-brand-500 opacity-[0.14] pointer-events-none" />
+                <div className="mt-4 -mr-8 -mb-8 self-end w-[110%] max-w-[380px] md:mt-0 md:mr-0 md:mb-0 md:w-[400px] lg:w-[480px] xl:w-[520px] md:max-w-none md:absolute md:-right-12 md:-bottom-10 lg:-right-14 lg:-bottom-12 pointer-events-none">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src="/images/overview-civic-campus.webp"
+                    alt="Civitas Lens municipal operations overview"
+                    className="w-full h-auto object-contain select-none drop-shadow-sm"
+                  />
+                </div>
               </section>
 
               {/* KPI STRIP (5 cards) */}
@@ -3044,7 +2992,7 @@ export default function AuthorityDashboardPage() {
                           Reports
                         </span>
                         <span className="inline-flex items-center gap-1.5">
-                          <span className="w-2.5 h-2.5 rounded-full bg-teal-600" />
+                          <span className="w-2.5 h-2.5 rounded-full bg-[#0F172A]" />
                           Incidents
                         </span>
                       </div>
@@ -3121,10 +3069,10 @@ export default function AuthorityDashboardPage() {
                           type="monotone"
                           dataKey="incidents"
                           name="Incidents"
-                          stroke="#0D9488"
+                          stroke="#0F172A"
                           strokeWidth={2}
-                          dot={trendRange === "7d" ? { r: 3, fill: "#0D9488", strokeWidth: 2, stroke: "#FFF" } : false}
-                          activeDot={{ r: 5, fill: "#0F766E" }}
+                          dot={trendRange === "7d" ? { r: 3, fill: "#0F172A", strokeWidth: 2, stroke: "#FFF" } : false}
+                          activeDot={{ r: 5, fill: "#334155" }}
                         />
                       </ComposedChart>
                     </ResponsiveContainer>
@@ -3952,7 +3900,7 @@ export default function AuthorityDashboardPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6">
           {/* Backdrop */}
           <div
-            className="fixed inset-0 bg-black/40 backdrop-blur-[2px] transition-opacity"
+            className="fixed inset-0 bg-[#0F172A]/45 backdrop-blur-[2px] transition-opacity"
             onClick={() => setSelectedIncident(null)}
           />
 
@@ -3960,16 +3908,16 @@ export default function AuthorityDashboardPage() {
           <div
             role="dialog"
             aria-modal="true"
-            className="relative z-10 w-full max-w-3xl max-h-[90vh] bg-white rounded-3xl shadow-2xl border border-orange-100 border-t-4 border-t-brand-500 flex flex-col overflow-hidden animate-fade-slide"
+            className="relative z-10 w-full max-w-3xl max-h-[90vh] bg-white rounded-3xl shadow-[0_24px_60px_-15px_rgba(15,23,42,0.22)] border border-[#DCE3E1] flex flex-col overflow-hidden animate-fade-slide"
           >
             {/* Subtle Editorial Header */}
-            <div className="px-6 py-5 border-b border-orange-100/80 bg-gradient-to-br from-cream-50 via-white to-orange-50/40 flex items-start justify-between gap-4 shrink-0">
+            <div className="px-6 py-5 border-b border-[#DCE3E1] bg-[#F8FAFC] flex items-start justify-between gap-4 shrink-0">
               <div className="flex items-start gap-3.5 min-w-0">
-                <div className="w-10 h-10 rounded-2xl bg-white border border-orange-100 shadow-2xs flex items-center justify-center shrink-0 mt-0.5">
-                  <CategoryIcon category={selectedIncident.category} className="w-5 h-5 text-brand-500" />
+                <div className="w-10 h-10 rounded-2xl bg-white border border-[#DCE3E1] shadow-2xs flex items-center justify-center shrink-0 mt-0.5">
+                  <CategoryIcon category={selectedIncident.category} className="w-5 h-5 text-[#F97316]" />
                 </div>
                 <div className="min-w-0 space-y-2">
-                  <h2 className="font-heading text-lg sm:text-xl font-bold text-gray-900">
+                  <h2 className="font-heading text-lg sm:text-xl font-bold text-[#0F172A]">
                     {selectedIncident.reports[0]?.subcategory
                       ? `${getCategoryLabel(selectedIncident.category)} — ${selectedIncident.reports[0].subcategory}`
                       : getCategoryLabel(selectedIncident.category)}
@@ -4036,7 +3984,7 @@ export default function AuthorityDashboardPage() {
                 <button
                   type="button"
                   onClick={() => setShowPrintReport(true)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-orange-200 bg-white text-gray-700 hover:border-brand-500 hover:text-brand-600 text-xs font-semibold transition-colors"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#DCE3E1] bg-white text-[#0F172A] hover:bg-[#F1F5F4] text-xs font-semibold transition-colors"
                 >
                   <Printer className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">Print Report</span>
@@ -4097,13 +4045,13 @@ export default function AuthorityDashboardPage() {
             {/* Card Scrollable Body */}
             <div className="flex-1 overflow-y-auto p-6 space-y-5">
               {/* Key Info: Category, Location, Urgency, Clustering */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-2xl bg-cream-50 border border-orange-100/80 p-4 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-2xl bg-[#F8FAFC] border border-[#DCE3E1] p-4 text-xs">
                 <div>
-                  <span className="text-[10px] font-mono uppercase tracking-wider text-gray-500">
+                  <span className="text-[10px] font-mono uppercase tracking-wider text-[#475569]">
                     Location
                   </span>
-                  <p className="mt-0.5 font-semibold text-gray-900 flex items-start gap-1">
-                    <MapPin className="w-3.5 h-3.5 text-brand-500 shrink-0 mt-0.5" />
+                  <p className="mt-0.5 font-semibold text-[#0F172A] flex items-start gap-1">
+                    <MapPin className="w-3.5 h-3.5 text-[#0F172A] shrink-0 mt-0.5" />
                     <span>
                       {selectedIncident.reports.find((r) => r.locationText)?.locationText ||
                         selectedIncident.reports.find((r) => r.address)?.address ||

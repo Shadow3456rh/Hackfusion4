@@ -922,14 +922,14 @@ export default function ReportIssuePage() {
               </div>
 
               {/* Prominent Microphone Orb */}
-              <div className="rounded-3xl bg-cream-100/80 border border-orange-100 p-6 sm:p-8 flex flex-col items-center text-center space-y-5">
+              <div className="rounded-3xl bg-[#F1F5F9] border border-[#CBD5E1] p-6 sm:p-8 flex flex-col items-center text-center space-y-5 transition-colors duration-300">
                 {/* Voice Language Selector Pill */}
                 <div className="flex flex-wrap items-center justify-center gap-2">
-                  <span className="text-xs text-gray-500 font-medium">Mic Language:</span>
+                  <span className="text-xs text-[#475569] font-medium">Mic Language:</span>
                   <select
                     value={speechLanguage}
                     onChange={(e) => setSpeechLanguage(e.target.value)}
-                    className="text-xs font-semibold bg-white border border-orange-200 rounded-lg px-2.5 py-1 text-gray-800 focus:outline-none focus:ring-2 focus:ring-brand-500 shadow-sm cursor-pointer"
+                    className="text-xs font-semibold bg-white border border-[#DCE3E1] rounded-lg px-2.5 py-1 text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#0F172A] shadow-sm cursor-pointer"
                     aria-label="Select speech input language"
                   >
                     {ALL_INDIAN_LANGUAGES.map((lang) => (

@@ -34,14 +34,14 @@ export function SignOutConfirmModal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[9998] bg-black/45 backdrop-blur-sm flex items-center justify-center p-4"
+      className="fixed inset-0 z-[9998] bg-[#0F172A]/45 backdrop-blur-sm flex items-center justify-center p-4"
       onClick={onCancel}
       role="dialog"
       aria-modal="true"
       aria-labelledby="signout-title"
     >
       <div
-        className="w-full max-w-sm bg-white rounded-3xl shadow-drawer border border-orange-100 p-6 space-y-5 animate-fade-slide"
+        className="w-full max-w-sm bg-white rounded-3xl shadow-[0_24px_60px_-15px_rgba(15,23,42,0.22)] border border-[#DCE3E1] p-6 space-y-5 animate-fade-slide"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3">

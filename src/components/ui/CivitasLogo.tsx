@@ -3,9 +3,14 @@ import React from "react";
 interface CivitasLogoProps {
   showText?: boolean;
   size?: "sm" | "md" | "lg";
+  textColorClassName?: string;
 }
 
-export function CivitasLogo({ showText = true, size = "md" }: CivitasLogoProps) {
+export function CivitasLogo({
+  showText = true,
+  size = "md",
+  textColorClassName = "text-[#0F172A]",
+}: CivitasLogoProps) {
   const iconSizes = {
     sm: "w-7 h-7",
     md: "w-8 h-8",
@@ -45,7 +50,7 @@ export function CivitasLogo({ showText = true, size = "md" }: CivitasLogoProps) 
 
       {showText && (
         <span
-          className={`${textSizes[size]} font-heading font-bold text-gray-900 tracking-tight`}
+          className={`${textSizes[size]} font-heading font-bold ${textColorClassName} tracking-tight`}
         >
           Civitas Lens
         </span>

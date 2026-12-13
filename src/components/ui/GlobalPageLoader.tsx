@@ -26,7 +26,7 @@ export function GlobalPageLoader() {
 
   return (
     <div
-      className={`fixed inset-0 z-[9999] flex items-center justify-center bg-cream-100 transition-opacity duration-200 ease-out will-change-[opacity] ${
+      className={`fixed inset-0 z-[9999] flex items-center justify-center bg-[#F1F5F4] transition-opacity duration-200 ease-out will-change-[opacity] ${
         fadingOut ? "opacity-0 pointer-events-none" : "opacity-100"
       }`}
       aria-label="Page loading"

@@ -9,45 +9,71 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        // Primary palette from UI images
+        // Nordic Civic primary accent (Vibrant Orange)
         brand: {
           50: "#FFF7ED",
           100: "#FFEDD5",
           200: "#FED7AA",
           300: "#FDBA74",
           400: "#FB923C",
-          500: "#F97316",   // primary orange
+          500: "#F97316",   // vibrant orange
           600: "#EA580C",
           700: "#C2410C",
           800: "#9A3412",
           900: "#7C2D12",
         },
-        // Warm cream background
+        // Deep Slate / Footer dark theme palette
+        petrol: {
+          50: "#F8FAFC",
+          100: "#F1F5F9",
+          200: "#E2E8F0",
+          300: "#CBD5E1",
+          400: "#94A3B8",
+          500: "#334155",
+          600: "#0F172A",
+          700: "#1E293B",
+          800: "#0B1120",
+          900: "#020617",
+        },
+        // Cool Mist surface aliases
         cream: {
-          50: "#FFFDF9",
-          100: "#FFFBF5",
-          200: "#FFF8F0",
-          300: "#FFF3E6",
-          400: "#FFECD4",
+          50: "#FAFCFB",
+          100: "#F1F5F4",
+          200: "#E2E8F0",
+          300: "#F1F5F9",
+          400: "#DCE3E1",
+        },
+        nordic: {
+          bg: "#F1F5F4",
+          surface: "#FFFFFF",
+          border: "#DCE3E1",
+          ink: "#0F172A",
+          muted: "#475569",
+          softTeal: "#F1F5F9",
+          success: "#059669",
+          warning: "#F59E0B",
+          urgent: "#DC5252",
         },
         // Severity colors
         severity: {
-          critical: "#DC2626",
-          high: "#EA580C",
+          critical: "#DC5252",
+          high: "#F97316",
           medium: "#F59E0B",
-          low: "#22C55E",
+          low: "#059669",
         },
         // Status colors
         status: {
-          received: "#6B7280",
-          acknowledged: "#3B82F6",
+          received: "#64748B",
+          acknowledged: "#334155",
           inProgress: "#F97316",
-          resolved: "#22C55E",
+          resolved: "#059669",
         },
       },
       fontFamily: {
-        heading: ["Playfair Display", "Georgia", "serif"],
-        body: ["Inter", "system-ui", "sans-serif"],
+        sans: ["var(--font-manrope)", "system-ui", "sans-serif"],
+        serif: ["var(--font-manrope)", "system-ui", "sans-serif"],
+        heading: ["var(--font-manrope)", "system-ui", "sans-serif"],
+        body: ["var(--font-manrope)", "system-ui", "sans-serif"],
       },
       borderRadius: {
         "2xl": "1rem",

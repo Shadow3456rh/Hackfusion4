@@ -108,56 +108,56 @@ function getStatusMeta(status: string) {
       return {
         label: "Closed",
         group: "RESOLVED" as const,
-        badge: "bg-emerald-50 text-emerald-800 border-emerald-300",
-        dot: "bg-emerald-600",
-        bar: "bg-emerald-600",
+        badge: "bg-[#ECFDF5] text-[#059669] border-[#A7F3D0]",
+        dot: "bg-[#059669]",
+        bar: "bg-[#059669]",
       };
     case "RESOLVED":
       return {
         label: "Resolved",
         group: "RESOLVED" as const,
-        badge: "bg-emerald-50 text-emerald-700 border-emerald-200",
-        dot: "bg-emerald-500",
-        bar: "bg-emerald-500",
+        badge: "bg-[#ECFDF5] text-[#059669] border-[#A7F3D0]",
+        dot: "bg-[#059669]",
+        bar: "bg-[#059669]",
       };
     case "REOPENED":
       return {
         label: "Reopened",
         group: "ONGOING" as const,
-        badge: "bg-purple-50 text-purple-700 border-purple-200",
-        dot: "bg-purple-500",
-        bar: "bg-purple-500",
+        badge: "bg-[#FEE2E2] text-[#DC5252] border-[#FECACA]",
+        dot: "bg-[#DC5252]",
+        bar: "bg-[#DC5252]",
       };
     case "UNDER_REVIEW":
       return {
         label: "Under Review",
         group: "ONGOING" as const,
-        badge: "bg-amber-50 text-amber-800 border-amber-200",
-        dot: "bg-amber-500",
-        bar: "bg-amber-500",
+        badge: "bg-[#F1F5F9] text-[#334155] border-[#CBD5E1]",
+        dot: "bg-[#334155]",
+        bar: "bg-[#334155]",
       };
     case "IN_PROGRESS":
       return {
         label: "In Progress",
         group: "ONGOING" as const,
-        badge: "bg-amber-50 text-amber-800 border-amber-200",
-        dot: "bg-amber-500",
-        bar: "bg-amber-500",
+        badge: "bg-[#F1F5F9] text-[#0F172A] border-[#CBD5E1]",
+        dot: "bg-[#0F172A]",
+        bar: "bg-[#0F172A]",
       };
     case "ACKNOWLEDGED":
       return {
         label: "Acknowledged",
         group: "ONGOING" as const,
-        badge: "bg-blue-50 text-blue-700 border-blue-200",
-        dot: "bg-blue-500",
-        bar: "bg-blue-500",
+        badge: "bg-[#F1F5F9] text-[#334155] border-[#CBD5E1]",
+        dot: "bg-[#334155]",
+        bar: "bg-[#334155]",
       };
     default:
       return {
-        label: "Submitted",
+        label: "Pending",
         group: "PENDING" as const,
-        badge: "bg-orange-50 text-[#F97316] border-orange-200",
-        dot: "bg-[#F97316]",
+        badge: "bg-amber-50 text-amber-800 border-amber-200",
+        dot: "bg-[#F59E0B]",
         bar: "bg-[#F97316]",
       };
   }
@@ -387,49 +387,49 @@ export default function MyReportsPage() {
 
   if (!authChecked) {
     return (
-      <div className="min-h-screen bg-[#FFFBF5] flex items-center justify-center">
+      <div className="min-h-screen bg-[#F1F5F4] flex items-center justify-center">
         <VoiceLoader size="lg" label="Loading your reports..." />
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-[#FFFBF5] text-[#111827] flex flex-col">
+    <div className="min-h-screen bg-[#F1F5F4] text-[#0F172A] flex flex-col">
       <Header />
 
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 pt-6 sm:pt-10 pb-16 space-y-6">
         {/* Subtle Editorial Header + Inline Live Summary Strip */}
-        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 pb-6 border-b border-gray-200/70">
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 pb-6 border-b border-[#DCE3E1]">
           <div className="space-y-2">
-            <div className="inline-flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-[#F97316]">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#F97316]" />
+            <div className="inline-flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-[#475569]">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#0F172A]" />
               Citizen Portal
             </div>
             <div className="flex flex-wrap items-center gap-3">
-              <h1 className="font-serif text-3xl sm:text-4xl font-bold text-[#111827] tracking-tight">
+              <h1 className="font-serif text-3xl sm:text-4xl font-bold text-[#0F172A] tracking-tight">
                 My Reports
               </h1>
               <Link
                 href="/report"
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#111827] hover:bg-black text-white text-xs font-semibold transition-colors"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#0F172A] hover:bg-[#1E293B] text-white text-xs font-semibold transition-colors"
               >
                 <Plus className="w-3.5 h-3.5 text-[#F97316]" />
                 New Report
               </Link>
             </div>
-            <p className="text-sm text-[#6B7280] max-w-md">
+            <p className="text-sm text-[#475569] max-w-md">
               Where every voice shapes the city — track your submissions and officer updates in one place.
             </p>
           </div>
 
           {/* Integrated Minimal 4-Metric Pill Strip */}
-          <div className="inline-grid grid-cols-4 bg-white rounded-2xl border border-gray-200/80 p-1.5 shadow-2xs self-start lg:self-auto">
+          <div className="inline-grid grid-cols-4 bg-white rounded-2xl border border-[#DCE3E1] p-1.5 shadow-2xs self-start lg:self-auto">
             {(
               [
-                { id: "ALL", label: "Total", count: summaryCounts.total, activeCls: "bg-[#111827] text-white" },
-                { id: "PENDING", label: "Pending", count: summaryCounts.pending, activeCls: "bg-orange-50 text-[#F97316]" },
-                { id: "ONGOING", label: "Ongoing", count: summaryCounts.ongoing, activeCls: "bg-blue-50 text-blue-700" },
-                { id: "RESOLVED", label: "Resolved", count: summaryCounts.resolved, activeCls: "bg-emerald-50 text-emerald-700" },
+                { id: "ALL", label: "Total", count: summaryCounts.total, activeCls: "bg-[#0F172A] text-white" },
+                { id: "PENDING", label: "Pending", count: summaryCounts.pending, activeCls: "bg-amber-50 text-amber-800" },
+                { id: "ONGOING", label: "Ongoing", count: summaryCounts.ongoing, activeCls: "bg-[#F1F5F9] text-[#0F172A]" },
+                { id: "RESOLVED", label: "Resolved", count: summaryCounts.resolved, activeCls: "bg-[#ECFDF5] text-[#059669]" },
               ] as const
             ).map((stat) => {
               const active = statusFilter === stat.id;
@@ -770,25 +770,25 @@ export default function MyReportsPage() {
       {/* Centered Report Detail Card Popup */}
       {selectedReport && (
         <div
-          className="fixed inset-0 z-50 bg-black/40 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-6"
+          className="fixed inset-0 z-50 bg-[#0F172A]/45 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-6"
           onClick={() => setSelectedReport(null)}
         >
           <div
             role="dialog"
             aria-modal="true"
-            className="w-full max-w-2xl max-h-[90vh] bg-white rounded-3xl shadow-2xl border border-orange-100 border-t-4 border-t-[#F97316] flex flex-col overflow-hidden animate-fade-slide"
+            className="w-full max-w-2xl max-h-[90vh] bg-white rounded-3xl shadow-[0_24px_60px_-15px_rgba(15,23,42,0.22)] border border-[#DCE3E1] flex flex-col overflow-hidden animate-fade-slide"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Subtle Editorial Header */}
-            <div className="relative p-6 border-b border-orange-100/80 bg-gradient-to-br from-[#FFFBF5] via-white to-orange-50/40 space-y-4 shrink-0 overflow-hidden">
+            <div className="relative p-6 border-b border-[#DCE3E1] bg-[#F8FAFC] space-y-4 shrink-0 overflow-hidden">
               <div className="relative z-10 flex items-start justify-between gap-3">
                 <div className="flex items-start gap-3.5">
-                  <div className="w-10 h-10 rounded-2xl bg-white border border-orange-100 shadow-2xs flex items-center justify-center shrink-0 mt-0.5">
+                  <div className="w-10 h-10 rounded-2xl bg-white border border-[#DCE3E1] shadow-2xs flex items-center justify-center shrink-0 mt-0.5">
                     <CategoryIcon category={selectedReport.category} className="w-5 h-5 text-[#F97316]" />
                   </div>
                   <div className="space-y-1">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-mono text-xs font-bold bg-white text-[#111827] border border-orange-200/70 px-2.5 py-0.5 rounded-lg">
+                      <span className="font-mono text-xs font-bold bg-white text-[#0F172A] border border-[#DCE3E1] px-2.5 py-0.5 rounded-lg">
                         {selectedReport.trackingRef}
                       </span>
                       <span
@@ -798,10 +798,10 @@ export default function MyReportsPage() {
                         {getStatusMeta(selectedReport.status).label}
                       </span>
                     </div>
-                    <h2 className="font-serif text-xl font-bold text-[#111827] pt-0.5">
+                    <h2 className="font-heading text-xl font-bold text-[#0F172A] pt-0.5">
                       {getCategoryLabel(selectedReport.category)}
                     </h2>
-                    <p className="text-xs text-[#6B7280]">
+                    <p className="text-xs text-[#475569]">
                       {getDepartmentForCategory(selectedReport.category)}{" "}
                       • Submitted {formatDateTime(selectedReport.createdAt)}
                     </p>
@@ -811,7 +811,7 @@ export default function MyReportsPage() {
                 <button
                   type="button"
                   onClick={() => setSelectedReport(null)}
-                  className="p-2 rounded-full hover:bg-gray-100 text-[#6B7280] transition-colors"
+                  className="p-2 rounded-full hover:bg-[#E2E8F0]/60 text-[#475569] transition-colors"
                   aria-label="Close report details"
                 >
                   <X className="w-5 h-5" />
@@ -825,11 +825,11 @@ export default function MyReportsPage() {
                   return (
                     <div key={st.key} className="space-y-1">
                       <div
-                        className={`h-1 rounded-full ${active ? "bg-[#F97316]" : "bg-gray-100"
+                        className={`h-1 rounded-full ${active ? "bg-[#0F172A]" : "bg-[#E2E8F0]"
                           }`}
                       />
                       <span
-                        className={`block text-[10px] font-medium ${active ? "text-[#111827]" : "text-[#9CA3AF]"
+                        className={`block text-[10px] font-medium ${active ? "text-[#0F172A]" : "text-[#94A3B8]"
                           }`}
                       >
                         {st.label}
@@ -843,30 +843,30 @@ export default function MyReportsPage() {
             {/* Drawer Body */}
             <div className="flex-1 p-6 space-y-5 overflow-y-auto">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                <div className="rounded-2xl bg-[#FFFBF5] border border-orange-100 p-4 space-y-1.5">
-                  <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#F97316]">
+                <div className="rounded-2xl bg-[#F8FAFC] border border-[#DCE3E1] p-4 space-y-1.5">
+                  <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#0F172A]">
                     Official Summary
                   </span>
-                  <p className="text-sm text-[#111827] leading-relaxed">
+                  <p className="text-sm text-[#0F172A] leading-relaxed">
                     {selectedReport.structuredDescription}
                   </p>
                 </div>
 
-                <div className="rounded-2xl bg-gray-50/80 border border-gray-200/80 p-4 space-y-1.5">
-                  <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#6B7280]">
+                <div className="rounded-2xl bg-[#F1F5F4]/70 border border-[#DCE3E1] p-4 space-y-1.5">
+                  <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#475569]">
                     Your Original Voice
                   </span>
-                  <p className="text-sm text-[#374151] italic leading-relaxed">
+                  <p className="text-sm text-[#334155] italic leading-relaxed">
                     &ldquo;{selectedReport.originalText}&rdquo;
                   </p>
                 </div>
               </div>
 
-              <div className="rounded-xl border border-gray-200 p-4 flex items-start gap-3">
-                <MapPin className="w-4 h-4 text-[#F97316] shrink-0 mt-0.5" />
+              <div className="rounded-2xl bg-white border border-[#DCE3E1] p-4 flex items-start gap-3">
+                <MapPin className="w-4 h-4 text-[#0F172A] shrink-0 mt-0.5" />
                 <div className="text-sm">
-                  <div className="font-semibold text-[#111827]">Location</div>
-                  <div className="text-[#4B5563]">
+                  <div className="font-semibold text-[#0F172A]">Location</div>
+                  <div className="text-[#475569]">
                     {selectedReport.locationText || "Location not specified"}
                   </div>
                 </div>
@@ -979,7 +979,7 @@ export default function MyReportsPage() {
                   <div className="space-y-3 border-l-2 border-gray-200 pl-4 ml-1">
                     {selectedReport.statusUpdates.map((upd) => (
                       <div key={upd.id} className="relative">
-                        <span className="w-2 h-2 rounded-full bg-[#F97316] absolute -left-[21px] top-1.5 ring-4 ring-white" />
+                        <span className="w-2 h-2 rounded-full bg-[#0F172A] absolute -left-[21px] top-1.5 ring-4 ring-white" />
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <span className="text-xs font-bold text-[#111827]">
@@ -1013,11 +1013,11 @@ export default function MyReportsPage() {
             </div>
 
             {/* Bottom Action Bar */}
-            <div className="p-4 border-t border-gray-200 bg-[#FFFBF5] flex flex-wrap justify-end gap-2.5 shrink-0">
+            <div className="p-4 border-t border-[#DCE3E1] bg-[#F8FAFC] flex flex-wrap justify-end gap-2.5 shrink-0">
               <button
                 type="button"
                 onClick={() => openPrint(selectedReport)}
-                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full bg-white border border-gray-200 hover:border-gray-300 text-[#111827] text-xs font-semibold transition-colors"
+                className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-full bg-white border border-[#DCE3E1] hover:bg-[#F1F5F4] text-[#0F172A] text-xs font-semibold transition-colors"
               >
                 <Printer className="w-3.5 h-3.5" />
                 Print Report
