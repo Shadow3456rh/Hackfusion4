@@ -102,6 +102,56 @@ function getStepIndex(status: string): number {
   return idx === -1 ? 0 : idx;
 }
 
+function getSlaStatusMeta(status: string, severity: number, createdAt: string) {
+  if (status === "RESOLVED" || status === "CLOSED") {
+    return {
+      label: "SLA Met",
+      cls: "bg-[#ECFDF5] text-[#059669] border-[#A7F3D0]",
+      met: true,
+    };
+  }
+  const targetHours =
+    severity >= 5 ? 12 : severity === 4 ? 24 : severity === 3 ? 48 : 72;
+  const createdMs = new Date(createdAt).getTime();
+  if (!Number.isFinite(createdMs)) {
+    return {
+      label: `Target response: ${targetHours}h`,
+      cls: "bg-[#F8FAFC] text-[#475569] border-[#DCE3E1]",
+      met: false,
+    };
+  }
+  const remainingMs = createdMs + targetHours * 3600_000 - Date.now();
+  if (remainingMs <= 0) {
+    return {
+      label: "SLA Priority Review",
+      cls: "bg-amber-50 text-amber-800 border-amber-200",
+      met: false,
+    };
+  }
+  const totalHours = Math.ceil(remainingMs / 3600_000);
+  if (totalHours <= 1) {
+    return {
+      label: "Target response: <1h remaining",
+      cls: "bg-amber-50 text-amber-800 border-amber-200",
+      met: false,
+    };
+  }
+  if (totalHours < 24) {
+    return {
+      label: `Target response: ${totalHours}h remaining`,
+      cls: "bg-[#F8FAFC] text-[#0F172A] border-[#DCE3E1]",
+      met: false,
+    };
+  }
+  const days = Math.floor(totalHours / 24);
+  const remHours = totalHours % 24;
+  return {
+    label: `Target response: ${days}d ${remHours > 0 ? `${remHours}h ` : ""}remaining`,
+    cls: "bg-[#F8FAFC] text-[#475569] border-[#DCE3E1]",
+    met: false,
+  };
+}
+
 function getStatusMeta(status: string) {
   switch (status) {
     case "CLOSED":
@@ -605,18 +655,19 @@ export default function MyReportsPage() {
               const title = r.structuredDescription || r.originalText;
               const dept = getDepartmentForCategory(r.category);
               const infoRequest = extractOfficerInfoRequest(r);
+              const slaMeta = getSlaStatusMeta(r.status, r.severity, r.createdAt);
 
               return (
                 <article
                   key={r.id}
                   onClick={() => setSelectedReport(r)}
-                  className="group bg-white rounded-3xl border border-gray-100 shadow-xs hover:shadow-lg hover:border-orange-200 hover:-translate-y-0.5 p-5 sm:p-6 transition-all duration-200 cursor-pointer flex flex-col justify-between"
+                  className="group bg-white rounded-3xl border border-[#DCE3E1] shadow-card hover:shadow-card-hover hover:border-[#0F172A]/35 hover:-translate-y-0.5 p-5 sm:p-6 transition-all duration-200 cursor-pointer flex flex-col justify-between"
                 >
                   <div className="space-y-3">
                     {/* Top Row */}
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-9 h-9 rounded-xl bg-orange-50 border border-orange-100 flex items-center justify-center shrink-0">
+                        <div className="w-9 h-9 rounded-xl bg-[#F8FAFC] border border-[#DCE3E1] flex items-center justify-center shrink-0">
                           <CategoryIcon
                             category={r.category}
                             className="w-4 h-4 text-[#F97316]"
@@ -624,7 +675,7 @@ export default function MyReportsPage() {
                         </div>
                         <div className="min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
-                            <span className="font-mono text-[11px] font-bold text-[#111827] bg-[#FFFBF5] border border-gray-200 px-2 py-0.5 rounded">
+                            <span className="font-mono text-[11px] font-bold text-[#0F172A] bg-[#F8FAFC] border border-[#DCE3E1] px-2 py-0.5 rounded-md">
                               {r.trackingRef}
                             </span>
                             <span
@@ -633,7 +684,7 @@ export default function MyReportsPage() {
                               {sevBadge.label}
                             </span>
                           </div>
-                          <div className="text-xs text-[#6B7280] mt-0.5 truncate">
+                          <div className="text-xs text-[#475569] mt-0.5 truncate">
                             {getCategoryLabel(r.category)} • {dept}
                           </div>
                         </div>
@@ -658,9 +709,23 @@ export default function MyReportsPage() {
                     </div>
 
                     {/* Issue Title */}
-                    <h3 className="text-sm font-semibold text-[#111827] line-clamp-2 leading-snug group-hover:text-[#F97316] transition-colors">
+                    <h3 className="text-sm font-semibold text-[#0F172A] line-clamp-2 leading-snug group-hover:text-[#F97316] transition-colors">
                       {title}
                     </h3>
+
+                    {/* Subtle SLA / Expected Resolution Indicator */}
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span
+                        className={`inline-flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-0.5 rounded-full border ${slaMeta.cls}`}
+                      >
+                        {slaMeta.met ? (
+                          <CheckCircle2 className="w-3 h-3" />
+                        ) : (
+                          <Clock className="w-3 h-3" />
+                        )}
+                        {slaMeta.label}
+                      </span>
+                    </div>
 
                     {infoRequest?.awaitingReply && (
                       <div className="rounded-xl bg-amber-50/90 border border-amber-200 px-3 py-2 space-y-0.5">
@@ -753,10 +818,10 @@ export default function MyReportsPage() {
                           e.stopPropagation();
                           setSelectedReport(r);
                         }}
-                        className="inline-flex items-center gap-1 text-xs font-semibold text-[#111827] hover:text-[#F97316] px-2.5 py-1 rounded-full border border-gray-200 hover:border-orange-200 transition-colors"
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-white bg-[#0F172A] hover:bg-[#1E293B] px-3 py-1 rounded-full transition-colors"
                       >
                         Track
-                        <ArrowRight className="w-3 h-3" />
+                        <ArrowRight className="w-3 h-3 text-[#F97316]" />
                       </button>
                     </div>
                   </div>
@@ -796,6 +861,20 @@ export default function MyReportsPage() {
                           }`}
                       >
                         {getStatusMeta(selectedReport.status).label}
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-0.5 rounded-full border ${getSlaStatusMeta(
+                          selectedReport.status,
+                          selectedReport.severity,
+                          selectedReport.createdAt
+                        ).cls}`}
+                      >
+                        <Clock className="w-3 h-3" />
+                        {getSlaStatusMeta(
+                          selectedReport.status,
+                          selectedReport.severity,
+                          selectedReport.createdAt
+                        ).label}
                       </span>
                     </div>
                     <h2 className="font-heading text-xl font-bold text-[#0F172A] pt-0.5">
