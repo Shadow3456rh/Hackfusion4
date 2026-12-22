@@ -15,7 +15,7 @@ export function CivicWatermark({ variant = "report" }: CivicWatermarkProps) {
         aria-hidden="true"
         className="pointer-events-none select-none absolute inset-x-0 top-0 h-[360px] overflow-hidden z-0"
       >
-        <div className="absolute -top-24 right-[-60px] w-[460px] h-[460px] rounded-full bg-gradient-to-bl from-amber-200/30 via-brand-100/20 to-transparent blur-3xl" />
+        <div className="absolute -top-24 right-[-60px] w-[460px] h-[460px] rounded-full bg-gradient-to-bl from-[#C3DFDA]/35 via-[#E1EFEC]/25 to-transparent blur-3xl" />
 
         {/* Route-waypoint arcs & subtle compass grid */}
         <svg
@@ -26,9 +26,9 @@ export function CivicWatermark({ variant = "report" }: CivicWatermarkProps) {
         >
           <defs>
             <radialGradient id="trackFade" cx="76%" cy="32%" r="62%">
-              <stop offset="0%" stopColor="#EA580C" stopOpacity="0.45" />
-              <stop offset="65%" stopColor="#F59E0B" stopOpacity="0.16" />
-              <stop offset="100%" stopColor="#FFFBF5" stopOpacity="0" />
+              <stop offset="0%" stopColor="#334155" stopOpacity="0.45" />
+              <stop offset="65%" stopColor="#0F172A" stopOpacity="0.18" />
+              <stop offset="100%" stopColor="#F1F5F4" stopOpacity="0" />
             </radialGradient>
           </defs>
 
@@ -80,7 +80,7 @@ export function CivicWatermark({ variant = "report" }: CivicWatermarkProps) {
       aria-hidden="true"
       className="pointer-events-none select-none absolute inset-x-0 top-0 h-[360px] overflow-hidden z-0"
     >
-      <div className="absolute -top-24 right-[-60px] w-[460px] h-[460px] rounded-full bg-gradient-to-bl from-brand-200/30 via-orange-100/20 to-transparent blur-3xl" />
+      <div className="absolute -top-24 right-[-60px] w-[460px] h-[460px] rounded-full bg-gradient-to-bl from-[#C3DFDA]/35 via-[#E1EFEC]/25 to-transparent blur-3xl" />
 
       {/* Acoustic contour ribbons & subtle voice-pulse ticks */}
       <svg

@@ -242,7 +242,7 @@ export default function CitizenProfilePage() {
 
   if (!authChecked) {
     return (
-      <div className="min-h-screen bg-[#FFFBF5] flex items-center justify-center">
+      <div className="min-h-screen bg-[#F1F5F4] flex items-center justify-center">
         <VoiceLoader size="lg" label="Loading profile..." />
       </div>
     );
@@ -253,28 +253,28 @@ export default function CitizenProfilePage() {
     displayName.charAt(0).toUpperCase() || authUser?.initial || "C";
 
   return (
-    <div className="min-h-screen bg-[#FFFBF5] text-[#111827] flex flex-col relative overflow-x-clip">
+    <div className="min-h-screen bg-[#F1F5F4] text-[#0F172A] flex flex-col relative overflow-x-clip">
       <CivicWatermark />
       <Header />
 
       <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 pt-6 sm:pt-8 pb-16 relative z-10 space-y-6">
         {/* Subtle Editorial Identity Card */}
-        <section className="rounded-[2rem] bg-white/95 backdrop-blur-sm border border-orange-100/90 shadow-card p-6 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <section className="rounded-[2rem] bg-white/95 backdrop-blur-sm border border-[#DCE3E1] shadow-card p-6 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex flex-col sm:flex-row sm:items-center gap-4">
             <UserAvatar
               name={displayName}
               initial={displayInitial}
               avatarUrl={authUser?.avatarUrl}
               size="lg"
-              className="ring-4 ring-orange-50 shadow-sm"
+              className="ring-4 ring-[#E1EFEC] shadow-sm"
             />
 
             <div className="space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[#111827] tracking-tight">
+                <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[#0F172A] tracking-tight">
                   {displayName}
                 </h1>
-                <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-orange-50 text-brand-700 border border-orange-200/70">
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[#F1F5F9] text-[#0F172A] border border-[#CBD5E1]">
                   <User className="w-3 h-3" />
                   Citizen
                 </span>
@@ -320,7 +320,7 @@ export default function CitizenProfilePage() {
             </div>
             <a
               href="#phone-verification-section"
-              className="text-xs font-semibold text-brand-600 hover:text-brand-700 underline underline-offset-2 shrink-0"
+              className="text-xs font-semibold text-[#0F172A] hover:text-[#334155] underline underline-offset-2 shrink-0"
             >
               Verify phone →
             </a>
@@ -334,16 +334,16 @@ export default function CitizenProfilePage() {
             onSubmit={handleSavePreferences}
             className="lg:col-span-7 space-y-6"
           >
-            <section className="bg-white/95 rounded-3xl border border-orange-100/90 p-6 shadow-card space-y-5">
-              <div className="flex items-center gap-3 border-b border-orange-50 pb-3.5">
-                <div className="w-9 h-9 rounded-2xl bg-orange-50 text-[#F97316] flex items-center justify-center">
+            <section className="bg-white/95 rounded-3xl border border-[#DCE3E1] p-6 shadow-card space-y-5">
+              <div className="flex items-center gap-3 border-b border-[#DCE3E1]/70 pb-3.5">
+                <div className="w-9 h-9 rounded-2xl bg-[#F1F5F9] text-[#0F172A] flex items-center justify-center">
                   <User className="w-4 h-4" />
                 </div>
                 <div>
-                  <h2 className="text-base font-bold text-[#111827]">
+                  <h2 className="text-base font-bold text-[#0F172A]">
                     Identity &amp; Voice Defaults
                   </h2>
-                  <p className="text-xs text-[#6B7280]">
+                  <p className="text-xs text-[#475569]">
                     Customize how your name, language, and GPS defaults work while reporting.
                   </p>
                 </div>
@@ -365,7 +365,7 @@ export default function CitizenProfilePage() {
                       setPrefs((p) => ({ ...p, name: e.target.value }))
                     }
                     placeholder="Aarav Sharma"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#FFFBF5] border border-orange-100 text-sm text-[#111827] focus:outline-none focus:border-[#F97316]"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#DCE3E1] text-sm text-[#0F172A] focus:outline-none focus:border-[#0F172A]"
                   />
                 </div>
 
@@ -387,34 +387,34 @@ export default function CitizenProfilePage() {
               </div>
 
               {/* Language Pill */}
-              <div className="flex items-center justify-between gap-4 p-4 rounded-2xl bg-gradient-to-r from-[#FFFBF5] to-[#FFF7ED]/70 border border-orange-100/80">
+              <div className="flex items-center justify-between gap-4 p-4 rounded-2xl bg-gradient-to-r from-[#F1F5F4] to-[#F1F5F9] border border-[#DCE3E1]">
                 <div className="flex items-start gap-3">
-                  <Globe className="w-4 h-4 text-[#F97316] mt-0.5 shrink-0" />
+                  <Globe className="w-4 h-4 text-[#334155] mt-0.5 shrink-0" />
                   <div>
-                    <div className="text-sm font-semibold text-[#111827]">
+                    <div className="text-sm font-semibold text-[#0F172A]">
                       Auto-Detect All Indian Languages
                     </div>
-                    <div className="text-xs text-[#6B7280] mt-0.5">
+                    <div className="text-xs text-[#475569] mt-0.5">
                       Supports Hindi, Marathi, Tamil, Telugu, Kannada, Bengali, Hinglish &amp; English automatically.
                     </div>
                   </div>
                 </div>
-                <span className="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-semibold">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                <span className="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#ECFDF5] border border-[#A7F3D0] text-[#059669] text-[11px] font-semibold">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#059669]" />
                   Active
                 </span>
               </div>
 
               {/* Subtle Interactive Toggles */}
               <div className="space-y-3">
-                <label className="flex items-center justify-between gap-4 p-3.5 rounded-2xl bg-[#FFFBF5]/70 hover:bg-[#FFFBF5] border border-orange-100/80 cursor-pointer transition-colors">
+                <label className="flex items-center justify-between gap-4 p-3.5 rounded-2xl bg-[#F1F5F4]/70 hover:bg-[#F1F5F9] border border-[#DCE3E1] cursor-pointer transition-colors">
                   <div className="flex items-start gap-3">
-                    <MapPin className="w-4 h-4 text-[#F97316] mt-0.5 shrink-0" />
+                    <MapPin className="w-4 h-4 text-[#0F172A] mt-0.5 shrink-0" />
                     <div>
-                      <div className="text-sm font-semibold text-[#111827]">
+                      <div className="text-sm font-semibold text-[#0F172A]">
                         Auto-detect GPS location
                       </div>
-                      <div className="text-xs text-[#6B7280]">
+                      <div className="text-xs text-[#475569]">
                         Pre-fill coordinates during Step 4 of grievance reporting.
                       </div>
                     </div>
@@ -428,18 +428,18 @@ export default function CitizenProfilePage() {
                         autoDetectLocation: e.target.checked,
                       }))
                     }
-                    className="w-4 h-4 accent-[#F97316] rounded shrink-0"
+                    className="w-4 h-4 accent-[#0F172A] rounded shrink-0"
                   />
                 </label>
 
-                <label className="flex items-center justify-between gap-4 p-3.5 rounded-2xl bg-[#FFFBF5]/70 hover:bg-[#FFFBF5] border border-orange-100/80 cursor-pointer transition-colors">
+                <label className="flex items-center justify-between gap-4 p-3.5 rounded-2xl bg-[#F1F5F4]/70 hover:bg-[#F1F5F9] border border-[#DCE3E1] cursor-pointer transition-colors">
                   <div className="flex items-start gap-3">
                     <Mic className="w-4 h-4 text-[#F97316] mt-0.5 shrink-0" />
                     <div>
-                      <div className="text-sm font-semibold text-[#111827]">
+                      <div className="text-sm font-semibold text-[#0F172A]">
                         Voice summary read-back
                       </div>
-                      <div className="text-xs text-[#6B7280]">
+                      <div className="text-xs text-[#475569]">
                         Enable audio playback of your structured summary before submission.
                       </div>
                     </div>
@@ -453,7 +453,7 @@ export default function CitizenProfilePage() {
                         autoReadBack: e.target.checked,
                       }))
                     }
-                    className="w-4 h-4 accent-[#F97316] rounded shrink-0"
+                    className="w-4 h-4 accent-[#0F172A] rounded shrink-0"
                   />
                 </label>
               </div>
@@ -479,7 +479,7 @@ export default function CitizenProfilePage() {
                 <button
                   type="submit"
                   disabled={savingProfile}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#F97316] hover:bg-[#EA580C] text-white text-sm font-semibold shadow-sm transition-colors disabled:opacity-60"
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#0F172A] hover:bg-[#1E293B] text-white text-sm font-semibold shadow-sm transition-colors disabled:opacity-60"
                 >
                   <Save className="w-4 h-4" />
                   {savingProfile ? "Saving..." : "Save Preferences"}
@@ -492,17 +492,17 @@ export default function CitizenProfilePage() {
           <div className="lg:col-span-5 space-y-6">
             <section
               id="phone-verification-section"
-              className="bg-white/95 rounded-3xl border border-orange-100/90 p-6 shadow-card space-y-4"
+              className="bg-white/95 rounded-3xl border border-[#DCE3E1] p-6 shadow-card space-y-4"
             >
-              <div className="flex items-center gap-3 border-b border-orange-50 pb-3.5">
-                <div className="w-9 h-9 rounded-2xl bg-orange-50 text-[#F97316] flex items-center justify-center">
+              <div className="flex items-center gap-3 border-b border-[#DCE3E1]/70 pb-3.5">
+                <div className="w-9 h-9 rounded-2xl bg-[#F1F5F9] text-[#0F172A] flex items-center justify-center">
                   <Smartphone className="w-4 h-4" />
                 </div>
                 <div>
-                  <h2 className="text-base font-bold text-[#111827]">
+                  <h2 className="text-base font-bold text-[#0F172A]">
                     Phone &amp; SMS Updates
                   </h2>
-                  <p className="text-xs text-[#6B7280]">
+                  <p className="text-xs text-[#475569]">
                     Verify via 6-digit code. Changing resets status.
                   </p>
                 </div>
@@ -523,17 +523,17 @@ export default function CitizenProfilePage() {
 
             <form
               onSubmit={handleUpdatePassword}
-              className="bg-white/95 rounded-3xl border border-orange-100/90 p-6 shadow-card space-y-4"
+              className="bg-white/95 rounded-3xl border border-[#DCE3E1] p-6 shadow-card space-y-4"
             >
-              <div className="flex items-center gap-3 border-b border-orange-50 pb-3.5">
-                <div className="w-9 h-9 rounded-2xl bg-orange-50 text-[#F97316] flex items-center justify-center">
+              <div className="flex items-center gap-3 border-b border-[#DCE3E1]/70 pb-3.5">
+                <div className="w-9 h-9 rounded-2xl bg-[#F1F5F9] text-[#0F172A] flex items-center justify-center">
                   <Lock className="w-4 h-4" />
                 </div>
                 <div>
-                  <h2 className="text-base font-bold text-[#111827]">
+                  <h2 className="text-base font-bold text-[#0F172A]">
                     Password &amp; Security
                   </h2>
-                  <p className="text-xs text-[#6B7280]">
+                  <p className="text-xs text-[#475569]">
                     Set or update your password (8+ chars, 1 letter &amp; 1 number).
                   </p>
                 </div>
@@ -555,7 +555,7 @@ export default function CitizenProfilePage() {
                     onChange={(e) => setNewPassword(e.target.value)}
                     placeholder="Min 8 chars, 1 letter & 1 number"
                     disabled={updatingPassword}
-                    className="w-full px-3.5 py-2 rounded-xl bg-[#FFFBF5] border border-orange-100 text-sm text-[#111827] focus:outline-none focus:border-[#F97316]"
+                    className="w-full px-3.5 py-2 rounded-xl bg-white border border-[#DCE3E1] text-sm text-[#0F172A] focus:outline-none focus:border-[#0F172A]"
                   />
                 </div>
 
@@ -574,7 +574,7 @@ export default function CitizenProfilePage() {
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     placeholder="Repeat new password"
                     disabled={updatingPassword}
-                    className="w-full px-3.5 py-2 rounded-xl bg-[#FFFBF5] border border-orange-100 text-sm text-[#111827] focus:outline-none focus:border-[#F97316]"
+                    className="w-full px-3.5 py-2 rounded-xl bg-white border border-[#DCE3E1] text-sm text-[#0F172A] focus:outline-none focus:border-[#0F172A]"
                   />
                 </div>
               </div>
@@ -600,7 +600,7 @@ export default function CitizenProfilePage() {
                 <button
                   type="submit"
                   disabled={updatingPassword}
-                  className="px-4 py-2 rounded-full bg-[#111827] hover:bg-black text-white text-xs font-semibold transition-colors disabled:opacity-60"
+                  className="px-4 py-2 rounded-full bg-[#0F172A] hover:bg-[#1E293B] text-white text-xs font-semibold transition-colors disabled:opacity-60"
                 >
                   {updatingPassword ? "Updating..." : "Update Password"}
                 </button>

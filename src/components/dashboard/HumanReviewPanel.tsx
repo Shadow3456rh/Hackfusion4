@@ -99,7 +99,7 @@ function getReviewStatusMeta(report: QueueReportItem): {
   if (report.policyReason === "CITIZEN_INFO_PROVIDED") {
     return {
       label: "Clarification Received",
-      badgeClass: "bg-emerald-50 text-emerald-800 border border-emerald-200",
+      badgeClass: "bg-[#ECFDF5] text-[#059669] border border-[#A7F3D0]",
     };
   }
   if (report.policyReason === "MORE_INFO_REQUIRED") {
@@ -111,7 +111,7 @@ function getReviewStatusMeta(report: QueueReportItem): {
   if (report.status === "CLOSED" && report.policyReason === "OFFICER_REJECTED") {
     return {
       label: "Rejected",
-      badgeClass: "bg-red-50 text-red-700 border border-red-200",
+      badgeClass: "bg-[#FEE2E2] text-[#DC5252] border border-[#FECACA]",
     };
   }
   if (
@@ -120,12 +120,12 @@ function getReviewStatusMeta(report: QueueReportItem): {
   ) {
     return {
       label: "Approved",
-      badgeClass: "bg-emerald-50 text-emerald-700 border border-emerald-200",
+      badgeClass: "bg-[#ECFDF5] text-[#059669] border border-[#A7F3D0]",
     };
   }
   return {
     label: "Pending Review",
-    badgeClass: "bg-orange-50 text-brand-700 border border-orange-200",
+    badgeClass: "bg-[#F1F5F9] text-[#334155] border border-[#CBD5E1]",
   };
 }
 
@@ -313,8 +313,8 @@ export function HumanReviewPanel({
             onClick={() => setFilterMode(tab.id)}
             className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors ${
               filterMode === tab.id
-                ? "bg-brand-500 text-white shadow-sm"
-                : "bg-white border border-gray-200 text-gray-700 hover:bg-cream-200"
+                ? "bg-[#0F172A] text-white shadow-sm"
+                : "bg-white border border-[#DCE3E1] text-[#475569] hover:bg-[#F1F5F9] hover:text-[#0F172A]"
             }`}
           >
             {tab.label}
@@ -455,15 +455,15 @@ export function HumanReviewPanel({
       {selectedReport && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6">
           <div
-            className="fixed inset-0 bg-black/40 backdrop-blur-[2px] transition-opacity"
+            className="fixed inset-0 bg-[#0F172A]/45 backdrop-blur-[2px] transition-opacity"
             onClick={() => setSelectedReport(null)}
           />
           <div
             role="dialog"
             aria-modal="true"
-            className="relative z-10 w-full max-w-2xl max-h-[90vh] bg-white rounded-3xl shadow-2xl border border-orange-100 border-t-4 border-t-brand-500 flex flex-col overflow-hidden animate-fade-slide"
+            className="relative z-10 w-full max-w-2xl max-h-[90vh] bg-white rounded-3xl shadow-[0_24px_60px_-15px_rgba(15,23,42,0.22)] border border-[#DCE3E1] flex flex-col overflow-hidden animate-fade-slide"
           >
-            <div className="px-6 py-4 border-b border-orange-100/80 bg-gradient-to-br from-cream-50 via-white to-orange-50/40 flex items-center justify-between gap-3 shrink-0">
+            <div className="px-6 py-4 border-b border-[#DCE3E1] bg-[#F8FAFC] flex items-center justify-between gap-3 shrink-0">
               <div>
                 <div className="flex items-center gap-2">
                   <span className="font-mono text-sm font-bold text-gray-900">
@@ -485,7 +485,7 @@ export function HumanReviewPanel({
               <button
                 type="button"
                 onClick={() => setSelectedReport(null)}
-                className="p-2 rounded-xl text-gray-500 hover:bg-cream-200"
+                className="p-2 rounded-full text-[#475569] hover:bg-[#E2E8F0]/60 transition-colors"
                 aria-label="Close review details"
               >
                 <X className="w-5 h-5" />
@@ -506,7 +506,7 @@ export function HumanReviewPanel({
                 </div>
               )}
 
-              <div className="rounded-2xl bg-cream-50 border border-gray-100 p-4 space-y-3 text-xs">
+              <div className="rounded-2xl bg-[#F8FAFC] border border-[#DCE3E1] p-4 space-y-3 text-xs">
                 <div>
                   <span className="text-[10px] font-mono uppercase tracking-wider text-gray-500">
                     Complaint Summary

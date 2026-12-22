@@ -800,7 +800,7 @@ export default function ReportIssuePage() {
   }, [reportData, location?.address]);
 
   return (
-    <div className="min-h-screen bg-cream-100 flex flex-col">
+    <div className="min-h-screen bg-[#F1F5F4] flex flex-col">
       <Header />
 
       <main className="relative flex-1 overflow-hidden">
@@ -828,10 +828,10 @@ export default function ReportIssuePage() {
                   <div key={s.step} className="flex items-center gap-1.5 shrink-0">
                     <span
                       className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold transition-all ${isCurrent
-                        ? "bg-brand-500 text-white shadow-sm"
+                        ? "bg-[#0F172A] text-white shadow-sm"
                         : isDone
-                          ? "bg-brand-50 text-brand-700 border border-brand-200"
-                          : "bg-white/70 text-gray-400 border border-gray-200"
+                          ? "bg-[#ECFDF5] text-[#059669] border border-[#A7F3D0]"
+                          : "bg-white text-[#64748B] border border-[#DCE3E1]"
                         }`}
                     >
                       {isDone ? (
@@ -907,7 +907,7 @@ export default function ReportIssuePage() {
                 </div>
 
                 <div
-                  className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-orange-50 border border-orange-200 text-xs font-semibold text-brand-700 shrink-0"
+                  className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white border border-[#DCE3E1] text-xs font-semibold text-[#0F172A] shrink-0 shadow-2xs"
                   aria-label="Automatic Indian language detection"
                 >
                   <span className="w-2 h-2 rounded-full bg-emerald-500" />
@@ -922,14 +922,14 @@ export default function ReportIssuePage() {
               </div>
 
               {/* Prominent Microphone Orb */}
-              <div className="rounded-3xl bg-cream-100/80 border border-orange-100 p-6 sm:p-8 flex flex-col items-center text-center space-y-5">
+              <div className="rounded-3xl bg-[#F1F5F9] border border-[#CBD5E1] p-6 sm:p-8 flex flex-col items-center text-center space-y-5 transition-colors duration-300">
                 {/* Voice Language Selector Pill */}
                 <div className="flex flex-wrap items-center justify-center gap-2">
-                  <span className="text-xs text-gray-500 font-medium">Mic Language:</span>
+                  <span className="text-xs text-[#475569] font-medium">Mic Language:</span>
                   <select
                     value={speechLanguage}
                     onChange={(e) => setSpeechLanguage(e.target.value)}
-                    className="text-xs font-semibold bg-white border border-orange-200 rounded-lg px-2.5 py-1 text-gray-800 focus:outline-none focus:ring-2 focus:ring-brand-500 shadow-sm cursor-pointer"
+                    className="text-xs font-semibold bg-white border border-[#DCE3E1] rounded-lg px-2.5 py-1 text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#0F172A] shadow-sm cursor-pointer"
                     aria-label="Select speech input language"
                   >
                     {ALL_INDIAN_LANGUAGES.map((lang) => (
@@ -1894,47 +1894,47 @@ export default function ReportIssuePage() {
               </div>
 
               {/* Editorial Dispatch Ticket */}
-              <div className="relative z-10 max-w-lg mx-auto rounded-2xl bg-gradient-to-br from-cream-50 via-cream-100 to-cream-200/70 border border-orange-200/80 shadow-sm">
+              <div className="relative z-10 max-w-lg mx-auto rounded-2xl bg-[#F8FAFC] border border-[#DCE3E1] shadow-sm">
                 <div className="px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="text-left">
-                    <p className="text-[10px] font-mono uppercase tracking-widest text-gray-500">
+                    <p className="text-[10px] font-mono uppercase tracking-widest text-[#64748B]">
                       Tracking Reference
                     </p>
-                    <p className="mt-0.5 text-xl sm:text-2xl font-mono font-bold text-brand-700 tracking-tight">
+                    <p className="mt-0.5 text-xl sm:text-2xl font-mono font-bold text-[#0F172A] tracking-tight">
                       {trackingRef}
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={handleCopyTrackingRef}
-                    className="btn-secondary py-2 px-3.5 text-xs font-semibold bg-white/90 shrink-0"
+                    className="btn-secondary py-2 px-3.5 text-xs font-semibold bg-white shrink-0"
                   >
-                    <Copy className="w-3.5 h-3.5 text-brand-500" />
+                    <Copy className="w-3.5 h-3.5 text-[#0F172A]" />
                     <span>{copiedRef ? "Copied!" : "Copy ID"}</span>
                   </button>
                 </div>
 
                 {/* Subtle Ticket Perforation with Side Notches + Mini Progress */}
-                <div className="relative border-t border-dashed border-orange-200/90 bg-white/60 rounded-b-2xl px-5 py-3 flex items-center justify-between text-[11px] text-gray-600">
+                <div className="relative border-t border-dashed border-[#DCE3E1] bg-white rounded-b-2xl px-5 py-3 flex items-center justify-between text-[11px] text-[#475569]">
                   <span
                     aria-hidden="true"
-                    className="absolute -left-2 -top-2 w-4 h-4 rounded-full bg-white border-r border-orange-200/80"
+                    className="absolute -left-2 -top-2 w-4 h-4 rounded-full bg-white border-r border-[#DCE3E1]"
                   />
                   <span
                     aria-hidden="true"
-                    className="absolute -right-2 -top-2 w-4 h-4 rounded-full bg-white border-l border-orange-200/80"
+                    className="absolute -right-2 -top-2 w-4 h-4 rounded-full bg-white border-l border-[#DCE3E1]"
                   />
-                  <span className="inline-flex items-center gap-1.5 font-medium text-emerald-700">
+                  <span className="inline-flex items-center gap-1.5 font-medium text-[#059669]">
                     <Check className="w-3.5 h-3.5" />
                     Received
                   </span>
-                  <span className="h-px flex-1 mx-2 bg-orange-200/80" />
-                  <span className="inline-flex items-center gap-1.5 font-medium text-brand-700">
-                    <span className="w-1.5 h-1.5 rounded-full bg-brand-500" />
+                  <span className="h-px flex-1 mx-2 bg-[#DCE3E1]" />
+                  <span className="inline-flex items-center gap-1.5 font-medium text-[#0F172A]">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#F97316]" />
                     Routed
                   </span>
-                  <span className="h-px flex-1 mx-2 bg-gray-200" />
-                  <span className="text-gray-400">In Review</span>
+                  <span className="h-px flex-1 mx-2 bg-[#E2E8F0]" />
+                  <span className="text-[#94A3B8]">Target: 24–48h SLA</span>
                 </div>
               </div>
 

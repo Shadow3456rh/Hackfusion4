@@ -51,7 +51,7 @@ function ScrollAudioPill({
 }) {
   return (
     <div
-      className={`inline-flex items-center justify-between gap-[1px] sm:gap-[3.5px] px-2 sm:px-5 py-1.5 sm:py-2 rounded-full bg-gray-900 border border-gray-800/90 shadow-sm h-7 sm:h-9 shrink-0 ${
+      className={`inline-flex items-center justify-between gap-[1px] sm:gap-[3.5px] px-2 sm:px-5 py-1.5 sm:py-2 rounded-full bg-[#E1EFEC] border border-[#DCE3E1] shadow-2xs h-7 sm:h-9 shrink-0 ${
         wide ? "w-24 sm:w-64" : "w-24 sm:w-48"
       }`}
       title={`Scroll progress: ${progress}%`}
@@ -68,10 +68,10 @@ function ScrollAudioPill({
             key={idx}
             className={`w-[1.5px] sm:w-[2.5px] rounded-full transition-all duration-300 ease-out ${
               isLeading
-                ? "bg-brand-400 scale-y-110 animate-pulse"
+                ? "bg-[#F97316] scale-y-110 animate-pulse"
                 : isFilled
-                ? "bg-brand-500"
-                : "bg-gray-600/80"
+                ? "bg-[#0F172A]"
+                : "bg-[#94A3B8]/65"
             }`}
             style={{
               height: `${isFilled ? Math.max(40, height) : Math.max(32, Math.round(height * 0.72))}%`,
@@ -356,7 +356,7 @@ export default function Header() {
       {/* Ultra-smooth glassmorphism layer that fades invisibly into the page */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-[#FFFBF5]/50 via-[#FFFBF5]/22 to-transparent backdrop-blur-md"
+        className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-[#F1F5F4]/85 via-[#F1F5F4]/45 to-transparent backdrop-blur-md"
         style={{
           maskImage:
             "linear-gradient(to bottom, rgba(0,0,0,1) 0%, rgba(0,0,0,0.68) 38%, rgba(0,0,0,0.28) 65%, rgba(0,0,0,0.08) 85%, rgba(0,0,0,0) 100%)",
@@ -375,12 +375,12 @@ export default function Header() {
           {user?.role === "citizen" ? (
             <nav
               aria-label="Citizen navigation"
-              className="hidden md:inline-flex items-center gap-2.5 relative p-[3px] rounded-full bg-gray-900 border border-gray-800 shadow-sm"
+              className="hidden md:inline-flex items-center gap-2 relative p-[3px] rounded-full bg-white border border-[#DCE3E1] shadow-2xs"
             >
               {navIndicator.visible && (
                 <span
                   aria-hidden="true"
-                  className="absolute top-[3px] bottom-[3px] rounded-full bg-brand-500 shadow-sm transition-all duration-300 ease-out pointer-events-none"
+                  className="absolute top-[3px] bottom-[3px] rounded-full bg-[#0F172A] shadow-sm transition-all duration-300 ease-out pointer-events-none"
                   style={{
                     left: `${navIndicator.left}px`,
                     width: `${navIndicator.width}px`,
@@ -402,7 +402,7 @@ export default function Header() {
                     className={`relative z-10 inline-flex items-center gap-1.5 px-4 py-1 rounded-full text-[13px] font-medium transition-colors duration-200 ${
                       isActive
                         ? "text-white font-semibold"
-                        : "text-gray-300 hover:text-white"
+                        : "text-[#475569] hover:text-[#0F172A]"
                     }`}
                   >
                     <span>{link.label}</span>
@@ -410,8 +410,8 @@ export default function Header() {
                       <span
                         className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-bold leading-none ${
                           isActive
-                            ? "bg-white text-brand-600"
-                            : "bg-amber-400 text-gray-950"
+                            ? "bg-white text-[#0F172A]"
+                            : "bg-[#F97316] text-white"
                         }`}
                         title={`${pendingInfoRequests.length} clarification request(s)`}
                       >
@@ -464,8 +464,8 @@ export default function Header() {
                   </button>
 
                   {showProfileMenu && (
-                    <div className="absolute right-0 mt-2 w-60 bg-white/95 backdrop-blur-xl rounded-2xl shadow-lg border border-orange-100/80 py-2 z-50">
-                      <div className="px-4 py-2.5 border-b border-gray-100 flex items-center gap-2.5">
+                    <div className="absolute right-0 mt-2 w-60 bg-white/95 backdrop-blur-xl rounded-2xl shadow-lg border border-[#DCE3E1] py-2 z-50">
+                      <div className="px-4 py-2.5 border-b border-[#DCE3E1]/70 flex items-center gap-2.5">
                         <UserAvatar
                           name={user.name}
                           initial={user.initial}
@@ -473,9 +473,9 @@ export default function Header() {
                           size="sm"
                         />
                         <div className="min-w-0">
-                          <p className="text-sm font-semibold text-gray-900 truncate">{user.name}</p>
-                          <p className="text-xs text-gray-500 truncate">{user.email}</p>
-                          <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-brand-50 text-brand-700">
+                          <p className="text-sm font-semibold text-[#0F172A] truncate">{user.name}</p>
+                          <p className="text-xs text-[#475569] truncate">{user.email}</p>
+                          <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[#F1F5F9] text-[#0F172A]">
                             <User className="w-3 h-3" />
                             {user.role === "admin" ? "Authority Admin" : "Citizen Account"}
                           </span>
@@ -541,27 +541,27 @@ export default function Header() {
       {user?.role === "citizen" && (
         <div
           aria-hidden={!mobileMenuOpen}
-          className={`md:hidden fixed inset-0 z-[60] bg-[#FFFBF5]/85 backdrop-blur-2xl bg-watermark flex flex-col transition-all duration-300 ease-out overflow-hidden ${
+          className={`md:hidden fixed inset-0 z-[60] bg-[#F1F5F4]/95 backdrop-blur-2xl bg-watermark flex flex-col transition-opacity duration-500 ease-out overflow-hidden ${
             mobileMenuOpen
-              ? "opacity-100 translate-y-0 pointer-events-auto"
-              : "opacity-0 -translate-y-4 pointer-events-none"
+              ? "opacity-100 pointer-events-auto"
+              : "opacity-0 pointer-events-none"
           }`}
         >
-          {/* Warm editorial ambient glow */}
+          {/* Subtle Nordic ambient glow */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute -top-24 -right-24 w-72 h-72 rounded-full bg-brand-500/10 blur-3xl"
+            className="pointer-events-none absolute -top-24 -right-24 w-72 h-72 rounded-full bg-[#0F172A]/10 blur-3xl"
           />
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute -bottom-24 -left-24 w-72 h-72 rounded-full bg-amber-400/10 blur-3xl"
+            className="pointer-events-none absolute -bottom-24 -left-24 w-72 h-72 rounded-full bg-brand-500/10 blur-3xl"
           />
 
           {/* Top Bar inside Full-Screen Menu with ultra-smooth faded glassmorphism */}
           <div className="relative z-10 shrink-0">
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-[#FFFBF5]/50 via-[#FFFBF5]/22 to-transparent backdrop-blur-md"
+              className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-[#F1F5F4]/70 via-[#F1F5F4]/30 to-transparent backdrop-blur-md"
               style={{
                 maskImage:
                   "linear-gradient(to bottom, rgba(0,0,0,1) 0%, rgba(0,0,0,0.68) 38%, rgba(0,0,0,0.28) 65%, rgba(0,0,0,0.08) 85%, rgba(0,0,0,0) 100%)",
@@ -603,7 +603,7 @@ export default function Header() {
                 </h2>
               </div>
 
-              {citizenNavLinks.map((link, idx) => {
+              {citizenNavLinks.map((link) => {
                 const Icon = link.icon;
                 const isActive = pathname === link.href;
                 return (
@@ -612,17 +612,12 @@ export default function Header() {
                     href={link.href}
                     prefetch={false}
                     onClick={() => setMobileMenuOpen(false)}
-                    style={{
-                      transitionDelay: mobileMenuOpen ? `${idx * 45}ms` : "0ms",
-                    }}
-                    className={`flex items-center justify-between px-4 py-3.5 rounded-2xl text-base font-medium transition-all duration-300 ${
-                      mobileMenuOpen
-                        ? "opacity-100 translate-x-0"
-                        : "opacity-0 -translate-x-3"
+                    className={`flex items-center justify-between px-4 py-3.5 rounded-2xl text-base font-medium transition-opacity duration-500 ease-out ${
+                      mobileMenuOpen ? "opacity-100" : "opacity-0"
                     } ${
                       isActive
-                        ? "bg-brand-500 text-white shadow-md shadow-brand-500/20 font-semibold"
-                        : "bg-white text-gray-900 hover:bg-cream-200 border border-orange-100 shadow-sm"
+                        ? "bg-[#0F172A] text-white shadow-md font-semibold"
+                        : "bg-white text-[#0F172A] hover:bg-[#F1F5F9] border border-[#DCE3E1] shadow-2xs"
                     }`}
                   >
                     <span className="flex items-center gap-3.5">
@@ -630,7 +625,7 @@ export default function Header() {
                         className={`w-9 h-9 rounded-xl flex items-center justify-center ${
                           isActive
                             ? "bg-white/20 text-white"
-                            : "bg-brand-50 text-brand-500"
+                            : "bg-[#F1F5F9] text-[#0F172A]"
                         }`}
                       >
                         <Icon className="w-4.5 h-4.5" />
@@ -657,7 +652,7 @@ export default function Header() {
 
             {/* Bottom Account Card + Editorial Tagline */}
             <div className="space-y-3">
-              <div className="bg-gray-950 text-white rounded-2xl p-4 shadow-lg border border-gray-800 space-y-3">
+              <div className="bg-[#0F172A] text-white rounded-2xl p-4 shadow-lg border border-white/10 space-y-3">
                 <div className="flex items-center gap-3 pb-3 border-b border-gray-800">
                   <div className="w-10 h-10 rounded-full bg-brand-500 text-white flex items-center justify-center text-sm font-bold shrink-0">
                     {user.initial}
@@ -704,18 +699,18 @@ export default function Header() {
           role="dialog"
           aria-live="polite"
           aria-label="Officer clarification request"
-          className="fixed bottom-4 right-4 left-4 sm:left-auto sm:w-96 z-[70] rounded-2xl bg-white border border-amber-300 shadow-2xl p-4 space-y-3 animate-fadeIn"
+          className="fixed bottom-4 right-4 left-4 sm:left-auto sm:w-96 z-[70] rounded-2xl bg-white border border-[#DCE3E1] shadow-[0_20px_50px_-12px_rgba(15,23,42,0.25)] p-4 space-y-3 animate-fadeIn"
         >
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-amber-100 border border-amber-200 text-amber-800 flex items-center justify-center shrink-0">
+              <div className="w-9 h-9 rounded-xl bg-[#FFF7ED] border border-[#FED7AA] text-[#F97316] flex items-center justify-center shrink-0">
                 <MessageSquareMore className="w-4.5 h-4.5" />
               </div>
               <div>
-                <p className="text-[10px] font-mono uppercase tracking-wider font-bold text-amber-800">
+                <p className="text-[10px] font-mono uppercase tracking-wider font-bold text-[#F97316]">
                   Officer Needs More Details
                 </p>
-                <p className="text-xs font-bold text-gray-900">
+                <p className="text-xs font-bold text-[#0F172A]">
                   {leadInfoAlert.trackingRef}
                   {pendingInfoRequests.length > 1
                     ? ` (+${pendingInfoRequests.length - 1} more)`
@@ -727,14 +722,14 @@ export default function Header() {
               type="button"
               onClick={dismissInfoPopup}
               aria-label="Dismiss notification"
-              className="p-1 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors"
+              className="p-1 rounded-lg text-[#64748B] hover:text-[#0F172A] hover:bg-[#F1F5F9] transition-colors"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
 
-          <div className="rounded-xl bg-amber-50/90 border border-amber-200 px-3 py-2">
-            <p className="text-xs text-amber-950 font-medium line-clamp-3 leading-relaxed">
+          <div className="rounded-xl bg-[#F8FAFC] border border-[#DCE3E1] px-3 py-2">
+            <p className="text-xs text-[#0F172A] font-medium line-clamp-3 leading-relaxed">
               &ldquo;{leadInfoAlert.question}&rdquo;
             </p>
           </div>
@@ -751,7 +746,7 @@ export default function Header() {
               href={`/my-reports?reportId=${encodeURIComponent(leadInfoAlert.reportId)}`}
               prefetch={false}
               onClick={dismissInfoPopup}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#111827] hover:bg-black text-white text-xs font-semibold transition-colors"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#0F172A] hover:bg-[#1E293B] text-white text-xs font-semibold transition-colors"
             >
               <span>View &amp; Reply</span>
               <ArrowRight className="w-3.5 h-3.5 text-[#F97316]" />

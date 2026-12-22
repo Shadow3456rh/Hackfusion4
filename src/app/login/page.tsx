@@ -452,20 +452,20 @@ export default function LoginPage() {
   const pwChecks = validatePassword(signUpPassword).checks;
 
   return (
-    <div className="min-h-screen bg-cream-100 flex items-center justify-center p-4 sm:p-6 lg:p-10 relative overflow-hidden">
-      {/* Subtle warm radial accents */}
+    <div className="min-h-screen bg-[#F1F5F4] flex items-center justify-center p-4 sm:p-6 lg:p-10 relative overflow-hidden">
+      {/* Subtle Nordic radial accents */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -top-24 -left-24 w-96 h-96 rounded-full bg-brand-200/30 blur-3xl"
+        className="pointer-events-none absolute -top-24 -left-24 w-96 h-96 rounded-full bg-[#0F172A]/10 blur-3xl"
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -bottom-24 -right-24 w-96 h-96 rounded-full bg-amber-200/30 blur-3xl"
+        className="pointer-events-none absolute -bottom-24 -right-24 w-96 h-96 rounded-full bg-brand-200/25 blur-3xl"
       />
 
-      <div className="relative z-10 w-full max-w-5xl bg-white rounded-[2rem] shadow-drawer border border-orange-100/90 overflow-hidden grid grid-cols-1 lg:grid-cols-12">
+      <div className="relative z-10 w-full max-w-5xl bg-white rounded-[2rem] shadow-drawer border border-[#DCE3E1] overflow-hidden grid grid-cols-1 lg:grid-cols-12">
         {/* LEFT PANEL: Editorial Brand & Visual Showcase */}
-        <div className="lg:col-span-6 bg-gradient-to-br from-cream-200 via-cream-100 to-orange-50/80 p-8 sm:p-10 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-orange-100">
+        <div className="lg:col-span-6 bg-gradient-to-br from-[#F1F5F4] via-[#FAFCFB] to-[#F1F5F9] p-8 sm:p-10 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-[#DCE3E1]">
           <div className="space-y-6">
             <div className="flex items-center justify-between">
               <Link href="/" className="inline-flex">
@@ -496,30 +496,30 @@ export default function LoginPage() {
 
           <div className="my-6 flex justify-center">
             <Image
-              src="/images/hero-civic.webp"
+              src="/images/hero-civic-hub.webp"
               alt="Civitas Lens neighbourhood voice reporting"
-              width={480}
-              height={320}
+              width={985}
+              height={1024}
               className="w-full max-w-[340px] h-auto object-contain drop-shadow-sm"
             />
           </div>
 
           <div className="grid grid-cols-3 gap-2.5 pt-2">
-            <div className="bg-white/85 backdrop-blur-sm rounded-xl p-2.5 border border-orange-100 text-center">
-              <Mic className="w-4 h-4 text-brand-500 mx-auto mb-1" />
-              <p className="text-[11px] font-semibold text-gray-800">
+            <div className="bg-white/90 backdrop-blur-sm rounded-xl p-2.5 border border-[#DCE3E1] text-center">
+              <Mic className="w-4 h-4 text-[#F97316] mx-auto mb-1" />
+              <p className="text-[11px] font-semibold text-[#0F172A]">
                 Auto-Detect
               </p>
             </div>
-            <div className="bg-white/85 backdrop-blur-sm rounded-xl p-2.5 border border-orange-100 text-center">
-              <Sparkles className="w-4 h-4 text-brand-500 mx-auto mb-1" />
-              <p className="text-[11px] font-semibold text-gray-800">
+            <div className="bg-white/90 backdrop-blur-sm rounded-xl p-2.5 border border-[#DCE3E1] text-center">
+              <Sparkles className="w-4 h-4 text-[#334155] mx-auto mb-1" />
+              <p className="text-[11px] font-semibold text-[#0F172A]">
                 Tone Preserved
               </p>
             </div>
-            <div className="bg-white/85 backdrop-blur-sm rounded-xl p-2.5 border border-orange-100 text-center">
-              <Layers className="w-4 h-4 text-brand-500 mx-auto mb-1" />
-              <p className="text-[11px] font-semibold text-gray-800">
+            <div className="bg-white/90 backdrop-blur-sm rounded-xl p-2.5 border border-[#DCE3E1] text-center">
+              <Layers className="w-4 h-4 text-[#0F172A] mx-auto mb-1" />
+              <p className="text-[11px] font-semibold text-[#0F172A]">
                 150m Clusters
               </p>
             </div>
