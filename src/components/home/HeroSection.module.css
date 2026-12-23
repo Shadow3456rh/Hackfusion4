@@ -1,0 +1,229 @@
+/* Scoped Hero Section animations — isolated from global styles */
+
+@keyframes heroRiseIn {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes heroDioramaReveal {
+  from {
+    opacity: 0;
+    transform: translateY(22px) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes heroLineExpand {
+  from {
+    opacity: 0;
+    transform: scaleX(0);
+  }
+  to {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+}
+
+@keyframes heroMicFloat {
+  0%,
+  100% {
+    transform: translate(-50%, 0px);
+  }
+  50% {
+    transform: translate(-50%, -6px);
+  }
+}
+
+@keyframes heroWavePulse {
+  0% {
+    opacity: 0.55;
+    transform: scale(0.86);
+  }
+  70% {
+    opacity: 0.14;
+    transform: scale(1.62);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.85);
+  }
+}
+
+@keyframes heroArcPulse {
+  0%,
+  100% {
+    opacity: 0.42;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1.04);
+  }
+}
+
+@keyframes heroMicGlow {
+  0%,
+  100% {
+    opacity: 0.58;
+    transform: translate(-50%, -50%) scale(0.95);
+  }
+  50% {
+    opacity: 0.9;
+    transform: translate(-50%, -50%) scale(1.06);
+  }
+}
+
+@keyframes heroPinFloatA {
+  0%,
+  100% {
+    transform: translate(-50%, 0px);
+  }
+  50% {
+    transform: translate(-50%, -5px);
+  }
+}
+
+@keyframes heroPinFloatB {
+  0%,
+  100% {
+    transform: translate(-50%, 0px);
+  }
+  50% {
+    transform: translate(-50%, -6px);
+  }
+}
+
+@keyframes heroOrbitDash {
+  to {
+    stroke-dashoffset: -48;
+  }
+}
+
+@keyframes heroSkylineDrift {
+  0%,
+  100% {
+    transform: translateX(0px);
+  }
+  50% {
+    transform: translateX(-10px);
+  }
+}
+
+/* Entrance classes */
+.reveal {
+  opacity: 0;
+  animation: heroRiseIn 0.72s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.delay1 {
+  animation-delay: 0.05s;
+}
+.delay2 {
+  animation-delay: 0.12s;
+}
+.delay3 {
+  animation-delay: 0.2s;
+}
+.delay4 {
+  animation-delay: 0.28s;
+}
+.delay5 {
+  animation-delay: 0.36s;
+}
+.delay6 {
+  animation-delay: 0.46s;
+}
+
+.dioramaReveal {
+  opacity: 0;
+  animation: heroDioramaReveal 0.85s cubic-bezier(0.16, 1, 0.3, 1) 0.18s forwards;
+}
+
+.dividerExpand {
+  transform-origin: left center;
+  animation: heroLineExpand 0.9s cubic-bezier(0.16, 1, 0.3, 1) 0.55s both;
+}
+
+/* Continuous ambient animations */
+.micFloat {
+  animation: heroMicFloat 5.2s ease-in-out infinite;
+}
+
+.waveRing {
+  animation: heroWavePulse 3.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.waveRingDelay1 {
+  animation-delay: 1.06s;
+}
+
+.waveRingDelay2 {
+  animation-delay: 2.12s;
+}
+
+.micArcLeft {
+  transform-origin: right center;
+  animation: heroArcPulse 2.4s ease-in-out infinite;
+}
+
+.micArcRight {
+  transform-origin: left center;
+  animation: heroArcPulse 2.4s ease-in-out infinite;
+}
+
+.micGlow {
+  animation: heroMicGlow 5s ease-in-out infinite;
+}
+
+.pinFloatLeft {
+  animation: heroPinFloatA 4.6s ease-in-out infinite;
+}
+
+.pinFloatRight {
+  animation: heroPinFloatB 5.1s ease-in-out 0.6s infinite;
+}
+
+.orbitPath {
+  animation: heroOrbitDash 14s linear infinite;
+}
+
+.skylineDrift {
+  animation: heroSkylineDrift 18s ease-in-out infinite;
+}
+
+/* Subtle architectural grain texture */
+.heroTexture {
+  background-image: radial-gradient(rgba(11, 21, 37, 0.04) 0.75px, transparent 0.75px);
+  background-size: 20px 20px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reveal,
+  .dioramaReveal,
+  .dividerExpand {
+    opacity: 1 !important;
+    transform: none !important;
+    animation: none !important;
+  }
+
+  .micFloat,
+  .waveRing,
+  .micArcLeft,
+  .micArcRight,
+  .micGlow,
+  .pinFloatLeft,
+  .pinFloatRight,
+  .orbitPath,
+  .skylineDrift {
+    animation: none !important;
+  }
+}
