@@ -10,10 +10,10 @@ import {
   MapPin,
   ArrowRight,
   ArrowUp,
+  ArrowUpRight,
   AudioWaveform,
   Layers,
   Globe,
-  Play,
   CheckCircle2,
   Check,
   X,
@@ -27,24 +27,8 @@ import {
   Droplets,
 } from "lucide-react";
 import Header from "@/components/layout/Header";
+import { HeroSection, FooterCitySkyline } from "@/components/home/HeroSection";
 import { CivitasLogo } from "@/components/ui/CivitasLogo";
-
-function HeroCivicIllustration() {
-  return (
-    <div className="relative flex items-center justify-center -my-4 lg:-my-6">
-      <div className="animate-float w-full flex justify-center">
-        <Image
-          src="/images/hero-civic-hub.webp"
-          alt="Civitas Lens isometric city illustration showing voice-first civic grievance reporting"
-          width={985}
-          height={1024}
-          priority
-          className="relative w-full max-w-[360px] sm:max-w-[420px] lg:max-w-[500px] xl:max-w-[540px] h-auto object-contain drop-shadow-sm select-none"
-        />
-      </div>
-    </div>
-  );
-}
 
 const howItWorksSteps = [
   {
@@ -81,25 +65,8 @@ export default function HomePage() {
   const processSectionRef = useRef<HTMLDivElement | null>(null);
   const [impactLevel, setImpactLevel] = useState<1 | 2 | 3>(1);
   const [isImpactPaused, setIsImpactPaused] = useState<boolean>(false);
-  const [heroParallax, setHeroParallax] = useState<number>(0);
-  const [heroLangIdx, setHeroLangIdx] = useState<number>(0);
-
-  const HERO_LANG_PROMPTS = [
-    { native: "हिंदी में बोलें", label: "Hindi" },
-    { native: "मराठीत बोला", label: "Marathi" },
-    { native: "தமிழில் பேசுங்கள்", label: "Tamil" },
-    { native: "বাংলায় বলুন", label: "Bengali" },
-    { native: "Speak naturally", label: "English" },
-  ];
 
   const [footerWaveIdx, setFooterWaveIdx] = useState<number | null>(null);
-
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setHeroLangIdx((prev) => (prev + 1) % 5);
-    }, 2600);
-    return () => clearInterval(timer);
-  }, []);
 
   const scrollToProcessStep = (stepId: number) => {
     setActiveStep(stepId);
@@ -134,9 +101,6 @@ export default function HomePage() {
     const els = Array.from(document.querySelectorAll<HTMLElement>("[data-reveal]"));
 
     const checkScroll = () => {
-      // Subtle hero parallax while scrolling (0 to ~36px)
-      setHeroParallax(Math.min(40, Math.round(window.scrollY * 0.08)));
-
       // Lock & advance desktop #process steps on scroll
       if (window.innerWidth >= 1024 && processSectionRef.current) {
         const pRect = processSectionRef.current.getBoundingClientRect();
@@ -226,128 +190,40 @@ export default function HomePage() {
     <>
       <Header />
       <main className="min-h-screen bg-[#F1F5F4] bg-watermark relative overflow-x-clip">
-        {/* Hero Section */}
-        <section id="hero" className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 pb-12 sm:pt-6 sm:pb-16 lg:pt-4 lg:pb-16">
-          <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-center">
-            {/* Left Column: Copy, CTAs, Social Proof */}
-            <div className="lg:col-span-6 space-y-6 sm:space-y-7">
-              <h1 className="font-heading text-4xl sm:text-5xl lg:text-[3.6rem] font-extrabold tracking-tight text-[#0F172A] leading-[1.08]">
-                Where every voice{" "}
-                <span className="block sm:inline text-[#F97316] italic font-extrabold">
-                  shapes the city.
-                </span>
-              </h1>
-
-              <p className="font-body text-base sm:text-lg text-[#475569] leading-relaxed max-w-xl">
-                Report local civic issues in your preferred language — simply by
-                speaking naturally.
-              </p>
-
-              {/* Mobile-only Hero Image between subheading and buttons */}
-              <div className="lg:hidden py-1 w-full max-w-[440px] sm:max-w-[540px] mx-auto">
-                <HeroCivicIllustration />
-              </div>
-
-              {/* CTA Buttons + Subtle Multilingual Voice Pill */}
-              <div className="flex flex-wrap items-center gap-3 pt-1">
-                <Link
-                  href="/report"
-                  prefetch={false}
-                  className="btn-primary group px-6 py-3.5 text-sm sm:text-base rounded-full shadow-sm hover:shadow-md hover:-translate-y-0.5"
-                >
-                  <Mic className="w-4.5 h-4.5 text-[#F97316] transition-transform duration-200 group-hover:scale-110" />
-                  <span>Report an Issue</span>
-                  <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-1" />
-                </Link>
-
-                <a
-                  href="#process"
-                  className="inline-flex items-center gap-2 px-5 py-3.5 rounded-full bg-white hover:bg-[#FAFCFB] border border-[#DCE3E1] text-sm font-semibold text-[#0F172A] shadow-2xs transition-all"
-                >
-                  <span className="w-5 h-5 rounded-full bg-[#F1F5F9] text-[#0F172A] flex items-center justify-center">
-                    <Play className="w-2.5 h-2.5 fill-current ml-0.5" />
-                  </span>
-                  <span>Watch How It Works</span>
-                </a>
-              </div>
-
-              {/* Subtle Multilingual Voice Preview */}
-              <div className="flex flex-wrap items-center gap-3 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setHeroLangIdx((prev) => (prev + 1) % HERO_LANG_PROMPTS.length)}
-                  title="Click to preview supported Indian languages"
-                  className="inline-flex items-center gap-2.5 px-3.5 py-2 rounded-full bg-white/90 hover:bg-white border border-[#DCE3E1] text-xs text-[#475569] shadow-2xs transition-all cursor-pointer select-none"
-                >
-                  <span className="inline-flex items-center gap-[2.5px] h-3.5" aria-hidden="true">
-                    <span className="w-[2.5px] h-2 rounded-full bg-[#334155] animate-voice-wave" />
-                    <span
-                      className="w-[2.5px] h-3.5 rounded-full bg-[#F97316] animate-voice-wave"
-                      style={{ animationDelay: "150ms" }}
-                    />
-                    <span
-                      className="w-[2.5px] h-2.5 rounded-full bg-[#0F172A] animate-voice-wave"
-                      style={{ animationDelay: "300ms" }}
-                    />
-                    <span
-                      className="w-[2.5px] h-2 rounded-full bg-[#334155] animate-voice-wave"
-                      style={{ animationDelay: "450ms" }}
-                    />
-                  </span>
-                  <span key={heroLangIdx} className="font-medium text-[#0F172A] animate-fade-slide">
-                    &ldquo;{HERO_LANG_PROMPTS[heroLangIdx].native}&rdquo;
-                  </span>
-                  <span className="text-[10px] font-mono uppercase tracking-wider text-[#475569]">
-                    {HERO_LANG_PROMPTS[heroLangIdx].label}
-                  </span>
-                </button>
-                <span className="text-xs text-[#475569]">
-                  Auto-detect across all Indian languages
-                </span>
-              </div>
-            </div>
-
-            {/* Right Column: Theme Civic Illustration with subtle scroll parallax (Desktop) */}
-            <div
-              className="hidden lg:block lg:col-span-6 transition-transform duration-150 ease-out"
-              style={{ transform: `translateY(${heroParallax}px)` }}
-            >
-              <HeroCivicIllustration />
-            </div>
-          </div>
-        </section>
+        {/* Redesigned Editorial Architectural Hero */}
+        <HeroSection />
 
         {/* 4-Card Quick Features + 2-Card Split Showcase (Reference Layout) */}
-        <section className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-10 space-y-6">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <section className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-12 pb-10 space-y-6">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
             {[
               {
+                index: "01",
                 href: "/report",
                 title: "Speak in Any Language",
-                desc: "Report in your language or code-mixed Hinglish.",
                 icon: Mic,
-                iconBg: "bg-[#F1F5F9] text-[#0F172A]",
+                accentHover: "group-hover:bg-[#0B1525] group-hover:text-[#FF6500] group-hover:border-[#0B1525]",
               },
               {
+                index: "02",
                 href: "/my-reports",
                 title: "Track Your Grievance",
-                desc: "Get real-time updates on your complaint.",
                 icon: MapPin,
-                iconBg: "bg-[#ECFDF5] text-[#059669]",
+                accentHover: "group-hover:bg-[#0B1525] group-hover:text-[#16A34A] group-hover:border-[#0B1525]",
               },
               {
+                index: "03",
                 href: "#process",
                 title: "Faster Resolution",
-                desc: "Help your city become better, together.",
                 icon: Zap,
-                iconBg: "bg-[#FFF7ED] text-[#F97316]",
+                accentHover: "group-hover:bg-[#0B1525] group-hover:text-[#FF6500] group-hover:border-[#0B1525]",
               },
               {
+                index: "04",
                 href: "#impact",
                 title: "Be a Responsible Citizen",
-                desc: "Together for a cleaner, greener city.",
                 icon: ShieldCheck,
-                iconBg: "bg-[#F1F5F9] text-[#334155]",
+                accentHover: "group-hover:bg-[#0B1525] group-hover:text-[#16A34A] group-hover:border-[#0B1525]",
               },
             ].map((card) => {
               const Icon = card.icon;
@@ -355,24 +231,40 @@ export default function HomePage() {
                 <Link
                   key={card.title}
                   href={card.href}
-                  className="group bg-white rounded-2xl border border-[#DCE3E1] p-4 sm:p-5 shadow-2xs hover:shadow-card-hover hover:-translate-y-0.5 transition-all flex items-center justify-between gap-3"
+                  className="group relative bg-white rounded-2xl border border-[#DCE6EA] hover:border-[#0B1525]/80 p-4 sm:px-5 sm:py-4 shadow-[0_6px_20px_-14px_rgba(11,21,37,0.2)] hover:shadow-[0_14px_28px_-14px_rgba(11,21,37,0.28)] hover:-translate-y-0.5 transition-all duration-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 sm:gap-3"
                 >
-                  <div className="flex items-center gap-3.5 min-w-0">
+                  {/* Top row on mobile (Icon + ArrowUpRight) / Left lockup on desktop */}
+                  <div className="flex items-center justify-between sm:justify-start gap-3 w-full sm:w-auto min-w-0">
                     <span
-                      className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 ${card.iconBg}`}
+                      className={`w-10 h-10 rounded-xl bg-[#EDF3F4] border border-[#DCE6EA] text-[#0B1525] flex items-center justify-center shrink-0 transition-all duration-200 ${card.accentHover}`}
                     >
-                      <Icon className="w-5 h-5" />
+                      <Icon className="w-[18px] h-[18px]" strokeWidth={2.1} />
                     </span>
-                    <div className="min-w-0">
-                      <h3 className="text-sm font-bold text-[#0F172A] leading-snug">
+
+                    <ArrowUpRight className="w-4 h-4 sm:hidden text-[#94A3B8] group-hover:text-[#FF6500] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all shrink-0" />
+
+                    <div className="hidden sm:block min-w-0">
+                      <span className="block font-mono text-[10px] tracking-[0.16em] text-[#94A3B8] leading-none mb-1">
+                        {card.index}
+                      </span>
+                      <h3 className="text-[13px] xl:text-sm font-bold text-[#0B1525] tracking-[-0.015em] leading-tight">
                         {card.title}
                       </h3>
-                      <p className="text-xs text-[#475569] mt-0.5 line-clamp-2">
-                        {card.desc}
-                      </p>
                     </div>
                   </div>
-                  <ArrowRight className="w-4 h-4 text-[#475569] group-hover:text-[#0F172A] group-hover:translate-x-0.5 transition-all shrink-0" />
+
+                  {/* Mobile-only bottom title block */}
+                  <div className="sm:hidden space-y-1 min-w-0">
+                    <span className="block font-mono text-[9.5px] tracking-[0.18em] text-[#94A3B8] leading-none">
+                      {card.index}
+                    </span>
+                    <h3 className="text-[13px] font-bold text-[#0B1525] tracking-[-0.015em] leading-snug">
+                      {card.title}
+                    </h3>
+                  </div>
+
+                  {/* Desktop-only diagonal arrow */}
+                  <ArrowUpRight className="hidden sm:block w-4 h-4 text-[#94A3B8] group-hover:text-[#FF6500] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all shrink-0" />
                 </Link>
               );
             })}
@@ -380,86 +272,171 @@ export default function HomePage() {
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             {/* Left Split Card: Report Issues Like */}
-            <div className="lg:col-span-6 bg-white rounded-3xl border border-[#DCE3E1] p-6 sm:p-8 shadow-2xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
-              <div className="space-y-3 max-w-sm">
-                <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#475569]">
-                  <span className="w-4 h-0.5 bg-[#F97316] rounded-full" />
-                  <span>Report Issues Like...</span>
+            <div className="lg:col-span-6 bg-white rounded-3xl border border-[#DCE3E1] p-6 sm:p-8 shadow-2xs flex flex-col justify-between gap-6">
+              <div className="space-y-2.5">
+                <div className="inline-flex items-center gap-2.5">
+                  <span className="w-5 h-[2.5px] rounded-full bg-[#FF6500]" aria-hidden="true" />
+                  <span className="text-[10.5px] font-semibold uppercase tracking-[0.22em] text-[#475569]">
+                    Report Issues Like...
+                  </span>
                 </div>
-                <h2 className="font-heading text-2xl sm:text-3xl font-extrabold text-[#0F172A] leading-tight">
+                <h2 className="font-heading text-2xl sm:text-[1.75rem] font-extrabold text-[#0B1525] tracking-[-0.03em] leading-[1.12]">
                   Garbage, Potholes, Drains &amp; More
                 </h2>
-                <p className="text-xs sm:text-sm text-[#475569] leading-relaxed">
+                <p className="text-xs sm:text-sm text-[#475569] leading-relaxed max-w-md">
                   From potholes to street lights — no issue is too small when it comes to your city.
                 </p>
-                <div className="pt-1">
-                  <Link
-                    href="/report"
-                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#0F172A] hover:bg-[#1E293B] text-white text-xs font-semibold transition-colors"
-                  >
-                    <span>Report This Issue</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </Link>
-                </div>
               </div>
 
-              <div className="flex items-center gap-3 self-center sm:self-auto shrink-0">
-                <div className="w-16 h-16 rounded-2xl bg-[#F1F5F9] border border-[#CBD5E1] flex items-center justify-center text-[#0F172A] -rotate-3 shadow-2xs">
-                  <Trash2 className="w-7 h-7" />
-                </div>
-                <div className="w-16 h-16 rounded-2xl bg-[#F1F5F4] border border-[#DCE3E1] flex items-center justify-center text-[#0F172A] translate-y-1 shadow-2xs">
-                  <MapPin className="w-7 h-7 text-[#334155]" />
-                </div>
-                <div className="w-16 h-16 rounded-2xl bg-[#FFF7ED] border border-[#FED7AA] flex items-center justify-center text-[#F97316] rotate-3 shadow-2xs">
-                  <Droplets className="w-7 h-7" />
-                </div>
+              <div className="grid grid-cols-2 gap-3">
+                {[
+                  {
+                    icon: Trash2,
+                    label: "Waste & Garbage",
+                    code: "01",
+                    tone: "bg-[#F1F5F4] border-[#DCE3E1] text-[#0B1525]",
+                  },
+                  {
+                    icon: MapPin,
+                    label: "Roads & Potholes",
+                    code: "02",
+                    tone: "bg-[#F1F5F4] border-[#DCE3E1] text-[#0B1525]",
+                  },
+                  {
+                    icon: Droplets,
+                    label: "Water & Drains",
+                    code: "03",
+                    tone: "bg-[#FFF7ED] border-[#FED7AA] text-[#FF6500]",
+                  },
+                  {
+                    icon: Layers,
+                    label: "More",
+                    code: "04",
+                    tone: "bg-[#ECFDF5] border-[#BBF7D0] text-[#16A34A]",
+                  },
+                ].map((cat) => {
+                  const CatIcon = cat.icon;
+                  return (
+                    <Link
+                      key={cat.label}
+                      href="/report"
+                      className="group rounded-2xl border border-[#DCE3E1] bg-[#EDF3F4]/45 hover:bg-white hover:border-[#0B1525]/25 px-3.5 py-3 flex items-center gap-3 transition-all duration-200"
+                    >
+                      <span
+                        className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${cat.tone}`}
+                      >
+                        <CatIcon className="w-[18px] h-[18px]" strokeWidth={2.1} />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <span className="block font-mono text-[9.5px] tracking-[0.16em] text-[#94A3B8] leading-none">
+                          {cat.code}
+                        </span>
+                        <span className="block text-xs sm:text-[13px] font-bold text-[#0B1525] leading-snug mt-0.5 truncate">
+                          {cat.label}
+                        </span>
+                      </div>
+                    </Link>
+                  );
+                })}
+              </div>
+
+              <div className="pt-4 border-t border-[#DCE3E1]/80 flex items-center justify-between gap-4">
+                <Link
+                  href="/report"
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#0B1525] hover:bg-[#1E293B] text-white text-xs font-semibold transition-colors"
+                >
+                  <span>Report This Issue</span>
+                  <ArrowRight className="w-3.5 h-3.5 text-[#FF6500]" />
+                </Link>
+                <span className="hidden sm:inline-block font-mono text-[10px] uppercase tracking-[0.16em] text-[#64748B]">
+                  Voice · Text · Photo
+                </span>
               </div>
             </div>
 
-            {/* Right Split Card: Citizen Safeguards (unique info not shown elsewhere) */}
-            <div className="lg:col-span-6 rounded-3xl bg-[#0F172A] text-white p-6 sm:p-8 border border-white/10 shadow-md flex flex-col justify-between gap-5">
-              <div className="space-y-2">
-                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 border border-white/15 text-xs font-medium text-[#E2E8F0]">
-                  <span className="w-2 h-2 rounded-full bg-[#059669]" />
-                  <span>Built-In Safeguards</span>
+            {/* Right Split Card: Architectural Citizen Safeguards */}
+            <div className="lg:col-span-6 relative overflow-hidden rounded-3xl bg-[#0B1525] text-white p-6 sm:p-8 border border-white/10 shadow-[0_20px_50px_-20px_rgba(11,21,37,0.55)] flex flex-col justify-between gap-6">
+              {/* Subtle Architectural Dot Grid Texture */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 opacity-[0.14]"
+                style={{
+                  backgroundImage:
+                    "radial-gradient(rgba(255,255,255,0.45) 0.75px, transparent 0.75px)",
+                  backgroundSize: "18px 18px",
+                }}
+              />
+
+              {/* Header */}
+              <div className="relative z-10 flex items-start justify-between gap-4">
+                <div className="space-y-2.5">
+                  <div className="inline-flex items-center gap-2.5">
+                    <span className="w-5 h-[2.5px] rounded-full bg-[#FF6500]" aria-hidden="true" />
+                    <span className="text-[10.5px] font-semibold uppercase tracking-[0.22em] text-[#94A3B8]">
+                      Built-In Safeguards
+                    </span>
+                  </div>
+                  <h2 className="font-heading text-2xl sm:text-[1.75rem] font-extrabold text-white tracking-[-0.03em] leading-[1.1]">
+                    Private, two-way &amp;{" "}
+                    <span className="italic font-extrabold text-[#FF6500]">
+                      accountable.
+                    </span>
+                  </h2>
                 </div>
-                <h2 className="font-heading text-xl sm:text-2xl font-bold text-white tracking-tight">
-                  Private, two-way &amp; accountable.
-                </h2>
+
+                <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#16A34A]/15 border border-[#16A34A]/35 text-[10px] font-mono font-semibold uppercase tracking-wider text-[#4ADE80] shrink-0">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#16A34A] animate-pulse" />
+                  Protected
+                </span>
               </div>
 
-              <div className="divide-y divide-white/10">
+              {/* Connected Vertical Safeguards Rail */}
+              <div className="relative z-10 space-y-2">
+                {/* Connecting vertical dotted line behind nodes */}
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-[29px] top-7 bottom-7 w-px border-l border-dashed border-white/20"
+                />
+
                 {[
                   {
                     icon: ShieldCheck,
+                    tag: "MASKED",
                     title: "Masked Identity & Sensitive Review",
-                    detail: "Contact details stay masked; sensitive reports always route to human review.",
+                    detail: "Protected categories mask contact info; sensitive cases go to human review.",
                   },
                   {
                     icon: MessageSquare,
+                    tag: "2-WAY",
                     title: "Direct Officer Clarifications",
-                    detail: "Reply right inside your report thread if municipal teams need extra details.",
+                    detail: "Reply in-thread if officers request more details.",
                   },
                   {
                     icon: Radio,
+                    tag: "REOPEN",
                     title: "Dispute & Reopen Guarantee",
-                    detail: "If field work isn't resolved properly, dispute and reopen with one tap.",
+                    detail: "Dispute unresolved work to reopen it for human review.",
                   },
                 ].map((item) => {
                   const ItemIcon = item.icon;
                   return (
                     <div
                       key={item.title}
-                      className="py-3 first:pt-1 last:pb-1 flex items-start gap-3.5"
+                      className="relative rounded-2xl px-3 py-3 border border-white/[0.06] bg-white/[0.03] flex items-start gap-3.5"
                     >
-                      <span className="w-8 h-8 rounded-xl bg-white/[0.07] border border-white/10 flex items-center justify-center shrink-0 text-[#F97316] mt-0.5">
-                        <ItemIcon className="w-4 h-4" />
+                      <span className="relative z-10 w-9 h-9 rounded-xl bg-[#132238] border border-white/15 flex items-center justify-center shrink-0 text-[#FF6500] shadow-xs mt-0.5">
+                        <ItemIcon className="w-4 h-4" strokeWidth={2.2} />
                       </span>
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-white leading-snug">
-                          {item.title}
-                        </p>
-                        <p className="text-xs text-[#94A3B8] mt-0.5 leading-relaxed">
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-sm font-bold text-white leading-snug tracking-[-0.01em]">
+                            {item.title}
+                          </p>
+                          <span className="hidden sm:inline-flex font-mono text-[9.5px] font-semibold tracking-[0.12em] px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/10 text-[#CBD5E1] shrink-0">
+                            {item.tag}
+                          </span>
+                        </div>
+                        <p className="text-xs text-[#94A3B8] mt-1 leading-relaxed">
                           {item.detail}
                         </p>
                       </div>
@@ -918,8 +895,8 @@ export default function HomePage() {
         </section>
 
         {/* Minimal Relevant Footer with Interactive Visualizer, Scroll-to-Top & Big Wordmark */}
-        <footer className="relative z-10 bg-[#0F172A] text-[#CBD5E1] mt-4">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 pb-6 space-y-6">
+        <footer className="relative z-10 bg-[#0F172A] text-[#CBD5E1] mt-4 overflow-hidden">
+          <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-16 sm:pt-20 pb-4 space-y-6">
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-6 gap-y-8">
               <div className="col-span-2 sm:col-span-1 space-y-3">
                 <div className="flex items-center justify-between gap-3">
@@ -1059,13 +1036,19 @@ export default function HomePage() {
               <p>© {new Date().getFullYear()} Civitas Lens. All rights reserved.</p>
               <p className="italic text-[#CBD5E1] text-right">Where every voice shapes the city.</p>
             </div>
+          </div>
 
-            {/* Oversized Editorial Footer Wordmark */}
-            <div className="pt-1 w-full overflow-hidden select-none" aria-hidden="true">
-              <p className="w-full font-heading font-extrabold tracking-[-0.02em] text-center leading-[0.88] whitespace-nowrap text-[clamp(2.5rem,13.4vw,10.5rem)]">
-                <span className="text-white/15">CIVITAS </span>
-                <span className="text-[#F97316]/35">LENS</span>
-              </p>
+          {/* Footer Wordmark with Full-Bleed Skyline Strictly Below (same height as big text) */}
+          <div
+            className="w-full overflow-hidden select-none pt-8 sm:pt-10 flex flex-col items-center"
+            aria-hidden="true"
+          >
+            <p className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full font-heading font-extrabold tracking-[-0.02em] text-center leading-[0.88] whitespace-nowrap text-[clamp(2.5rem,13.2vw,10.5rem)]">
+              <span className="text-white/15">CIVITAS </span>
+              <span className="text-[#F97316]/35">LENS</span>
+            </p>
+            <div className="mt-6 sm:mt-8 lg:mt-10 w-full h-[clamp(2.5rem,13.2vw,10.5rem)]">
+              <FooterCitySkyline />
             </div>
           </div>
         </footer>
