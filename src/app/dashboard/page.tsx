@@ -84,6 +84,13 @@ const MapTooltip = dynamic(
   () => import("react-leaflet").then((m) => m.Tooltip),
   { ssr: false }
 );
+const MapHoverAnchor = dynamic(
+  () =>
+    import("@/components/dashboard/MapHoverAnchor").then(
+      (m) => m.MapHoverAnchor
+    ),
+  { ssr: false }
+);
 
 // ============================================
 // Types
@@ -579,6 +586,35 @@ export default function AuthorityDashboardPage() {
   const [mapStatusFilter, setMapStatusFilter] = useState<string>("ALL");
   const [mapSeverityFilter, setMapSeverityFilter] = useState<string>("ALL");
   const [mapClusterMode, setMapClusterMode] = useState<"ALL" | "MULTI" | "SINGLE">("ALL");
+  const [hoveredMapItem, setHoveredMapItem] = useState<
+    | {
+        id: string;
+        kind: "cluster";
+        incident: IncidentItem;
+        lat: number;
+        lng: number;
+        radius: number;
+      }
+    | {
+        id: string;
+        kind: "report";
+        report: ReportItem;
+        lat: number;
+        lng: number;
+        radius: number;
+      }
+    | null
+  >(null);
+  const [hoveredMapCoords, setHoveredMapCoords] = useState<{
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  } | null>(null);
+  const clearHoveredMapItem = useCallback(() => {
+    setHoveredMapItem(null);
+    setHoveredMapCoords(null);
+  }, []);
 
   // Drawer collapsible sections
   const [drawerLocationOpen, setDrawerLocationOpen] = useState(true);
@@ -3502,6 +3538,12 @@ export default function AuthorityDashboardPage() {
                         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
                         url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
                       />
+                      <MapHoverAnchor
+                        lat={hoveredMapItem?.lat ?? null}
+                        lng={hoveredMapItem?.lng ?? null}
+                        onPointChange={setHoveredMapCoords}
+                        onClear={clearHoveredMapItem}
+                      />
                       {filteredMapIncidents.map((inc) => {
                         const sev = getSeverityMeta(inc.maxSeverity);
                         const isMultiCluster = inc.reportCount > 1;
@@ -3531,6 +3573,21 @@ export default function AuthorityDashboardPage() {
                                     fillColor: sev.hex,
                                     fillOpacity: 0.28,
                                     weight: 2.5,
+                                  }}
+                                  eventHandlers={{
+                                    mouseover: () =>
+                                      setHoveredMapItem({
+                                        id: `cluster:${inc.id}`,
+                                        kind: "cluster",
+                                        incident: inc,
+                                        lat: inc.centroidLat,
+                                        lng: inc.centroidLng,
+                                        radius: clusterRadius,
+                                      }),
+                                    mouseout: () =>
+                                      setHoveredMapItem((prev) =>
+                                        prev?.id === `cluster:${inc.id}` ? null : prev
+                                      ),
                                   }}
                                 >
                                 <MapTooltip
@@ -3595,17 +3652,33 @@ export default function AuthorityDashboardPage() {
                               const ptLat = baseLat + Math.sin(angle) * offset;
                               const ptLng = baseLng + Math.cos(angle) * offset;
                               const repSev = getSeverityMeta(rep.severity);
+                              const dotRadius = isMultiCluster ? 5.5 : 7.5;
 
                               return (
                                 <CircleMarker
                                   key={rep.id}
                                   center={[ptLat, ptLng]}
-                                  radius={isMultiCluster ? 5.5 : 7.5}
+                                  radius={dotRadius}
                                   pathOptions={{
                                     color: "#ffffff",
                                     fillColor: repSev.hex,
                                     fillOpacity: 0.92,
                                     weight: 2,
+                                  }}
+                                  eventHandlers={{
+                                    mouseover: () =>
+                                      setHoveredMapItem({
+                                        id: `report:${rep.id}`,
+                                        kind: "report",
+                                        report: rep,
+                                        lat: ptLat,
+                                        lng: ptLng,
+                                        radius: dotRadius,
+                                      }),
+                                    mouseout: () =>
+                                      setHoveredMapItem((prev) =>
+                                        prev?.id === `report:${rep.id}` ? null : prev
+                                      ),
                                   }}
                                 >
                                   <Popup>
@@ -3649,6 +3722,152 @@ export default function AuthorityDashboardPage() {
                         );
                       })}
                     </MapContainer>
+
+                    {/* Hover Preview Card positioned cleanly beside hovered dot or cluster */}
+                    {hoveredMapItem &&
+                      hoveredMapCoords &&
+                      (() => {
+                        const cardWidth = 256;
+                        const estHeight = 258;
+                        const gap = hoveredMapItem.radius + 14;
+                        const preferRight =
+                          hoveredMapCoords.x + gap + cardWidth <=
+                          hoveredMapCoords.width - 10;
+                        const left = preferRight
+                          ? hoveredMapCoords.x + gap
+                          : Math.max(10, hoveredMapCoords.x - gap - cardWidth);
+                        const top = Math.max(
+                          10,
+                          Math.min(
+                            hoveredMapCoords.height - estHeight - 10,
+                            hoveredMapCoords.y - estHeight / 2
+                          )
+                        );
+
+                        const isCluster = hoveredMapItem.kind === "cluster";
+                        const inc = isCluster ? hoveredMapItem.incident : null;
+                        const rep = !isCluster ? hoveredMapItem.report : null;
+
+                        const photos = isCluster
+                          ? Array.from(
+                              new Set(
+                                inc!.reports.flatMap((r) =>
+                                  Array.isArray(r.photoUrls) ? r.photoUrls : []
+                                )
+                              )
+                            ).filter(Boolean)
+                          : Array.isArray(rep!.photoUrls)
+                            ? rep!.photoUrls.filter(Boolean)
+                            : [];
+                        const heroPhoto = photos[0] ?? null;
+
+                        const topic = isCluster
+                          ? getClusterTopicLabel(inc!, categoryLabels)
+                          : getReportTopicLabel(rep!, categoryLabels);
+                        const category = isCluster ? inc!.category : rep!.category;
+                        const statusKey = isCluster ? inc!.status : rep!.status;
+                        const statusMeta = STATUS_META[statusKey] || {
+                          label: statusKey,
+                          dotClass: "bg-gray-400",
+                          badgeClass: "bg-gray-100 text-gray-700",
+                          textClass: "text-gray-700",
+                        };
+                        const sevMeta = getSeverityMeta(
+                          isCluster ? inc!.maxSeverity : rep!.severity
+                        );
+                        const summary = isCluster
+                          ? inc!.aiSummary ||
+                            inc!.reports[0]?.structuredDescription ||
+                            "Clustered civic incident"
+                          : rep!.structuredDescription ||
+                            rep!.summary ||
+                            "Citizen civic report";
+                        const location = isCluster
+                          ? inc!.reports[0]?.locationText || "150m geo-cluster"
+                          : rep!.locationText || "Pinned location";
+
+                        return (
+                          <div
+                            style={{
+                              left: `${left}px`,
+                              top: `${top}px`,
+                              width: `${cardWidth}px`,
+                            }}
+                            className="pointer-events-none absolute z-[1000] rounded-2xl bg-white/95 backdrop-blur-sm border border-[#DCE3E1] shadow-[0_18px_40px_-14px_rgba(15,23,42,0.32)] overflow-hidden transition-[opacity,transform] duration-150 ease-out animate-fade-slide"
+                          >
+                            {/* Evidence Photo Banner */}
+                            <div className="relative h-28 w-full bg-[#F1F5F4] border-b border-[#DCE3E1] overflow-hidden">
+                              {heroPhoto ? (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img
+                                  src={heroPhoto}
+                                  alt={topic}
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                <div className="w-full h-full flex flex-col items-center justify-center gap-1 text-[#64748B]">
+                                  <ImageIcon className="w-5 h-5 opacity-60" />
+                                  <span className="text-[10px] font-medium">
+                                    No photo attached
+                                  </span>
+                                </div>
+                              )}
+
+                              {/* Top-left cluster count or tracking ref badge */}
+                              <span className="absolute top-2 left-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#0F172A]/85 text-white backdrop-blur-xs">
+                                {isCluster
+                                  ? `${inc!.reportCount} Reports`
+                                  : rep!.trackingRef}
+                              </span>
+
+                              {photos.length > 1 && (
+                                <span className="absolute bottom-2 right-2 inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-[#0F172A]/80 text-white">
+                                  +{photos.length - 1} photos
+                                </span>
+                              )}
+                            </div>
+
+                            {/* Info Body */}
+                            <div className="p-3 space-y-2">
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="inline-flex items-center gap-1.5 min-w-0">
+                                  <CategoryIcon
+                                    category={category}
+                                    className="w-3.5 h-3.5 text-[#F97316] shrink-0"
+                                  />
+                                  <p className="text-xs font-bold text-[#0F172A] truncate">
+                                    {topic}
+                                  </p>
+                                </div>
+                                <span
+                                  className={`inline-flex items-center px-1.5 py-0.5 rounded-full text-[9.5px] font-semibold shrink-0 ${sevMeta.badgeClass}`}
+                                >
+                                  {sevMeta.label}
+                                </span>
+                              </div>
+
+                              <p className="text-[11px] text-[#475569] leading-snug line-clamp-2">
+                                {summary}
+                              </p>
+
+                              <div className="pt-1.5 border-t border-[#DCE3E1]/80 flex items-center justify-between gap-2">
+                                <span className="inline-flex items-center gap-1 text-[10px] text-[#64748B] truncate">
+                                  <MapPin className="w-3 h-3 shrink-0" />
+                                  <span className="truncate">{location}</span>
+                                </span>
+                                <span
+                                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-semibold shrink-0 ${statusMeta.badgeClass}`}
+                                >
+                                  <span
+                                    className={`w-1.5 h-1.5 rounded-full ${statusMeta.dotClass}`}
+                                  />
+                                  {statusMeta.label}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })()}
                   </div>
                 </div>
 

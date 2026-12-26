@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import Header from "@/components/layout/Header";
 import { HeroSection, FooterCitySkyline } from "@/components/home/HeroSection";
+import { SectionNav } from "@/components/home/SectionNav";
 import { CivitasLogo } from "@/components/ui/CivitasLogo";
 
 const howItWorksSteps = [
@@ -118,8 +119,8 @@ export default function HomePage() {
       els.forEach((el) => {
         if (el.classList.contains("is-visible")) return;
         const rect = el.getBoundingClientRect();
-        // Reveal once the top of the section is clearly inside the viewport
-        if (rect.top <= window.innerHeight * 0.9) {
+        // Reveal early as soon as the section nears the viewport so fast jumps never flash blank
+        if (rect.top <= window.innerHeight * 1.15) {
           el.classList.add("is-visible");
         }
       });
@@ -136,7 +137,7 @@ export default function HomePage() {
           }
         });
       },
-      { threshold: 0.02, rootMargin: "0px 0px -40px 0px" }
+      { threshold: 0.01, rootMargin: "200px 0px 200px 0px" }
     );
     els.forEach((el) => {
       if (!el.classList.contains("is-visible")) {
@@ -189,12 +190,16 @@ export default function HomePage() {
   return (
     <>
       <Header />
+      <SectionNav />
       <main className="min-h-screen bg-[#F1F5F4] bg-watermark relative overflow-x-clip">
         {/* Redesigned Editorial Architectural Hero */}
         <HeroSection />
 
         {/* 4-Card Quick Features + 2-Card Split Showcase (Reference Layout) */}
-        <section className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-12 pb-10 space-y-6">
+        <section
+          id="highlights"
+          className="relative z-10 scroll-mt-16 max-w-7xl mx-auto px-4 sm:px-6 lg:pl-20 lg:pr-8 min-[1440px]:px-8 pt-12 pb-10 space-y-6"
+        >
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
             {[
               {
@@ -454,7 +459,7 @@ export default function HomePage() {
         <section
           id="process"
           data-reveal=""
-          className="reveal-section relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 sm:py-24 lg:pt-20 lg:pb-0 lg:mb-28"
+          className="reveal-section relative z-10 scroll-mt-16 max-w-7xl mx-auto px-4 sm:px-6 lg:pl-20 lg:pr-8 min-[1440px]:px-8 py-16 sm:py-24 lg:pt-20 lg:pb-0 lg:mb-28"
         >
           {/* Editorial Header */}
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 pb-10 border-b border-[#DCE3E1]">
@@ -575,9 +580,9 @@ export default function HomePage() {
         <section
           id="compare"
           data-reveal=""
-          className="reveal-section relative z-10 w-full bg-[#0F172A] text-white py-20 sm:py-24 border-y border-white/10 overflow-hidden"
+          className="reveal-section relative z-10 scroll-mt-16 w-full bg-[#0F172A] text-white py-20 sm:py-24 border-y border-white/10 overflow-hidden"
         >
-          <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:pl-20 lg:pr-8 min-[1440px]:px-8">
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 pb-8 border-b border-white/10 mb-12">
               <div className="space-y-3 max-w-2xl">
                 <span className="text-xs font-mono font-semibold uppercase tracking-[0.2em] text-[#F97316]">
@@ -716,7 +721,7 @@ export default function HomePage() {
         <section
           id="impact"
           data-reveal=""
-          className="reveal-section relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 sm:py-20"
+          className="reveal-section relative z-10 scroll-mt-16 max-w-7xl mx-auto px-4 sm:px-6 lg:pl-20 lg:pr-8 min-[1440px]:px-8 py-16 sm:py-20"
         >
           <div className="rounded-[2.25rem] bg-gradient-to-br from-cream-200 via-white to-orange-50/80 border border-orange-200/80 p-7 sm:p-12 shadow-card overflow-hidden">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
@@ -866,7 +871,7 @@ export default function HomePage() {
         <section
           id="vision"
           data-reveal=""
-          className="reveal-section relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-10 pt-2"
+          className="reveal-section relative z-10 scroll-mt-16 max-w-7xl mx-auto px-4 sm:px-6 lg:pl-20 lg:pr-8 min-[1440px]:px-8 pb-10 pt-2"
         >
           <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#F1F5F9] via-white to-[#F8FAFC] border border-[#DCE3E1] px-6 py-8 sm:px-10 sm:py-12 md:min-h-[220px] lg:min-h-[250px] flex flex-col justify-center">
             <div className="relative z-10 max-w-2xl md:pr-24 space-y-2.5">
@@ -896,7 +901,7 @@ export default function HomePage() {
 
         {/* Minimal Relevant Footer with Interactive Visualizer, Scroll-to-Top & Big Wordmark */}
         <footer className="relative z-10 bg-[#0F172A] text-[#CBD5E1] mt-4 overflow-hidden">
-          <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-16 sm:pt-20 pb-4 space-y-6">
+          <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:pl-20 lg:pr-8 min-[1440px]:px-8 pt-16 sm:pt-20 pb-4 space-y-6">
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-6 gap-y-8">
               <div className="col-span-2 sm:col-span-1 space-y-3">
                 <div className="flex items-center justify-between gap-3">

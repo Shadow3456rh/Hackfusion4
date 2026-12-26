@@ -549,25 +549,12 @@ export function HeroSection() {
         className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_72%_44%,rgba(255,101,0,0.065),transparent_48%),radial-gradient(ellipse_at_15%_20%,rgba(255,255,255,0.55),transparent_55%)]"
       />
 
-      {/* Far-left thin vertical measurement line (desktop architectural detail) */}
-      <div
-        aria-hidden="true"
-        className="hidden xl:flex pointer-events-none absolute left-7 top-10 bottom-20 w-px flex-col items-center justify-between text-[#7A919C] z-20"
-      >
-        <Crosshair className="text-[#8DA2AC] shrink-0" />
-        <div className="flex-1 w-px bg-[#B8C9D0]/75 my-2.5 flex flex-col items-center justify-center gap-16">
-          <span className="w-2.5 h-px bg-[#9FB3BC]" />
-          <span className="w-2.5 h-px bg-[#9FB3BC]" />
-        </div>
-        <Crosshair className="text-[#8DA2AC] shrink-0" />
-      </div>
-
       {/* Right-side subtle architectural crosshairs */}
       <Crosshair className="hidden lg:block pointer-events-none absolute right-6 top-10 text-[#8DA2AC] z-20" />
       <Crosshair className="hidden lg:block pointer-events-none absolute right-[16%] top-[28%] text-[#9EB2BC]/80 z-10" />
 
       {/* Main Content Container */}
-      <div className="relative z-10 flex-1 w-full max-w-[1400px] mx-auto px-5 sm:px-8 lg:px-14 xl:pl-24 xl:pr-14 pt-10 pb-6 sm:pt-12 sm:pb-8 lg:pt-8 lg:pb-4 flex items-center">
+      <div className="relative z-10 flex-1 w-full max-w-[1400px] mx-auto px-5 sm:px-8 lg:pl-20 lg:pr-12 xl:pl-24 xl:pr-14 pt-10 pb-6 sm:pt-12 sm:pb-8 lg:pt-8 lg:pb-4 flex items-center">
         <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-4 items-center">
           {/* LEFT COLUMN (~45%): Editorial Typography & CTAs */}
           <div className="lg:col-span-5 xl:col-span-5 relative z-20 flex flex-col justify-center">
@@ -816,7 +803,7 @@ export function HeroSection() {
       </div>
 
       {/* Bottom Minimal Editorial Language Strip */}
-      <div className="relative z-20 w-full max-w-[1400px] mx-auto px-5 sm:px-8 lg:px-14 xl:pl-24 xl:pr-14 pb-6 sm:pb-8 pt-2">
+      <div className="relative z-20 w-full max-w-[1400px] mx-auto px-5 sm:px-8 lg:pl-20 lg:pr-12 xl:pl-24 xl:pr-14 pb-6 sm:pb-8 pt-2">
         <div
           className={`flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-7 ${styles.reveal} ${styles.delay6}`}
         >
