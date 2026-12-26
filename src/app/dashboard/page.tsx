@@ -43,6 +43,24 @@ import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import { CivitasLogo } from "@/components/ui/CivitasLogo";
 import { VoiceLoader } from "@/components/ui/VoiceLoader";
 import { OutboxPanel } from "@/components/dashboard/OutboxPanel";
+import { MapStyleSwitcher } from "@/components/dashboard/map/MapStyleSwitcher";
+import { MapLayersPanel } from "@/components/dashboard/map/MapLayersPanel";
+import { MapControlsBar } from "@/components/dashboard/map/MapControlsBar";
+import { MapDynamicLegend } from "@/components/dashboard/map/MapDynamicLegend";
+import { TrafficFlowCard } from "@/components/dashboard/map/TrafficFlowCard";
+import {
+  DEFAULT_MAP_LAYERS,
+  MAP_STYLE_BY_ID,
+  TRAFFIC_REFRESH_INTERVAL_MS,
+  getTomTomTileUrl,
+  type FlowSegmentInfo,
+  type MapLayerState,
+  type MapStyleId,
+  type TrafficFlowResponse,
+  type TrafficIncidentItem,
+  type TrafficIncidentsResponse,
+} from "@/lib/map/config";
+import type L from "leaflet";
 import { HumanReviewPanel } from "@/components/dashboard/HumanReviewPanel";
 import { SupervisorPanel } from "@/components/dashboard/SupervisorPanel";
 import { BREACH_RISK_FORMULA_DOC } from "@/lib/sla/predictor";
@@ -88,6 +106,31 @@ const MapHoverAnchor = dynamic(
   () =>
     import("@/components/dashboard/MapHoverAnchor").then(
       (m) => m.MapHoverAnchor
+    ),
+  { ssr: false }
+);
+const Polyline = dynamic(
+  () => import("react-leaflet").then((m) => m.Polyline),
+  { ssr: false }
+);
+const MapController = dynamic(
+  () =>
+    import("@/components/dashboard/map/MapController").then(
+      (m) => m.MapController
+    ),
+  { ssr: false }
+);
+const HeatmapLayer = dynamic(
+  () =>
+    import("@/components/dashboard/map/HeatmapLayer").then(
+      (m) => m.HeatmapLayer
+    ),
+  { ssr: false }
+);
+const WardBoundariesLayer = dynamic(
+  () =>
+    import("@/components/dashboard/map/WardBoundariesLayer").then(
+      (m) => m.WardBoundariesLayer
     ),
   { ssr: false }
 );
@@ -614,6 +657,220 @@ export default function AuthorityDashboardPage() {
   const clearHoveredMapItem = useCallback(() => {
     setHoveredMapItem(null);
     setHoveredMapCoords(null);
+  }, []);
+
+  // Enhanced Incident Map state (styles, layers, traffic, controls)
+  const tomTomBrowserKey =
+    process.env.NEXT_PUBLIC_TOMTOM_API_KEY?.trim() || "";
+  const [mapStyle, setMapStyle] = useState<MapStyleId>("standard");
+  const [mapLayers, setMapLayers] = useState<MapLayerState>(DEFAULT_MAP_LAYERS);
+  const [mapViewportBbox, setMapViewportBbox] = useState<string | null>(null);
+  const [trafficIncidents, setTrafficIncidents] = useState<TrafficIncidentItem[]>(
+    []
+  );
+  const [trafficLoading, setTrafficLoading] = useState(false);
+  const [trafficError, setTrafficError] = useState<string | null>(null);
+  const [trafficLastUpdated, setTrafficLastUpdated] = useState<string | null>(
+    null
+  );
+  const [trafficConfigured, setTrafficConfigured] = useState<boolean>(
+    Boolean(tomTomBrowserKey)
+  );
+  const [flowSegment, setFlowSegment] = useState<FlowSegmentInfo | null>(null);
+  const [flowLoading, setFlowLoading] = useState(false);
+  const [flowError, setFlowError] = useState<string | null>(null);
+  const [wardStatus, setWardStatus] = useState<{
+    state: "idle" | "loading" | "ready" | "partial" | "unavailable";
+    message: string;
+  }>({ state: "idle", message: "" });
+  const [isMapFullscreen, setIsMapFullscreen] = useState(false);
+  const [isLocatingUser, setIsLocatingUser] = useState(false);
+  const [locateError, setLocateError] = useState<string | null>(null);
+  const [userLocationPin, setUserLocationPin] = useState<[number, number] | null>(
+    null
+  );
+  const [searchResultPin, setSearchResultPin] = useState<{
+    lat: number;
+    lng: number;
+    label: string;
+  } | null>(null);
+  const leafletMapRef = useRef<L.Map | null>(null);
+  const mapWrapperRef = useRef<HTMLDivElement | null>(null);
+  const trafficAbortRef = useRef<AbortController | null>(null);
+  const flowAbortRef = useRef<AbortController | null>(null);
+
+  const handleToggleMapLayer = useCallback((key: keyof MapLayerState) => {
+    setMapLayers((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      if (key === "liveTraffic" && !next.liveTraffic) {
+        setFlowSegment(null);
+        setFlowError(null);
+      }
+      if (key === "civicReports" && !next.civicReports) {
+        setHoveredMapItem(null);
+        setHoveredMapCoords(null);
+      }
+      return next;
+    });
+  }, []);
+
+  const fetchTrafficIncidents = useCallback(
+    async (bboxOverride?: string) => {
+      const bbox = bboxOverride || mapViewportBbox;
+      if (!bbox) return;
+      trafficAbortRef.current?.abort();
+      const ctrl = new AbortController();
+      trafficAbortRef.current = ctrl;
+      setTrafficLoading(true);
+      setTrafficError(null);
+
+      try {
+        const res = await fetch(
+          `/api/traffic/incidents?bbox=${encodeURIComponent(bbox)}`,
+          { signal: ctrl.signal }
+        );
+        const data = (await res.json()) as TrafficIncidentsResponse;
+        setTrafficConfigured(Boolean(data.configured));
+        if (!res.ok || !data.ok) {
+          setTrafficError(data.error || "Traffic data unavailable.");
+          setTrafficIncidents([]);
+        } else {
+          setTrafficIncidents(Array.isArray(data.incidents) ? data.incidents : []);
+          setTrafficLastUpdated(data.fetchedAt || new Date().toISOString());
+          setTrafficError(null);
+        }
+      } catch (err) {
+        if (err instanceof Error && err.name === "AbortError") return;
+        setTrafficError("Unable to reach traffic API.");
+      } finally {
+        setTrafficLoading(false);
+      }
+    },
+    [mapViewportBbox]
+  );
+
+  const handleRoadClick = useCallback(
+    async (lat: number, lng: number, zoom: number) => {
+      flowAbortRef.current?.abort();
+      const ctrl = new AbortController();
+      flowAbortRef.current = ctrl;
+      setFlowLoading(true);
+      setFlowError(null);
+      setFlowSegment(null);
+
+      try {
+        const res = await fetch(
+          `/api/traffic/flow?lat=${encodeURIComponent(
+            lat.toFixed(5)
+          )}&lng=${encodeURIComponent(lng.toFixed(5))}&zoom=${encodeURIComponent(
+            String(zoom)
+          )}`,
+          { signal: ctrl.signal }
+        );
+        const data = (await res.json()) as TrafficFlowResponse;
+        setTrafficConfigured(Boolean(data.configured));
+        if (!res.ok || !data.ok) {
+          setFlowError(data.error || "Road flow data unavailable.");
+        } else if (!data.segment) {
+          setFlowError("No road flow data available at this point.");
+        } else {
+          setFlowSegment(data.segment);
+          setTrafficLastUpdated(data.fetchedAt || new Date().toISOString());
+        }
+      } catch (err) {
+        if (err instanceof Error && err.name === "AbortError") return;
+        setFlowError("Unable to fetch road flow data.");
+      } finally {
+        setFlowLoading(false);
+      }
+    },
+    []
+  );
+
+  const handleMapBoundsChange = useCallback((bbox: string) => {
+    setMapViewportBbox(bbox);
+  }, []);
+
+  // Fetch traffic incidents only when the layer is active on the map tab,
+  // and refresh every 3 minutes only while tab is visible.
+  useEffect(() => {
+    const needsIncidents = activeTab === "map" && mapLayers.trafficIncidents;
+    if (!needsIncidents || !mapViewportBbox) return;
+
+    fetchTrafficIncidents(mapViewportBbox);
+
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        fetchTrafficIncidents(mapViewportBbox);
+      }
+    }, TRAFFIC_REFRESH_INTERVAL_MS);
+
+    return () => {
+      window.clearInterval(interval);
+      trafficAbortRef.current?.abort();
+    };
+  }, [activeTab, mapLayers.trafficIncidents, mapViewportBbox, fetchTrafficIncidents]);
+
+  // Also refresh timestamp periodically when only liveTraffic tiles are enabled
+  useEffect(() => {
+    if (activeTab !== "map" || !mapLayers.liveTraffic || !tomTomBrowserKey) {
+      return;
+    }
+    setTrafficConfigured(true);
+    setTrafficLastUpdated((prev) => prev || new Date().toISOString());
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        setTrafficLastUpdated(new Date().toISOString());
+      }
+    }, TRAFFIC_REFRESH_INTERVAL_MS);
+    return () => window.clearInterval(interval);
+  }, [activeTab, mapLayers.liveTraffic, tomTomBrowserKey]);
+
+  // Fullscreen listener + invalidate Leaflet map size
+  useEffect(() => {
+    const onFsChange = () => {
+      const fs = document.fullscreenElement === mapWrapperRef.current;
+      setIsMapFullscreen(fs);
+      window.setTimeout(() => leafletMapRef.current?.invalidateSize(), 150);
+    };
+    document.addEventListener("fullscreenchange", onFsChange);
+    return () => document.removeEventListener("fullscreenchange", onFsChange);
+  }, []);
+
+  const handleToggleMapFullscreen = useCallback(() => {
+    const el = mapWrapperRef.current;
+    if (!el) return;
+    if (document.fullscreenElement === el) {
+      void document.exitFullscreen().catch(() => {});
+    } else {
+      void el.requestFullscreen?.().catch(() => {});
+    }
+  }, []);
+
+  const handleLocateUser = useCallback(() => {
+    if (!navigator.geolocation) {
+      setLocateError("Geolocation not supported.");
+      return;
+    }
+    setIsLocatingUser(true);
+    setLocateError(null);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const coords: [number, number] = [
+          pos.coords.latitude,
+          pos.coords.longitude,
+        ];
+        setUserLocationPin(coords);
+        leafletMapRef.current?.flyTo(coords, 15, { duration: 1.0 });
+        setIsLocatingUser(false);
+      },
+      () => {
+        setLocateError("Location permission denied or unavailable.");
+        setIsLocatingUser(false);
+        window.setTimeout(() => setLocateError(null), 4000);
+      },
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
   }, []);
 
   // Drawer collapsible sections
@@ -3393,31 +3650,11 @@ export default function AuthorityDashboardPage() {
                   </p>
                 </div>
 
-                {/* Severity & Marker Legend */}
-                <div className="flex flex-wrap items-center gap-3 bg-white px-4 py-2 rounded-xl border border-gray-100 shadow-card text-xs">
-                  <span className="flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-full bg-red-600" />
-                    Critical (5)
-                  </span>
-                  <span className="flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-full bg-orange-600" />
-                    High (4)
-                  </span>
-                  <span className="flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
-                    Medium (3)
-                  </span>
-                  <span className="flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 rounded-full bg-green-500" />
-                    Low (1-2)
-                  </span>
-                  <span className="flex items-center gap-1.5 pl-2 border-l border-gray-200 text-gray-600">
-                    <span className="w-4 h-4 rounded-full border-2 border-brand-500 bg-brand-500/20 inline-flex items-center justify-center text-[9px] font-bold text-brand-700">
-                      N
-                    </span>
-                    Cluster (2+)
-                  </span>
-                </div>
+                {/* Dynamic Legend based on active map layers */}
+                <MapDynamicLegend
+                  layers={mapLayers}
+                  trafficConfigured={trafficConfigured || Boolean(tomTomBrowserKey)}
+                />
               </div>
 
               {/* Cluster Filter Bar */}
@@ -3526,202 +3763,466 @@ export default function AuthorityDashboardPage() {
 
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
                 {/* Leaflet Map Container */}
-                <div className="lg:col-span-2 bg-white rounded-2xl shadow-card border border-gray-100 p-2.5 sm:p-3 h-[360px] sm:h-[460px] lg:h-[540px]">
-                  <div className="w-full h-full rounded-xl overflow-hidden relative">
-                    <MapContainer
-                      center={mapCenter}
-                      zoom={13}
-                      scrollWheelZoom={true}
-                      className="w-full h-full"
-                    >
-                      <TileLayer
-                        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-                        url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-                      />
-                      <MapHoverAnchor
-                        lat={hoveredMapItem?.lat ?? null}
-                        lng={hoveredMapItem?.lng ?? null}
-                        onPointChange={setHoveredMapCoords}
-                        onClear={clearHoveredMapItem}
-                      />
-                      {filteredMapIncidents.map((inc) => {
-                        const sev = getSeverityMeta(inc.maxSeverity);
-                        const isMultiCluster = inc.reportCount > 1;
-                        const clusterRadius = Math.min(30, 14 + inc.reportCount * 3);
+                <div className="lg:col-span-2 bg-white rounded-2xl shadow-card border border-gray-100 p-2.5 sm:p-3 h-[380px] sm:h-[480px] lg:h-[540px]">
+                  <div
+                    ref={mapWrapperRef}
+                    className={`w-full h-full rounded-xl overflow-hidden relative bg-[#EDF3F4] ${
+                      isMapFullscreen ? "!rounded-none" : ""
+                    }`}
+                  >
+                    {(() => {
+                      const activeTileStyle = MAP_STYLE_BY_ID[mapStyle];
+                      const heatmapPoints = filteredMapIncidents.flatMap((inc) =>
+                        inc.reports.map((rep) => ({
+                          lat: rep.lat ?? inc.centroidLat,
+                          lng: rep.lng ?? inc.centroidLng,
+                          weight: Math.max(0.25, Math.min(1, rep.severity / 5)),
+                        }))
+                      );
+                      return (
+                        <MapContainer
+                          center={mapCenter}
+                          zoom={13}
+                          scrollWheelZoom={true}
+                          zoomControl={false}
+                          className="w-full h-full"
+                        >
+                          <TileLayer
+                            key={activeTileStyle.id}
+                            attribution={activeTileStyle.attribution}
+                            url={activeTileStyle.url}
+                            maxZoom={activeTileStyle.maxZoom}
+                            {...(activeTileStyle.subdomains
+                              ? { subdomains: activeTileStyle.subdomains }
+                              : {})}
+                          />
 
-                        return (
-                          <React.Fragment key={inc.id}>
-                            {/* Cluster Zone (150m radius) + Count Marker when 2+ reports are grouped */}
-                            {isMultiCluster && (
-                              <>
-                                <MapCircle
-                                  center={[inc.centroidLat, inc.centroidLng]}
-                                  radius={150}
-                                  pathOptions={{
-                                    color: sev.hex,
-                                    fillColor: sev.hex,
-                                    fillOpacity: 0.14,
-                                    weight: 2,
-                                    dashArray: "6 4",
-                                  }}
-                                />
+                          {/* Live Traffic Flow Raster Tiles (TomTom) */}
+                          {mapLayers.liveTraffic && tomTomBrowserKey && (
+                            <TileLayer
+                              key="tomtom-traffic-flow"
+                              url={getTomTomTileUrl(tomTomBrowserKey)}
+                              opacity={0.78}
+                              maxZoom={20}
+                              attribution='&copy; <a href="https://www.tomtom.com/">TomTom Traffic</a>'
+                            />
+                          )}
+
+                          <MapController
+                            onMapReady={(map) => {
+                              leafletMapRef.current = map;
+                            }}
+                            onBoundsChange={handleMapBoundsChange}
+                            enableRoadClick={mapLayers.liveTraffic}
+                            onRoadClick={handleRoadClick}
+                          />
+
+                          <WardBoundariesLayer
+                            enabled={mapLayers.wardBoundaries}
+                            onStatusChange={setWardStatus}
+                          />
+
+                          <HeatmapLayer
+                            enabled={mapLayers.heatmap}
+                            points={heatmapPoints}
+                          />
+
+                          <MapHoverAnchor
+                            lat={hoveredMapItem?.lat ?? null}
+                            lng={hoveredMapItem?.lng ?? null}
+                            onPointChange={setHoveredMapCoords}
+                            onClear={clearHoveredMapItem}
+                          />
+
+                          {/* Highlighted clicked road segment */}
+                          {flowSegment && flowSegment.coordinates.length > 1 && (
+                            <Polyline
+                              positions={flowSegment.coordinates}
+                              pathOptions={{
+                                color: flowSegment.roadClosure
+                                  ? "#111827"
+                                  : flowSegment.speedReductionPct >= 35
+                                    ? "#EA580C"
+                                    : "#16A34A",
+                                weight: 6,
+                                opacity: 0.92,
+                              }}
+                            />
+                          )}
+
+                          {/* TomTom Traffic Incidents & Road Closures */}
+                          {mapLayers.trafficIncidents &&
+                            trafficIncidents.map((tInc) => (
+                              <React.Fragment key={tInc.id}>
+                                {tInc.line.length > 1 && (
+                                  <Polyline
+                                    positions={tInc.line}
+                                    pathOptions={{
+                                      color: tInc.isClosure ? "#DC2626" : "#F59E0B",
+                                      weight: tInc.isClosure ? 5 : 4,
+                                      dashArray: tInc.isClosure ? "8 6" : undefined,
+                                      opacity: 0.9,
+                                    }}
+                                  />
+                                )}
                                 <CircleMarker
-                                  center={[inc.centroidLat, inc.centroidLng]}
-                                  radius={clusterRadius}
+                                  center={tInc.point}
+                                  radius={7}
                                   pathOptions={{
-                                    color: sev.hex,
-                                    fillColor: sev.hex,
-                                    fillOpacity: 0.28,
-                                    weight: 2.5,
-                                  }}
-                                  eventHandlers={{
-                                    mouseover: () =>
-                                      setHoveredMapItem({
-                                        id: `cluster:${inc.id}`,
-                                        kind: "cluster",
-                                        incident: inc,
-                                        lat: inc.centroidLat,
-                                        lng: inc.centroidLng,
-                                        radius: clusterRadius,
-                                      }),
-                                    mouseout: () =>
-                                      setHoveredMapItem((prev) =>
-                                        prev?.id === `cluster:${inc.id}` ? null : prev
-                                      ),
-                                  }}
-                                >
-                                <MapTooltip
-                                  permanent
-                                  direction="center"
-                                  opacity={1}
-                                  className="cluster-count-tooltip"
-                                >
-                                  {inc.reportCount}
-                                </MapTooltip>
-                                <Popup>
-                                  <div className="min-w-[210px] font-body">
-                                    <div className="flex items-center justify-between gap-2 mb-1">
-                                      <span className="inline-flex items-center gap-1 font-semibold text-gray-900 text-xs">
-                                        <CategoryIcon
-                                          category={inc.category}
-                                          className="w-3.5 h-3.5 text-brand-500"
-                                        />
-                                        <span>
-                                          {getClusterTopicLabel(inc, categoryLabels)}
-                                        </span>
-                                      </span>
-                                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-orange-100 text-orange-700">
-                                        Cluster ({inc.reportCount})
-                                      </span>
-                                    </div>
-                                    <p className="text-xs text-gray-600 line-clamp-3 mb-1">
-                                      {inc.aiSummary ||
-                                        inc.reports[0]?.structuredDescription ||
-                                        "Clustered civic incident"}
-                                    </p>
-                                    <span className="inline-block mb-2 text-[9px] font-semibold px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
-                                      AI-generated, unverified
-                                    </span>
-                                    <div className="flex items-center justify-between text-[11px] text-gray-500 mb-2">
-                                      <span>{sev.label}</span>
-                                      <span>
-                                        {STATUS_META[inc.status]?.label || inc.status}
-                                      </span>
-                                    </div>
-                                    <button
-                                      type="button"
-                                      onClick={() => openIncidentDrawer({ incident: inc })}
-                                      className="w-full py-1.5 px-3 bg-brand-500 text-white rounded-lg text-xs font-semibold hover:bg-brand-600 transition-colors"
-                                    >
-                                      Inspect Cluster →
-                                    </button>
-                                  </div>
-                                </Popup>
-                              </CircleMarker>
-                              </>
-                            )}
-
-                            {/* Individual Report Points */}
-                            {inc.reports.map((rep, idx) => {
-                              const baseLat = rep.lat ?? inc.centroidLat;
-                              const baseLng = rep.lng ?? inc.centroidLng;
-                              // Slight radial offset when multiple reports share exact coords so every point is visible
-                              const angle = (idx / Math.max(1, inc.reports.length)) * Math.PI * 2;
-                              const offset =
-                                isMultiCluster && inc.reports.length > 1 ? 0.00018 : 0;
-                              const ptLat = baseLat + Math.sin(angle) * offset;
-                              const ptLng = baseLng + Math.cos(angle) * offset;
-                              const repSev = getSeverityMeta(rep.severity);
-                              const dotRadius = isMultiCluster ? 5.5 : 7.5;
-
-                              return (
-                                <CircleMarker
-                                  key={rep.id}
-                                  center={[ptLat, ptLng]}
-                                  radius={dotRadius}
-                                  pathOptions={{
-                                    color: "#ffffff",
-                                    fillColor: repSev.hex,
-                                    fillOpacity: 0.92,
+                                    color: "#0F172A",
+                                    fillColor: tInc.isClosure
+                                      ? "#DC2626"
+                                      : "#F59E0B",
+                                    fillOpacity: 0.95,
                                     weight: 2,
-                                  }}
-                                  eventHandlers={{
-                                    mouseover: () =>
-                                      setHoveredMapItem({
-                                        id: `report:${rep.id}`,
-                                        kind: "report",
-                                        report: rep,
-                                        lat: ptLat,
-                                        lng: ptLng,
-                                        radius: dotRadius,
-                                      }),
-                                    mouseout: () =>
-                                      setHoveredMapItem((prev) =>
-                                        prev?.id === `report:${rep.id}` ? null : prev
-                                      ),
                                   }}
                                 >
                                   <Popup>
-                                    <div className="min-w-[200px] font-body">
-                                      <div className="flex items-center justify-between gap-2 mb-1">
-                                        <span className="inline-flex items-center gap-1 font-semibold text-gray-900 text-xs">
-                                          <CategoryIcon
-                                            category={rep.category}
-                                            className="w-3.5 h-3.5 text-brand-500"
-                                          />
-                                          <span>
-                                            {getReportTopicLabel(rep, categoryLabels)}
-                                          </span>
+                                    <div className="min-w-[190px] font-body space-y-1">
+                                      <div className="flex items-center justify-between gap-2">
+                                        <span className="text-xs font-bold text-[#0F172A]">
+                                          {tInc.label}
                                         </span>
-                                        <span className="text-[10px] font-mono text-gray-500">
-                                          {rep.trackingRef}
+                                        <span
+                                          className={`text-[9.5px] font-bold px-1.5 py-0.5 rounded-full ${
+                                            tInc.isClosure
+                                              ? "bg-red-100 text-red-700"
+                                              : "bg-amber-100 text-amber-800"
+                                          }`}
+                                        >
+                                          {tInc.isClosure ? "Closed" : "Traffic"}
                                         </span>
                                       </div>
-                                      <p className="text-xs text-gray-600 line-clamp-3 mb-1.5">
-                                        {rep.structuredDescription}
+                                      <p className="text-[11px] text-[#475569] leading-snug">
+                                        {tInc.description}
                                       </p>
-                                      <div className="flex items-center justify-between text-[11px] text-gray-500 mb-2">
-                                        <span>{rep.locationText || "Pinned location"}</span>
-                                        <span>
-                                          {STATUS_META[rep.status]?.label || rep.status}
-                                        </span>
-                                      </div>
-                                      <button
-                                        type="button"
-                                        onClick={() => openIncidentDrawer({ report: rep })}
-                                        className="w-full py-1.5 px-3 bg-brand-500 text-white rounded-lg text-xs font-semibold hover:bg-brand-600 transition-colors"
-                                      >
-                                        View Report →
-                                      </button>
+                                      {(tInc.from || tInc.to) && (
+                                        <p className="text-[10px] text-[#64748B]">
+                                          {[tInc.from, tInc.to]
+                                            .filter(Boolean)
+                                            .join(" → ")}
+                                        </p>
+                                      )}
+                                      {tInc.delaySeconds > 0 && (
+                                        <p className="text-[10.5px] font-semibold text-[#EA580C]">
+                                          Delay: ~{Math.max(1, Math.round(tInc.delaySeconds / 60))} min
+                                        </p>
+                                      )}
                                     </div>
                                   </Popup>
                                 </CircleMarker>
+                              </React.Fragment>
+                            ))}
+
+                          {/* User current location marker */}
+                          {userLocationPin && (
+                            <CircleMarker
+                              center={userLocationPin}
+                              radius={8}
+                              pathOptions={{
+                                color: "#ffffff",
+                                fillColor: "#2563EB",
+                                fillOpacity: 0.95,
+                                weight: 3,
+                              }}
+                            >
+                              <Popup>
+                                <span className="text-xs font-semibold text-[#0F172A]">
+                                  Your current location
+                                </span>
+                              </Popup>
+                            </CircleMarker>
+                          )}
+
+                          {/* Searched location pin */}
+                          {searchResultPin && (
+                            <CircleMarker
+                              center={[searchResultPin.lat, searchResultPin.lng]}
+                              radius={8}
+                              pathOptions={{
+                                color: "#0F172A",
+                                fillColor: "#F97316",
+                                fillOpacity: 0.95,
+                                weight: 2.5,
+                              }}
+                            >
+                              <Popup>
+                                <span className="text-xs font-medium text-[#0F172A]">
+                                  {searchResultPin.label}
+                                </span>
+                              </Popup>
+                            </CircleMarker>
+                          )}
+
+                          {/* Civic Reports & Optional Marker Clustering */}
+                          {mapLayers.civicReports &&
+                            filteredMapIncidents.map((inc) => {
+                              const sev = getSeverityMeta(inc.maxSeverity);
+                              const isMultiCluster =
+                                mapLayers.markerClustering && inc.reportCount > 1;
+                              const clusterRadius = Math.min(
+                                30,
+                                14 + inc.reportCount * 3
+                              );
+
+                              return (
+                                <React.Fragment key={inc.id}>
+                                  {isMultiCluster && (
+                                    <>
+                                      <MapCircle
+                                        center={[inc.centroidLat, inc.centroidLng]}
+                                        radius={150}
+                                        pathOptions={{
+                                          color: sev.hex,
+                                          fillColor: sev.hex,
+                                          fillOpacity: 0.14,
+                                          weight: 2,
+                                          dashArray: "6 4",
+                                        }}
+                                      />
+                                      <CircleMarker
+                                        center={[inc.centroidLat, inc.centroidLng]}
+                                        radius={clusterRadius}
+                                        pathOptions={{
+                                          color: sev.hex,
+                                          fillColor: sev.hex,
+                                          fillOpacity: 0.28,
+                                          weight: 2.5,
+                                        }}
+                                        eventHandlers={{
+                                          mouseover: () =>
+                                            setHoveredMapItem({
+                                              id: `cluster:${inc.id}`,
+                                              kind: "cluster",
+                                              incident: inc,
+                                              lat: inc.centroidLat,
+                                              lng: inc.centroidLng,
+                                              radius: clusterRadius,
+                                            }),
+                                          mouseout: () =>
+                                            setHoveredMapItem((prev) =>
+                                              prev?.id === `cluster:${inc.id}`
+                                                ? null
+                                                : prev
+                                            ),
+                                        }}
+                                      >
+                                        <MapTooltip
+                                          permanent
+                                          direction="center"
+                                          opacity={1}
+                                          className="cluster-count-tooltip"
+                                        >
+                                          {inc.reportCount}
+                                        </MapTooltip>
+                                        <Popup>
+                                          <div className="min-w-[210px] font-body">
+                                            <div className="flex items-center justify-between gap-2 mb-1">
+                                              <span className="inline-flex items-center gap-1 font-semibold text-gray-900 text-xs">
+                                                <CategoryIcon
+                                                  category={inc.category}
+                                                  className="w-3.5 h-3.5 text-brand-500"
+                                                />
+                                                <span>
+                                                  {getClusterTopicLabel(
+                                                    inc,
+                                                    categoryLabels
+                                                  )}
+                                                </span>
+                                              </span>
+                                              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-orange-100 text-orange-700">
+                                                Cluster ({inc.reportCount})
+                                              </span>
+                                            </div>
+                                            <p className="text-xs text-gray-600 line-clamp-3 mb-1">
+                                              {inc.aiSummary ||
+                                                inc.reports[0]
+                                                  ?.structuredDescription ||
+                                                "Clustered civic incident"}
+                                            </p>
+                                            <span className="inline-block mb-2 text-[9px] font-semibold px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
+                                              AI-generated, unverified
+                                            </span>
+                                            <div className="flex items-center justify-between text-[11px] text-gray-500 mb-2">
+                                              <span>{sev.label}</span>
+                                              <span>
+                                                {STATUS_META[inc.status]?.label ||
+                                                  inc.status}
+                                              </span>
+                                            </div>
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                openIncidentDrawer({ incident: inc })
+                                              }
+                                              className="w-full py-1.5 px-3 bg-brand-500 text-white rounded-lg text-xs font-semibold hover:bg-brand-600 transition-colors"
+                                            >
+                                              Inspect Cluster →
+                                            </button>
+                                          </div>
+                                        </Popup>
+                                      </CircleMarker>
+                                    </>
+                                  )}
+
+                                  {inc.reports.map((rep, idx) => {
+                                    const baseLat = rep.lat ?? inc.centroidLat;
+                                    const baseLng = rep.lng ?? inc.centroidLng;
+                                    const angle =
+                                      (idx / Math.max(1, inc.reports.length)) *
+                                      Math.PI *
+                                      2;
+                                    const offset =
+                                      isMultiCluster && inc.reports.length > 1
+                                        ? 0.00018
+                                        : 0;
+                                    const ptLat = baseLat + Math.sin(angle) * offset;
+                                    const ptLng = baseLng + Math.cos(angle) * offset;
+                                    const repSev = getSeverityMeta(rep.severity);
+                                    const dotRadius = isMultiCluster ? 5.5 : 7.5;
+
+                                    return (
+                                      <CircleMarker
+                                        key={rep.id}
+                                        center={[ptLat, ptLng]}
+                                        radius={dotRadius}
+                                        pathOptions={{
+                                          color: "#ffffff",
+                                          fillColor: repSev.hex,
+                                          fillOpacity: 0.96,
+                                          weight: 2.2,
+                                        }}
+                                        eventHandlers={{
+                                          mouseover: () =>
+                                            setHoveredMapItem({
+                                              id: `report:${rep.id}`,
+                                              kind: "report",
+                                              report: rep,
+                                              lat: ptLat,
+                                              lng: ptLng,
+                                              radius: dotRadius,
+                                            }),
+                                          mouseout: () =>
+                                            setHoveredMapItem((prev) =>
+                                              prev?.id === `report:${rep.id}`
+                                                ? null
+                                                : prev
+                                            ),
+                                        }}
+                                      >
+                                        <Popup>
+                                          <div className="min-w-[200px] font-body">
+                                            <div className="flex items-center justify-between gap-2 mb-1">
+                                              <span className="inline-flex items-center gap-1 font-semibold text-gray-900 text-xs">
+                                                <CategoryIcon
+                                                  category={rep.category}
+                                                  className="w-3.5 h-3.5 text-brand-500"
+                                                />
+                                                <span>
+                                                  {getReportTopicLabel(
+                                                    rep,
+                                                    categoryLabels
+                                                  )}
+                                                </span>
+                                              </span>
+                                              <span className="text-[10px] font-mono text-gray-500">
+                                                {rep.trackingRef}
+                                              </span>
+                                            </div>
+                                            <p className="text-xs text-gray-600 line-clamp-3 mb-1.5">
+                                              {rep.structuredDescription}
+                                            </p>
+                                            <div className="flex items-center justify-between text-[11px] text-gray-500 mb-2">
+                                              <span>
+                                                {rep.locationText ||
+                                                  "Pinned location"}
+                                              </span>
+                                              <span>
+                                                {STATUS_META[rep.status]?.label ||
+                                                  rep.status}
+                                              </span>
+                                            </div>
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                openIncidentDrawer({ report: rep })
+                                              }
+                                              className="w-full py-1.5 px-3 bg-brand-500 text-white rounded-lg text-xs font-semibold hover:bg-brand-600 transition-colors"
+                                            >
+                                              View Report →
+                                            </button>
+                                          </div>
+                                        </Popup>
+                                      </CircleMarker>
+                                    );
+                                  })}
+                                </React.Fragment>
                               );
                             })}
-                          </React.Fragment>
-                        );
-                      })}
-                    </MapContainer>
+                        </MapContainer>
+                      );
+                    })()}
+
+                    {/* Floating Search & Action Controls */}
+                    <MapControlsBar
+                      onZoomIn={() => leafletMapRef.current?.zoomIn()}
+                      onZoomOut={() => leafletMapRef.current?.zoomOut()}
+                      onResetView={() => {
+                        setSearchResultPin(null);
+                        leafletMapRef.current?.flyTo(mapCenter, 13, {
+                          duration: 0.7,
+                        });
+                      }}
+                      onLocateUser={handleLocateUser}
+                      isLocating={isLocatingUser}
+                      locateError={locateError}
+                      isFullscreen={isMapFullscreen}
+                      onToggleFullscreen={handleToggleMapFullscreen}
+                      onSelectLocation={(lat, lng, label) => {
+                        setSearchResultPin({ lat, lng, label });
+                        leafletMapRef.current?.flyTo([lat, lng], 15, {
+                          duration: 0.9,
+                        });
+                      }}
+                    />
+
+                    {/* Top-right Collapsible Layers Panel */}
+                    <div className="absolute top-3 right-3 z-[920]">
+                      <MapLayersPanel
+                        layers={mapLayers}
+                        onToggle={handleToggleMapLayer}
+                        trafficLoading={trafficLoading}
+                        trafficError={trafficError}
+                        trafficConfigured={
+                          trafficConfigured || Boolean(tomTomBrowserKey)
+                        }
+                        trafficLastUpdated={trafficLastUpdated}
+                        trafficIncidentCount={trafficIncidents.length}
+                        wardStatus={wardStatus}
+                        onRefreshTraffic={() => {
+                          void fetchTrafficIncidents();
+                        }}
+                      />
+                    </div>
+
+                    {/* Bottom-left Floating Map Style Switcher */}
+                    <div className="absolute bottom-6 left-3 z-[910]">
+                      <MapStyleSwitcher
+                        activeStyle={mapStyle}
+                        onChange={setMapStyle}
+                      />
+                    </div>
+
+                    {/* Clicked Road Flow Segment Info Card */}
+                    <TrafficFlowCard
+                      loading={flowLoading}
+                      error={flowError}
+                      segment={flowSegment}
+                      onClose={() => {
+                        setFlowSegment(null);
+                        setFlowError(null);
+                      }}
+                    />
 
                     {/* Hover Preview Card positioned cleanly beside hovered dot or cluster */}
                     {hoveredMapItem &&

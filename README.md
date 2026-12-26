@@ -132,6 +132,23 @@ Open `http://localhost:3000` in Chrome or Edge.
 
 ---
 
+## Enhanced Incident Map & TomTom Traffic Setup
+
+The admin **Incident Map** (`/dashboard`) retains React Leaflet and adds:
+
+- **Map Styles:** Floating style switcher with preview thumbnails for **Standard** (OpenStreetMap), **Minimal** (CARTO Positron), **Dark** (CARTO Dark Matter), and **Satellite** (Esri World Imagery).
+- **Collapsible Layers Panel:** Independent toggles for **Civic Reports**, **Marker Clustering**, **Complaint Heatmap** (severity-weighted canvas overlay), **Live Traffic**, **Traffic Incidents & Road Closures**, and optional **Ward Boundaries** (`/data/ward-boundaries.geojson`).
+- **Map Controls:** Debounced Nominatim location search, Zoom In/Out, Reset View, Current Location, Fullscreen mode, and dynamic legends.
+- **TomTom Traffic Integration (Free Tier):**
+  1. Create a free API key at [developer.tomtom.com](https://developer.tomtom.com/).
+  2. Add these variables to `.env`:
+     - `TOMTOM_API_KEY` — server-only key used by authenticated admin proxy routes (`/api/traffic/incidents` and `/api/traffic/flow`) with in-memory TTL caching and bbox clamping.
+     - `NEXT_PUBLIC_TOMTOM_API_KEY` — browser key (restrict it to your allowed domains in the TomTom portal) used exclusively for Traffic Flow raster tiles.
+     - `NEXT_PUBLIC_WARD_BOUNDARIES_URL` (optional) — GeoJSON URL for ward boundaries (defaults to `/data/ward-boundaries.geojson`).
+  3. Enable **Live Traffic** to view real-time color-coded road flow and click any road to inspect current speed, free-flow speed, speed reduction %, estimated delay, closure status, and confidence. Traffic auto-refreshes every 3 minutes only while active and visible. If keys are omitted or TomTom is unreachable, the map remains fully functional with a graceful notice.
+
+---
+
 ## Hackathon Demo Accounts
 
 Demo credentials are provisioned via `npm run auth:seed` (there is no admin signup UI). Configure your own credentials in `.env` (`DEMO_CITIZEN_EMAIL` / `DEMO_CITIZEN_PASSWORD` and `DEMO_ADMIN_EMAIL` / `DEMO_ADMIN_PASSWORD`):
