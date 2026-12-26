@@ -4,7 +4,7 @@
 
 # Civitas Lens
 
-> **Speak naturally. Be understood better.**
+> **Where every voice shapes the city.**
 
 Civitas Lens is a multilingual, voice-first civic grievance reporting and municipal operations platform built with Next.js, Supabase, Prisma, and Gemini/Ollama.
 
@@ -71,7 +71,7 @@ Every API route enforces `requireUser()` or `requireRole("admin")` along with se
 ├── src/
 │   ├── middleware.ts             # Verified session refresh, role routing & phone onboarding check
 │   ├── app/
-│   │   ├── page.tsx              # Public landing page & sanitized recent reports feed
+│   │   ├── page.tsx              # Public landing page (editorial hero, safeguards & radial orbit nav)
 │   │   ├── login/page.tsx        # Sign In, Sign Up (8-digit OTP), Forgot Password & Google OAuth
 │   │   ├── auth/                 # OAuth callback (/auth/callback) & password reset
 │   │   ├── onboarding/phone/     # Skippable phone verification (mock or Supabase phone provider)
@@ -79,15 +79,22 @@ Every API route enforces `requireUser()` or `requireRole("admin")` along with se
 │   │   ├── my-reports/page.tsx   # User-owned report portal, timeline & feedback bar
 │   │   ├── profile/page.tsx      # Citizen profile, verified phone, preferences & password
 │   │   ├── dashboard/page.tsx    # Admin command dashboard, incident map & review tools
-│   │   └── api/                  # Authenticated Next.js App Router API endpoints
-│   ├── components/               # Header, auth widgets, dashboard panels & UI components
+│   │   └── api/                  # Authenticated Next.js App Router API endpoints (incl. traffic & boundaries proxies)
+│   ├── components/
+│   │   ├── home/                 # HeroSection & radial orbit SectionNav
+│   │   ├── dashboard/map/        # Map style switcher, layers panel, controls, heatmap, ward boundaries & flow card
+│   │   └── ...                   # Header, auth widgets, dashboard panels & UI components
 │   └── lib/
 │       ├── agents/               # Intake, RAG, Policy, Decision & Action pipeline
 │       ├── auth/                 # Session verification, phone helpers & redirect validation
+│       ├── map/                  # Map styles, TomTom server helper & India boundary catalog
 │       ├── supabase/             # Browser, server, middleware & server-only admin clients
 │       ├── grievances/           # Priority scoring, officer review & status transitions
 │       ├── privacy/              # PII masking & text scrubbing helpers
 │       └── sla/                  # SLA breach prediction & cron monitoring
+├── public/
+│   └── data/
+│       └── ward-boundaries.geojson # Bundled Nagpur ward boundaries for instant load
 ├── tests/                        # Unit, policy, auth matrix & security verification suites
 ├── .env.example                  # Environment variable template
 └── package.json
@@ -136,16 +143,21 @@ Open `http://localhost:3000` in Chrome or Edge.
 
 The admin **Incident Map** (`/dashboard`) retains React Leaflet and adds:
 
-- **Map Styles:** Floating style switcher with preview thumbnails for **Standard** (OpenStreetMap), **Minimal** (CARTO Positron), **Dark** (CARTO Dark Matter), and **Satellite** (Esri World Imagery).
-- **Collapsible Layers Panel:** Independent toggles for **Civic Reports**, **Marker Clustering**, **Complaint Heatmap** (severity-weighted canvas overlay), **Live Traffic**, **Traffic Incidents & Road Closures**, and optional **Ward Boundaries** (`/data/ward-boundaries.geojson`).
+- **Map Styles (keyless free-tier tiles):** Floating style switcher with preview thumbnails for **Standard** (OpenStreetMap), **Minimal** (Esri World Light Gray Base), **Dark** (Esri World Dark Gray Base), and **Satellite** (Esri World Imagery).
+- **Hover Preview Cards:** Hovering over any report dot or cluster displays a side-by-side preview card with evidence photo banner, tracking ref / cluster count, category, severity, summary, location, and status (without interfering with click popups or permanent cluster count badges).
+- **Collapsible Layers Panel:** Independent toggles for **Civic Reports**, **Marker Clustering**, **Complaint Heatmap** (severity-weighted HTML5 canvas overlay), **Live Traffic**, **Traffic Incidents & Road Closures**, and **Ward Boundaries**.
+- **India-Wide Boundaries (viewport-aware & lazy-loaded):**
+  - **Zoom `< 10`:** Renders real all-India state boundaries (`INDIA_STATES.geojson` from `datta07/INDIAN-SHAPEFILES`).
+  - **Zoom `≥ 10`:** Loads real municipal ward polygons on demand for **30 major Indian cities** (20 metros from `datta07/INDIAN-SHAPEFILES` + 10 cities from `datameet/Municipal_Spatial_Data`) via the allowlisted admin proxy [`/api/boundaries`](src/app/api/boundaries/route.ts) with 24-hour caching.
+  - **Nagpur** is bundled locally at [`public/data/ward-boundaries.geojson`](public/data/ward-boundaries.geojson) (42 features) for instant loading. Smaller towns without open-data ward polygons gracefully fall back to the state boundary with a status note.
 - **Map Controls:** Debounced Nominatim location search, Zoom In/Out, Reset View, Current Location, Fullscreen mode, and dynamic legends.
 - **TomTom Traffic Integration (Free Tier):**
-  1. Create a free API key at [developer.tomtom.com](https://developer.tomtom.com/).
+  1. Create a free API key at [developer.tomtom.com](https://developer.tomtom.com/) and enable **`Traffic API`** only.
   2. Add these variables to `.env`:
-     - `TOMTOM_API_KEY` — server-only key used by authenticated admin proxy routes (`/api/traffic/incidents` and `/api/traffic/flow`) with in-memory TTL caching and bbox clamping.
-     - `NEXT_PUBLIC_TOMTOM_API_KEY` — browser key (restrict it to your allowed domains in the TomTom portal) used exclusively for Traffic Flow raster tiles.
-     - `NEXT_PUBLIC_WARD_BOUNDARIES_URL` (optional) — GeoJSON URL for ward boundaries (defaults to `/data/ward-boundaries.geojson`).
-  3. Enable **Live Traffic** to view real-time color-coded road flow and click any road to inspect current speed, free-flow speed, speed reduction %, estimated delay, closure status, and confidence. Traffic auto-refreshes every 3 minutes only while active and visible. If keys are omitted or TomTom is unreachable, the map remains fully functional with a graceful notice.
+     - `TOMTOM_API_KEY` — server-only key used by authenticated admin proxy routes (`/api/traffic/incidents` and `/api/traffic/flow`) with in-memory TTL caching (120s incidents / 60s flow) and automatic bbox area clamping (≤ 9,000 km² to stay under TomTom's 10,000 km² limit).
+     - `NEXT_PUBLIC_TOMTOM_API_KEY` — browser key used exclusively for Traffic Flow raster tiles. Leave domain whitelisting **OFF** when sharing one key locally; in production, use a separate domain-restricted browser key and keep server key whitelisting **OFF**.
+     - `NEXT_PUBLIC_WARD_BOUNDARIES_URL` (optional) — override URL for custom ward boundary GeoJSON.
+  3. Enable **Live Traffic** to view real-time color-coded road flow and click any road to inspect current speed, free-flow speed, speed reduction %, estimated delay, closure status, and confidence. Enable **Traffic Incidents** to plot active closures, jams, accidents, and roadworks. Traffic auto-refreshes every 3 minutes only while active and visible. If keys are omitted or TomTom is unreachable, the map remains fully functional with a graceful notice.
 
 ---
 
