@@ -61,11 +61,9 @@ export class SupabaseS3ConfigError extends Error {
 }
 
 export class SupabaseS3UploadError extends Error {
-  readonly code?: string;
-  constructor(message: string, code?: string) {
+  constructor(message: string) {
     super(message);
     this.name = "SupabaseS3UploadError";
-    this.code = code;
   }
 }
 
@@ -124,10 +122,9 @@ export function resolveSupabaseS3Config(
   const projectRef = extractProjectRefFromUrlOrDb(env);
   const region = inferRegionFromEnv(env);
 
-  const rawEndpoint =
+  const endpoint =
     cleanEnvVal(env.SUPABASE_S3_ENDPOINT) ||
     (projectRef ? `https://${projectRef}.storage.supabase.co/storage/v1/s3` : undefined);
-  const endpoint = rawEndpoint ? rawEndpoint.replace(/\/+$/, "") : undefined;
 
   const publicBaseUrl =
     cleanEnvVal(env.SUPABASE_S3_PUBLIC_BASE_URL) ||
@@ -247,8 +244,6 @@ function getOrCreateS3Client(config: SupabaseS3Config): S3Client {
     region: config.region,
     endpoint: config.endpoint,
     forcePathStyle: true,
-    requestChecksumCalculation: "WHEN_REQUIRED",
-    responseChecksumValidation: "WHEN_REQUIRED",
     credentials: {
       accessKeyId: config.accessKeyId,
       secretAccessKey: config.secretAccessKey,
@@ -311,30 +306,14 @@ export async function uploadEvidenceImage(params: {
           Bucket: config.bucket,
           Key: key,
           Body: buffer,
-          ContentLength: buffer.length,
           ContentType: detectedMime,
           CacheControl: "public, max-age=31536000, immutable",
         })
       );
     } catch (error) {
-      const errObj = error as {
-        name?: string;
-        Code?: string;
-        message?: string;
-        $metadata?: { httpStatusCode?: number };
-        $response?: { statusCode?: number; body?: unknown };
-      };
-      const code = errObj?.Code || errObj?.name || undefined;
-      const status =
-        errObj?.$metadata?.httpStatusCode ?? errObj?.$response?.statusCode;
-      const rawBody =
-        typeof errObj?.$response?.body === "string"
-          ? errObj.$response.body.slice(0, 200)
-          : undefined;
-      const msg = errObj?.message || String(error);
+      const msg = error instanceof Error ? error.message : String(error);
       throw new SupabaseS3UploadError(
-        `Supabase S3 upload failed for bucket "${config.bucket}" (endpoint=${config.endpoint}, region=${config.region}, keyLen=${config.accessKeyId?.length ?? 0}, secretLen=${config.secretAccessKey?.length ?? 0}, status=${status ?? "unknown"}, code=${code || "Error"}): ${msg}${rawBody ? ` | raw=${rawBody}` : ""}`,
-        code
+        `Supabase S3 upload failed for bucket "${config.bucket}": ${msg}`
       );
     }
 

@@ -68,12 +68,7 @@ export async function POST(request: NextRequest) {
     if (error instanceof SupabaseS3UploadError) {
       console.error("[Upload API] Supabase S3 error:", error.message);
       return NextResponse.json(
-        {
-          success: false,
-          error: error.code
-            ? `Could not upload image to storage (${error.code}).`
-            : "Could not upload image to storage.",
-        },
+        { success: false, error: "Could not upload image to storage." },
         { status: 502 }
       );
     }
