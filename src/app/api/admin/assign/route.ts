@@ -5,6 +5,7 @@ import { authErrorResponse, requireAdmin } from "@/lib/auth/session";
 import { emitOverviewChange } from "@/lib/realtime/overview-bus";
 import { dispatchLiveCitizenEmail } from "@/lib/notifications/citizenEmail";
 import { dispatchLiveOfficerEmail } from "@/lib/notifications/officerEmail";
+import { settleEmailWithTimeout } from "@/lib/notifications/smtp";
 
 const AssignSchema = z.object({
   reportId: z.string().min(1),
@@ -215,12 +216,12 @@ export async function POST(request: NextRequest) {
 
     emitOverviewChange("REPORT_ASSIGNED", report.id);
 
-    // Non-blocking post-commit Gmail SMTP alerts to officer(s) and citizen
-    void (async () => {
-      const dueStr = parsedDeadline
-        ? parsedDeadline.toISOString().slice(0, 10)
-        : null;
-      await dispatchLiveOfficerEmail({
+    // Bounded post-commit Gmail SMTP alerts to officer(s) and citizen
+    const dueStr = parsedDeadline
+      ? parsedDeadline.toISOString().slice(0, 10)
+      : null;
+    const emailTasks: Array<Promise<unknown>> = [
+      dispatchLiveOfficerEmail({
         reportId: report.id,
         officerUserId: officer.id,
         officerEmail: officer.email,
@@ -229,10 +230,16 @@ export async function POST(request: NextRequest) {
         departmentName: dept.department_name,
         slaDueAt: parsedDeadline,
         note: `You have been assigned grievance ${report.trackingRef} (${dept.department_name})${dueStr ? `, due ${dueStr}` : ""}.${remarks ? ` Remarks: ${remarks}` : ""}`,
-      });
-
-      if (isReassign && prevOfficerId) {
-        await dispatchLiveOfficerEmail({
+      }),
+      dispatchLiveCitizenEmail({
+        reportId: report.id,
+        status: result.updatedReport.status,
+        note: `Your grievance has been ${isReassign ? "reassigned" : "assigned"} to ${dept.department_name}${dueStr ? ` with a target deadline of ${dueStr}` : ""}.`,
+      }),
+    ];
+    if (isReassign && prevOfficerId) {
+      emailTasks.push(
+        dispatchLiveOfficerEmail({
           reportId: report.id,
           officerUserId: prevOfficerId,
           status: result.updatedReport.status,
@@ -240,17 +247,10 @@ export async function POST(request: NextRequest) {
           departmentName: dept.department_name,
           slaDueAt: parsedDeadline,
           note: `Grievance ${report.trackingRef} has been reassigned to ${officer.fullName || officer.email || "another officer"} (${dept.department_name}) and removed from your active queue.`,
-        });
-      }
-
-      await dispatchLiveCitizenEmail({
-        reportId: report.id,
-        status: result.updatedReport.status,
-        note: `Your grievance has been ${isReassign ? "reassigned" : "assigned"} to ${dept.department_name}${dueStr ? ` with a target deadline of ${dueStr}` : ""}.`,
-      });
-    })().catch((err) => {
-      console.warn("[Admin Assign] Async email dispatch error:", err);
-    });
+        })
+      );
+    }
+    await settleEmailWithTimeout(Promise.allSettled(emailTasks), 6_000);
 
     return NextResponse.json({
       success: true,

@@ -7,6 +7,7 @@ import { writeAudit } from "@/lib/audit/audit";
 import { buildMaskedNotification } from "@/lib/privacy/identity";
 import { dispatchLiveCitizenEmail } from "@/lib/notifications/citizenEmail";
 import { dispatchLiveOfficerEmail } from "@/lib/notifications/officerEmail";
+import { settleEmailWithTimeout } from "@/lib/notifications/smtp";
 import { predictBreachRisk } from "@/lib/sla/predictor";
 import {
   getCachedSlaBenchmarks,
@@ -997,90 +998,100 @@ export async function publishPolicyVersion(
   emitOverviewChange("POLICY_CHANGED");
   void refreshSlaBenchmarks().catch(() => {});
 
-  // Non-blocking post-commit Gmail SMTP notifications to affected citizens and officers
+  // Bounded post-commit Gmail SMTP notifications so serverless runtimes don't freeze SMTP mid-flight
   if (txResult.impactedEmailTargets.length > 0) {
     const targets = txResult.impactedEmailTargets;
-    void (async () => {
-      const reassignedDeptIds = Array.from(
-        new Set(
-          targets.filter((t) => t.deptChanged).map((t) => t.newDepartmentId)
-        )
-      );
-      const deptOfficersByDept = new Map<
-        string,
-        Array<{ id: string; email: string | null }>
-      >();
-      if (reassignedDeptIds.length > 0) {
-        const deptOfficers = await prisma.profile.findMany({
-          where: {
-            role: "officer",
-            isActive: true,
-            departmentId: { in: reassignedDeptIds },
-          },
-          select: { id: true, email: true, departmentId: true },
-        });
-        for (const off of deptOfficers) {
-          if (!off.departmentId) continue;
-          const list = deptOfficersByDept.get(off.departmentId) ?? [];
-          if (list.length < 10) {
-            list.push({ id: off.id, email: off.email });
-            deptOfficersByDept.set(off.departmentId, list);
-          }
-        }
-      }
-
-      for (const target of targets) {
-        const citizenNote =
-          target.missingFieldLabels.length > 0
-            ? `Policy ${target.versionTag} updated your complaint: ${target.changesSummary}. Please open My Reports to provide the requested details.`
-            : `Policy ${target.versionTag} updated your complaint: ${target.changesSummary}.`;
-
-        await dispatchLiveCitizenEmail({
-          reportId: target.reportId,
-          status: target.status,
-          note: citizenNote,
-        });
-
-        if (target.prevAssignedOfficerId) {
-          const officerSubjectPrefix = target.deptChanged
-            ? `Policy Reassignment (${target.trackingRef})`
-            : `Policy Update (${target.trackingRef})`;
-          const officerNote = target.deptChanged
-            ? `Policy ${target.versionTag} reassigned case ${target.trackingRef} to ${target.departmentName}. It has been removed from your active queue. Summary: ${target.changesSummary}.`
-            : `Policy ${target.versionTag} updated your assigned case ${target.trackingRef}: ${target.changesSummary}.`;
-
-          await dispatchLiveOfficerEmail({
-            reportId: target.reportId,
-            officerUserId: target.prevAssignedOfficerId,
-            status: target.status,
-            subjectPrefix: officerSubjectPrefix,
-            departmentName: target.departmentName,
-            slaDueAt: target.newSlaDueAt,
-            note: officerNote,
+    await settleEmailWithTimeout(
+      (async () => {
+        const reassignedDeptIds = Array.from(
+          new Set(
+            targets.filter((t) => t.deptChanged).map((t) => t.newDepartmentId)
+          )
+        );
+        const deptOfficersByDept = new Map<
+          string,
+          Array<{ id: string; email: string | null }>
+        >();
+        if (reassignedDeptIds.length > 0) {
+          const deptOfficers = await prisma.profile.findMany({
+            where: {
+              role: "officer",
+              isActive: true,
+              departmentId: { in: reassignedDeptIds },
+            },
+            select: { id: true, email: true, departmentId: true },
           });
-        }
-
-        if (target.deptChanged) {
-          const nextDeptOfficers =
-            deptOfficersByDept.get(target.newDepartmentId) ?? [];
-          for (const off of nextDeptOfficers) {
-            if (off.id === target.prevAssignedOfficerId) continue;
-            await dispatchLiveOfficerEmail({
-              reportId: target.reportId,
-              officerUserId: off.id,
-              officerEmail: off.email,
-              status: target.status,
-              subjectPrefix: `Policy Routed Case (${target.trackingRef})`,
-              departmentName: target.departmentName,
-              slaDueAt: target.newSlaDueAt,
-              note: `Policy ${target.versionTag} routed case ${target.trackingRef} to your department (${target.departmentName}). Summary: ${target.changesSummary}.`,
-            });
+          for (const off of deptOfficers) {
+            if (!off.departmentId) continue;
+            const list = deptOfficersByDept.get(off.departmentId) ?? [];
+            if (list.length < 10) {
+              list.push({ id: off.id, email: off.email });
+              deptOfficersByDept.set(off.departmentId, list);
+            }
           }
         }
-      }
-    })().catch((err) => {
-      console.warn("[PolicyEngine] Async email dispatch error:", err);
-    });
+
+        const tasks: Array<Promise<unknown>> = [];
+        for (const target of targets) {
+          const citizenNote =
+            target.missingFieldLabels.length > 0
+              ? `Policy ${target.versionTag} updated your complaint: ${target.changesSummary}. Please open My Reports to provide the requested details.`
+              : `Policy ${target.versionTag} updated your complaint: ${target.changesSummary}.`;
+
+          tasks.push(
+            dispatchLiveCitizenEmail({
+              reportId: target.reportId,
+              status: target.status,
+              note: citizenNote,
+            })
+          );
+
+          if (target.prevAssignedOfficerId) {
+            const officerSubjectPrefix = target.deptChanged
+              ? `Policy Reassignment (${target.trackingRef})`
+              : `Policy Update (${target.trackingRef})`;
+            const officerNote = target.deptChanged
+              ? `Policy ${target.versionTag} reassigned case ${target.trackingRef} to ${target.departmentName}. It has been removed from your active queue. Summary: ${target.changesSummary}.`
+              : `Policy ${target.versionTag} updated your assigned case ${target.trackingRef}: ${target.changesSummary}.`;
+
+            tasks.push(
+              dispatchLiveOfficerEmail({
+                reportId: target.reportId,
+                officerUserId: target.prevAssignedOfficerId,
+                status: target.status,
+                subjectPrefix: officerSubjectPrefix,
+                departmentName: target.departmentName,
+                slaDueAt: target.newSlaDueAt,
+                note: officerNote,
+              })
+            );
+          }
+
+          if (target.deptChanged) {
+            const nextDeptOfficers =
+              deptOfficersByDept.get(target.newDepartmentId) ?? [];
+            for (const off of nextDeptOfficers) {
+              if (off.id === target.prevAssignedOfficerId) continue;
+              tasks.push(
+                dispatchLiveOfficerEmail({
+                  reportId: target.reportId,
+                  officerUserId: off.id,
+                  officerEmail: off.email,
+                  status: target.status,
+                  subjectPrefix: `Policy Routed Case (${target.trackingRef})`,
+                  departmentName: target.departmentName,
+                  slaDueAt: target.newSlaDueAt,
+                  note: `Policy ${target.versionTag} routed case ${target.trackingRef} to your department (${target.departmentName}). Summary: ${target.changesSummary}.`,
+                })
+              );
+            }
+          }
+        }
+
+        await Promise.allSettled(tasks);
+      })(),
+      8_000
+    );
   }
 
   return {

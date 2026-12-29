@@ -402,3 +402,27 @@ export async function sendGmailNotificationEmail(
     };
   }
 }
+
+/**
+ * Awaits an email dispatch promise with a hard upper bound so serverless runtimes
+ * (e.g., Netlify Functions) don't freeze/kill SMTP mid-flight while never stalling
+ * the HTTP response long enough to risk a 504 timeout.
+ */
+export async function settleEmailWithTimeout<T>(
+  task: Promise<T>,
+  timeoutMs = 6_000
+): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const timeoutPromise = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), timeoutMs);
+    });
+    return await Promise.race([task, timeoutPromise]);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.warn("[SMTP] Bounded email dispatch failed:", message);
+    return null;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}

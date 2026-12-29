@@ -6,6 +6,7 @@ import { isAdminRole } from "@/lib/auth/roles";
 import { serializeReportForOfficer } from "@/lib/privacy/identity";
 import { emitOverviewChange } from "@/lib/realtime/overview-bus";
 import { dispatchLiveCitizenEmail } from "@/lib/notifications/citizenEmail";
+import { settleEmailWithTimeout } from "@/lib/notifications/smtp";
 
 function parseStringArray(raw: unknown): string[] {
   if (Array.isArray(raw)) {
@@ -273,13 +274,14 @@ export async function PATCH(request: NextRequest) {
           ? `An officer requested additional information: ${remarks}`
           : `Officer progress update: ${remarks}.${photoSuffix}`;
 
-    void dispatchLiveCitizenEmail({
-      reportId: report.id,
-      status: nextStatus,
-      note: citizenNote,
-    }).catch((err) => {
-      console.warn("[Officer Assigned PATCH] Async email dispatch error:", err);
-    });
+    await settleEmailWithTimeout(
+      dispatchLiveCitizenEmail({
+        reportId: report.id,
+        status: nextStatus,
+        note: citizenNote,
+      }),
+      6_000
+    );
 
     return NextResponse.json({
       success: true,

@@ -17,6 +17,7 @@ import {
   type ImageAnalysisRecord,
 } from "@/lib/ai/image-analysis";
 import { dispatchLiveCitizenEmail } from "@/lib/notifications/citizenEmail";
+import { settleEmailWithTimeout } from "@/lib/notifications/smtp";
 import {
   analyzeUntrustedInput,
   authorizeProposedAiAction,
@@ -294,16 +295,17 @@ export async function runGrievancePipeline(input: RunPipelineInput) {
     });
   }
 
-  // Dispatch email asynchronously after DB commit so slow SMTP never delays or 504s submission
-  void dispatchLiveCitizenEmail({
-    reportId: action.report.id,
-    notificationId: action.notification?.id ?? null,
-    status: decision.targetStatus,
-    note: action.notification?.body ?? null,
-    isNewSubmission: true,
-  }).catch((err) => {
-    console.warn("[Pipeline] Async citizen email dispatch error:", err);
-  });
+  // Bounded await after DB commit so serverless runtimes (Netlify) don't freeze SMTP mid-flight while preventing 504s
+  await settleEmailWithTimeout(
+    dispatchLiveCitizenEmail({
+      reportId: action.report.id,
+      notificationId: action.notification?.id ?? null,
+      status: decision.targetStatus,
+      note: action.notification?.body ?? null,
+      isNewSubmission: true,
+    }),
+    6_000
+  );
 
   return {
     id: action.report.id,

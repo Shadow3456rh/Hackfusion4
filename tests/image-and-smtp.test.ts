@@ -13,6 +13,7 @@ import {
   isDeliverableCitizenEmail,
   resolveSmtpConfig,
   sendGmailNotificationEmail,
+  settleEmailWithTimeout,
 } from "../src/lib/notifications/smtp";
 import { serializeReportForOfficer } from "../src/lib/privacy/identity";
 
@@ -259,6 +260,16 @@ async function runTests() {
   );
   assert.equal(officerSkipped.sent, false);
   assert.ok(officerSkipped.skippedReason);
+
+  // 8. settleEmailWithTimeout resolves fast tasks and bounds slow tasks cleanly
+  const fastResult = await settleEmailWithTimeout(Promise.resolve("sent-ok"), 200);
+  assert.equal(fastResult, "sent-ok");
+
+  const slowResult = await settleEmailWithTimeout(
+    new Promise<string>((resolve) => setTimeout(() => resolve("too-late"), 300)),
+    40
+  );
+  assert.equal(slowResult, null);
 
   console.log("ALL IMAGE ANALYSIS & GMAIL SMTP TESTS PASSED");
 }
