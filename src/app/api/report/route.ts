@@ -11,6 +11,8 @@ import { serializeReportForOfficer } from "@/lib/privacy/identity";
 import { authErrorResponse, requireUser } from "@/lib/auth/session";
 import { z } from "zod";
 
+export const maxDuration = 60;
+
 const ReportSubmitSchema = z.object({
   originalText: z.string().min(1),
   originalLanguage: z.string().default("en"),

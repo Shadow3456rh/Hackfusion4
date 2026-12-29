@@ -112,6 +112,9 @@ function getOrCreateTransporter(cfg: SmtpConfig): Transporter {
     host: cfg.host,
     port: cfg.port,
     secure: cfg.secure,
+    connectionTimeout: 5_000,
+    greetingTimeout: 5_000,
+    socketTimeout: 8_000,
     auth: {
       user: cfg.user!,
       pass: cfg.pass!,

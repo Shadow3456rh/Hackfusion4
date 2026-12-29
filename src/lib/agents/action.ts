@@ -398,26 +398,37 @@ export async function runActionAgent(input: ActionAgentInput) {
   });
 
   if (!skipClustering) {
+    let clusterTimer: ReturnType<typeof setTimeout> | undefined;
     try {
-      await clusterReport({
-        id: updatedReport.id,
-        category: updatedReport.category,
-        categoryId: updatedReport.categoryId,
-        lat: updatedReport.lat,
-        lng: updatedReport.lng,
-        severity: updatedReport.severity,
-        escalationFlag: updatedReport.escalationFlag,
-        structuredDescription: updatedReport.structuredDescription,
-        citizenVoiceSummary: updatedReport.citizenVoiceSummary || "",
-        safetyRisk: updatedReport.safetyRisk,
-        locationText: updatedReport.locationText,
-        durationText: updatedReport.durationText,
-        createdAt: updatedReport.createdAt,
-        identityHidden: decision.identityHidden,
-        citizenIdentity: citizenIdentity ?? null,
-      });
+      await Promise.race([
+        clusterReport({
+          id: updatedReport.id,
+          category: updatedReport.category,
+          categoryId: updatedReport.categoryId,
+          lat: updatedReport.lat,
+          lng: updatedReport.lng,
+          severity: updatedReport.severity,
+          escalationFlag: updatedReport.escalationFlag,
+          structuredDescription: updatedReport.structuredDescription,
+          citizenVoiceSummary: updatedReport.citizenVoiceSummary || "",
+          safetyRisk: updatedReport.safetyRisk,
+          locationText: updatedReport.locationText,
+          durationText: updatedReport.durationText,
+          createdAt: updatedReport.createdAt,
+          identityHidden: decision.identityHidden,
+          citizenIdentity: citizenIdentity ?? null,
+        }),
+        new Promise<never>((_, reject) => {
+          clusterTimer = setTimeout(
+            () => reject(new Error("Clustering timed out after 8000ms")),
+            8_000
+          );
+        }),
+      ]);
     } catch (e) {
-      console.warn("[ActionAgent] Clustering failed:", e);
+      console.warn("[ActionAgent] Clustering failed or timed out:", e);
+    } finally {
+      if (clusterTimer) clearTimeout(clusterTimer);
     }
   }
 

@@ -577,8 +577,21 @@ export default function ReportIssuePage() {
         const formData = new FormData();
         formData.append("file", file);
         const res = await fetch("/api/upload", { method: "POST", body: formData });
-        const json = await res.json();
-        if (!res.ok || !json.success) throw new Error(json.error || "Upload failed");
+        const rawText = await res.text();
+        let json: { success?: boolean; error?: string; data?: { url: string } } | null = null;
+        try {
+          json = JSON.parse(rawText);
+        } catch {
+          json = null;
+        }
+        if (!res.ok || !json?.success || !json.data?.url) {
+          throw new Error(
+            json?.error ||
+              (res.status === 504
+                ? "Photo upload timed out. Please try again."
+                : "Upload failed")
+          );
+        }
         uploadedUrls.push(json.data.url);
       }
       setPhotos((prev) => [...prev, ...uploadedUrls]);
@@ -709,9 +722,24 @@ export default function ReportIssuePage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      const json = await res.json();
-      if (!res.ok || !json.success) {
-        throw new Error("Failed to submit report. Please try again.");
+      const rawText = await res.text();
+      let json: { success?: boolean; error?: string; data?: { trackingRef: string } } | null = null;
+      try {
+        json = JSON.parse(rawText);
+      } catch {
+        json = null;
+      }
+      if (!res.ok || !json?.success || !json.data?.trackingRef) {
+        if (res.status === 504 || (!json && !res.ok)) {
+          throw new Error(
+            "Submission timed out while contacting the server. Please check My Reports to verify if your report was saved before retrying."
+          );
+        }
+        throw new Error(
+          typeof json?.error === "string" && json.error.trim()
+            ? json.error
+            : "Failed to submit report. Please try again."
+        );
       }
 
       setTrackingRef(json.data.trackingRef);

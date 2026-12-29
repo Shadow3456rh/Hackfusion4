@@ -13,6 +13,7 @@ import { runDecisionAgent } from "./decision";
 import { runActionAgent } from "./action";
 import {
   analyzeComplaintImages,
+  buildUnableToVerifyRecord,
   type ImageAnalysisRecord,
 } from "@/lib/ai/image-analysis";
 import { dispatchLiveCitizenEmail } from "@/lib/notifications/citizenEmail";
@@ -90,15 +91,30 @@ export async function runGrievancePipeline(input: RunPipelineInput) {
           trace,
           "ImageVerification",
           () =>
-            analyzeComplaintImages({
-              photoUrls: input.photoUrls!,
-              complaintText: intake.originalText,
-              structuredDescription: intake.description,
-              category: intake.category,
-              subcategory: intake.subcategory,
-              locationText: intake.location.locationText,
-              trace,
-            }),
+            Promise.race([
+              analyzeComplaintImages({
+                photoUrls: input.photoUrls!,
+                complaintText: intake.originalText,
+                structuredDescription: intake.description,
+                category: intake.category,
+                subcategory: intake.subcategory,
+                locationText: intake.location.locationText,
+                trace,
+              }),
+              new Promise<ImageAnalysisRecord>((resolve) =>
+                setTimeout(
+                  () =>
+                    resolve(
+                      buildUnableToVerifyRecord(
+                        input.photoUrls!,
+                        "Automated image verification timed out; manual officer visual review is required.",
+                        "timeout-fallback"
+                      )
+                    ),
+                  12_000
+                )
+              ),
+            ]),
           { photoCount: input.photoUrls.length, category: intake.category }
         )
       : null;
@@ -227,12 +243,15 @@ export async function runGrievancePipeline(input: RunPipelineInput) {
 
   const langfuse = await flushLangfuse();
 
-  await dispatchLiveCitizenEmail({
+  // Dispatch email asynchronously after DB commit so slow SMTP never delays or 504s submission
+  void dispatchLiveCitizenEmail({
     reportId: action.report.id,
     notificationId: action.notification?.id ?? null,
     status: decision.targetStatus,
     note: action.notification?.body ?? null,
     isNewSubmission: true,
+  }).catch((err) => {
+    console.warn("[Pipeline] Async citizen email dispatch error:", err);
   });
 
   return {

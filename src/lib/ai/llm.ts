@@ -11,6 +11,7 @@ export interface LLMOptions {
   provider?: "gemini" | "ollama";
   trace?: GrievanceTraceContext | null;
   generationName?: string;
+  timeoutMs?: number;
 }
 
 export interface LLMGenerationMeta {
@@ -49,6 +50,31 @@ export interface EmbeddingOptions {
   model?: string;
   dimensions?: number;
   provider?: "gemini" | "ollama";
+  timeoutMs?: number;
+  maxAttempts?: number;
+}
+
+function withTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+  label: string
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return new Promise<T>((resolve, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(`${label} timed out after ${timeoutMs}ms`));
+    }, timeoutMs);
+    promise.then(
+      (value) => {
+        if (timer) clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        if (timer) clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
 }
 
 export function getEmbeddingConfig() {
@@ -79,16 +105,21 @@ class GeminiProvider implements LLMProvider {
     const ai = new GoogleGenAI({ apiKey });
     const model = cleanEnvVal(process.env.GEMINI_MODEL) || "gemini-2.0-flash";
 
-    const response = await ai.models.generateContent({
-      model,
-      contents: [{ role: "user", parts: [{ text: userPrompt }] }],
-      config: {
-        systemInstruction: systemPrompt,
-        temperature: options?.temperature ?? 0.3,
-        maxOutputTokens: options?.maxTokens ?? 4096,
-        responseMimeType: "application/json",
-      },
-    });
+    const timeoutMs = options?.timeoutMs ?? 15_000;
+    const response = await withTimeout(
+      ai.models.generateContent({
+        model,
+        contents: [{ role: "user", parts: [{ text: userPrompt }] }],
+        config: {
+          systemInstruction: systemPrompt,
+          temperature: options?.temperature ?? 0.3,
+          maxOutputTokens: options?.maxTokens ?? 4096,
+          responseMimeType: "application/json",
+        },
+      }),
+      timeoutMs,
+      `Gemini generateContent (${model})`
+    );
 
     const text = response.text || "";
     const parsed = JSON.parse(text);
@@ -108,11 +139,16 @@ class GeminiProvider implements LLMProvider {
     const model = options?.model || cfg.model;
     const outputDimensionality = options?.dimensions ?? cfg.dimensions;
 
-    const response = await ai.models.embedContent({
-      model,
-      contents: texts,
-      config: { outputDimensionality },
-    });
+    const timeoutMs = options?.timeoutMs ?? 8_000;
+    const response = await withTimeout(
+      ai.models.embedContent({
+        model,
+        contents: texts,
+        config: { outputDimensionality },
+      }),
+      timeoutMs,
+      `Gemini embedContent (${model})`
+    );
 
     const vectors = (response.embeddings || []).map((e) => e.values || []);
     if (vectors.length !== texts.length || vectors.some((v) => v.length === 0)) {
@@ -466,9 +502,10 @@ export async function generateEmbeddingsBatch(
   const providerName = options?.provider || cfg.provider;
   const provider = getProvider(providerName);
   const dimensions = options?.dimensions ?? cfg.dimensions;
+  const maxAttempts = Math.max(1, options?.maxAttempts ?? 2);
 
   let lastError: unknown;
-  for (let attempt = 1; attempt <= 6; attempt++) {
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
       const res = await provider.generateEmbeddings(texts, {
         ...options,
@@ -481,9 +518,11 @@ export async function generateEmbeddingsBatch(
       };
     } catch (err) {
       lastError = err;
-      const delayMs = parseRetryDelayMs(err) ?? attempt * 2000;
+      if (attempt >= maxAttempts) break;
+      const rawDelayMs = parseRetryDelayMs(err) ?? attempt * 1000;
+      const delayMs = maxAttempts <= 2 ? Math.min(rawDelayMs, 1500) : rawDelayMs;
       console.warn(
-        `[Embedding] Attempt ${attempt} failed (${providerName}), retrying in ${Math.round(delayMs / 1000)}s:`,
+        `[Embedding] Attempt ${attempt}/${maxAttempts} failed (${providerName}), retrying in ${Math.round(delayMs / 1000)}s:`,
         err instanceof Error ? err.message.slice(0, 220) : String(err)
       );
       await new Promise((r) => setTimeout(r, delayMs));

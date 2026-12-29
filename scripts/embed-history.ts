@@ -119,6 +119,8 @@ async function main() {
       provider: cfg.provider,
       model: cfg.model,
       dimensions: cfg.dimensions,
+      maxAttempts: 6,
+      timeoutMs: 30_000,
     });
 
     if (pgvectorReady) {

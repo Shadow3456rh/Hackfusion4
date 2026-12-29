@@ -274,7 +274,7 @@ export function logGeneration(
 /**
  * Ends open root spans and flushes OpenTelemetry spans to Langfuse before returning.
  */
-export async function flushLangfuse(): Promise<{
+export async function flushLangfuse(timeoutMs = 1500): Promise<{
   flushed: boolean;
   enabled: boolean;
   error?: string;
@@ -284,6 +284,7 @@ export async function flushLangfuse(): Promise<{
     return { flushed: false, enabled: false };
   }
 
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     for (const rootSpan of runtime.openRootSpans) {
       try {
@@ -293,12 +294,24 @@ export async function flushLangfuse(): Promise<{
       }
     }
     runtime.openRootSpans.clear();
-    await runtime.processor.forceFlush();
-    await runtime.provider.forceFlush();
+    await Promise.race([
+      Promise.all([
+        runtime.processor.forceFlush(),
+        runtime.provider.forceFlush(),
+      ]),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error(`Langfuse flush timed out after ${timeoutMs}ms`)),
+          timeoutMs
+        );
+      }),
+    ]);
     return { flushed: true, enabled: true };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     console.warn("[Langfuse] Flush failed:", message);
     return { flushed: false, enabled: true, error: message };
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }
