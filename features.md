@@ -1,90 +1,109 @@
 # Civitas Lens — Project Features
 
-Civitas Lens is an **Agentic AI Grievance Redressal System** built with Next.js (App Router), TypeScript, Tailwind CSS, Prisma + PostgreSQL (`pgvector`), Google Gemini (with Ollama fallback), and Langfuse OpenTelemetry tracing.
+> **Where every voice shapes the city.**
+
+Civitas Lens is a multilingual, voice-first civic grievance reporting and municipal operations platform. Citizens can report local problems by **speaking naturally** in any Indian language, and municipal officers get clean, prioritized, verified, and map-ready tickets.
+
+This guide lists **every feature** in the project in simple, easy-to-understand language.
 
 ---
 
-## Part 1: The 6 Core Agentic Capabilities
+## 1. Citizen Features (Public & Logged-In Users)
 
-Each inbound grievance executes a traced multi-agent pipeline (`Intake -> RAG -> Policy -> Decision -> Action`) implemented in [`src/lib/agents/pipeline.ts`](src/lib/agents/pipeline.ts).
+### Landing Page (`/`)
+- **Editorial Civic Hero:** Clean introduction with the tagline *"Where every voice shapes the city"*, 3D isometric city diorama, language strip (`हिन्दी / मराठी / English / বাংলা / + more`), and direct CTA to report an issue or see how it works.
+- **Radial Orbit Section Navigator (Desktop):** Minimal floating left-side dot dial aligned on a curved orbit line that smoothly rotates as you scroll through **Overview**, **Highlights**, **How It Works**, **Compare**, **Impact**, and **Vision**. Active dot pulses in orange with subtle hover tooltips.
+- **Highlights & Built-In Safeguards:** Quick-action cards, tappable issue category examples (*Waste & Garbage*, *Roads & Potholes*, *Water & Drains*, *More*), and accurate safeguard statements (protected-category masking + sensitive human review, two-way officer clarifications, dispute & reopen).
+- **Interactive Process Walkthrough:** Scroll-locked desktop 3-step showcase (*Speak Naturally → AI Structures It → Verified Action*) with custom illustrations.
+- **Comparison Table:** Side-by-side comparison showing how Civitas Lens improves over traditional government grievance portals.
+- **Ripple Effect Impact Simulator:** Auto-animating visual explaining how nearby neighbour reports combine (`150m` clustering) to boost issue priority.
+- **Vision Section & Footer:** Single-line vision banner, interactive hover-reactive audio waveform visualizer, creative scroll-to-top button, and full-width city skyline footer.
 
-### 01. Conversational Intake (Multimodal & Multilingual)
-- **Voice & Text Input:** Web Speech API hook ([`src/lib/voice/useSpeechRecognition.ts`](src/lib/voice/useSpeechRecognition.ts)) and auto-detection ([`src/lib/ai/detectLanguage.ts`](src/lib/ai/detectLanguage.ts)) supporting Marathi (`mr-IN`), Hindi (`hi-IN`), English (`en-IN`), Hinglish/code-mixed speech, and other Indian languages.
-- **Structured Extraction & Tone Preservation:** [`src/lib/agents/intake.ts`](src/lib/agents/intake.ts), [`src/lib/ai/extract.ts`](src/lib/ai/extract.ts), and [`src/lib/ai/followup.ts`](src/lib/ai/followup.ts) extract `category_id` (injected dynamically from the DB `Category` catalog at runtime), `description` (plus Hindi/Marathi versions), `location` (taluka + coordinates + Nominatim geocoding fallback), `urgency`, `missing_details[]`, `confidence`, and emotion metadata while preserving the citizen's verbatim voice (`citizenVoiceSummary`).
-- **One-at-a-Time Clarification & Citizen Confirmation Gate:** Asks targeted follow-up questions only for missing details and requires explicit citizen review and confirmation before final submission in both [`/report`](src/app/report/page.tsx) and [`/chat`](src/app/chat/page.tsx).
+### Authentication & Onboarding (`/login`, `/auth`, `/onboarding/phone`)
+- **Supabase Auth Only:** Single source of identity with **Email + Password**, **Sign Up with 8-digit Email OTP verification**, **Forgot Password / Reset**, and **Continue with Google (OAuth)**.
+- **Role-Based Access:** Server-verified `citizen` and `admin` roles stored securely in Supabase `app_metadata.role`.
+- **Optional Phone Verification:** Skippable onboarding step to verify a phone number (`123456` in mock mode, or live Twilio Verify when configured) for future SMS updates.
+- **Multi-Tab Session Sync:** Signing out in one browser tab logs out other tabs automatically; expired sessions prompt re-login and return you to where you left off.
 
-### 02. Safety & Policy Enforcement Gatekeeper
-- **DB Category Master as Source of Truth:** All categories, SLAs, responsible departments, default assignees, `sensitive`, `identity_hiding`, `auto_resolution_allowed`, and `policy_note` flags come from PostgreSQL ([`src/lib/catalog/categories.ts`](src/lib/catalog/categories.ts)) — zero data-specific hardcoding.
-- **Deterministic Policy Gate:** [`src/lib/agents/policy.ts`](src/lib/agents/policy.ts) and [`src/lib/grievances/policy.ts`](src/lib/grievances/policy.ts) evaluate category flags + `POLICY_CONFIDENCE_THRESHOLD` in code (LLM only supplies confidence and rationale):
-  - Unknown category or confidence below threshold -> `HUMAN_REVIEW`
-  - `sensitive = true` -> mandatory `HUMAN_REVIEW` (`RULE_SENSITIVE`)
-  - `identity_hiding = true` -> enables `identityHidden` PII masking across all surfaces
-  - `auto_resolution_allowed = true` + high confidence + RAG precedent support -> `AUTO_RESOLVE` (still disputable by citizen)
-  - No automated rejection branch (`REJECTED` throws an error; worst outcome is `HUMAN_REVIEW`).
-- **Hard Sensitive Non-Auto-Close Guard:** [`src/lib/grievances/status-transition.ts`](src/lib/grievances/status-transition.ts) (`transitionStatus`) enforces across every API route, tool, and script that `AI_SYSTEM` can **never** set `RESOLVED` or `CLOSED` on any report whose category has `sensitive = true` (`HTTP 403`).
+### 6-Step Voice-First Reporting Wizard (`/report`)
+- **Speak or Type in Any Indian Language:** Record voice using a microphone (backed by **Groq Whisper** with smart silence/hallucination filtering and browser Web Speech fallback) or type in Hindi, Marathi, English, Hinglish, and other Indian languages.
+- **Automatic Language & Emotion Detection:** Detects the language automatically and keeps the citizen's original tone and urgency as a priority signal.
+- **Smart Follow-Up Questions:** If important context (like exact landmark or severity) is missing from the initial message, the AI asks a short follow-up question instead of skipping ahead.
+- **Side-by-Side Brief Generation:** Shows the citizen's **original words** alongside the clean, polite, structured **authority brief** (including Hindi/Marathi translations).
+- **GPS Pin & Photo Evidence:** Drop a pin via GPS or address search (reverse-geocoded with Nominatim) and upload up to 5 photo attachments (stored in Supabase S3 storage or local `public/uploads` fallback).
+- **Profanity Masking & Citizen Confirmation:** Masks abusive words politely for official records while keeping raw intent intact, and requires explicit citizen review before submission.
+- **Instant Tracking ID:** Issues a unique reference like `CL-2026-CIV-00001`.
 
-### 03. Case Memory (Vector RAG over Historical Grievances)
-- **Dense Embeddings + `pgvector` Retrieval:** [`scripts/embed-history.ts`](scripts/embed-history.ts) embeds all `800` `HistoricalGrievance` rows using `gemini-embedding-001` (`768` dimensions) into PostgreSQL `pgvector` (with cosine similarity fallback over JSON vectors).
-- **Top-k Precedent Retrieval:** [`src/lib/agents/rag.ts`](src/lib/agents/rag.ts) retrieves top-k similar past cases (`grievance_id`, `similarity`, `category`, `resolution_text`, `resolution_actor`, `ai_auto_closed`, `days_to_resolve`, `citizen_feedback`).
-- **Supporting Evidence Only:** Precedents inform the Policy Agent and Officer Evidence Panel ([`/api/grievances/[id]/evidence`](src/app/api/grievances/%5Bid%5D/evidence/route.ts)), never auto-applied. Historical `ai_auto_closed = true && sensitive = true` cases are surfaced strictly as do-not-copy warnings.
+### My Reports Portal (`/my-reports`)
+- **Strictly Private to Owner:** Citizens only see reports linked to their own account (enforced server-side).
+- **Search, Filter & Modern Cards:** Filter by status/date/search with clean status badges, progress indicators, and detail popups.
+- **SLA / Expected Resolution Countdown:** Shows clear target response countdowns (e.g., remaining hours or *"SLA Met"*) on active tickets.
+- **Two-Way Officer Clarifications:** If a municipal officer asks for more information, citizens get a notification indicator + popup and can reply right inside the report thread.
+- **Resolution Feedback Loop (Confirm / Dispute):**
+  - **Confirm:** Marks a resolved report as `CLOSED` (blocked from auto-closing on sensitive categories).
+  - **Dispute:** Opens a quick reason form to reopen the report (`REOPENED`) and send it straight back into the **Human Review** queue.
+- **Printable Official A4 Report:** One-click print-friendly official summary modal with photo evidence, GPS details, and full status timeline.
 
-### 04. Duplicate Detection & Multi-Factor Grouping (Zero Silent Drops)
-- **Configurable 3-Factor Agreement:** [`src/lib/geo/cluster.ts`](src/lib/geo/cluster.ts) and [`src/lib/geo/cluster-config.ts`](src/lib/geo/cluster-config.ts) group reports into an `Incident` cluster **only when all 3 agree**:
-  1. **Semantic similarity:** cosine similarity of report embeddings (`textEmbedding`) >= threshold
-  2. **Geographic proximity:** Haversine distance (`src/lib/geo/distance.ts`) <= `radiusMeters`
-  3. **Temporal proximity:** timestamp difference <= `timeWindowDays`
-- **Per-Category Runtime Configuration:** `ClusterConfig` table + [`/api/clusters/config`](src/app/api/clusters/config/route.ts) allows tuning radius, time window, and semantic similarity per category without code edits.
-- **Explainable Links, Audited Unlink & Fan-Out:** Stores `clusterSemanticScore`, `clusterGeoScore` (`clusterGeoDistanceMeters`), `clusterTimeScore` (`clusterTimeHoursGap`), and `clusterLinkReason` per report; officers can **Unlink** reports ([`/api/incidents/[id]/unlink`](src/app/api/incidents/%5Bid%5D/unlink/route.ts)) with an audited `HUMAN_OFFICER` log; every grievance keeps its own `trackingRef` and receives individual notifications on cluster status fan-out ([`/api/incidents/[id]`](src/app/api/incidents/%5Bid%5D/route.ts)).
-
-### 05. Predictive Intelligence & Proactive SLA Alerts
-- **Historical Resolution Benchmarks:** [`src/lib/sla/benchmarks.ts`](src/lib/sla/benchmarks.ts) computes continuous median (p50) and p90 resolution days + historical breach rates per `category_id` and per `(category_id, broad_location_taluka)` from `HistoricalGrievance` and caches them in `HistoricalSlaBenchmark`.
-- **Numeric `breachRisk` (`0–1`) Prediction:** [`src/lib/sla/predictor.ts`](src/lib/sla/predictor.ts) evaluates `0.45 × elapsedRatioVsSLA + 0.30 × historicalP90Pressure + 0.15 × deptBacklogPressure + 0.10 × reopenPenalty` (with an early-warning boost before `slaDueAt`), plus **Chronic Recurrence** detection (`>= 3` reports sharing category + locality within 30 days).
-- **Scheduled Sweep & Supervisor Escalation:** Executes at submission ([`src/lib/agents/action.ts`](src/lib/agents/action.ts)) and via [`/api/cron/sla`](src/app/api/cron/sla/route.ts) ([`src/lib/sla/cron-runner.ts`](src/lib/sla/cron-runner.ts)), raising pre-deadline escalations, `ESCALATION_TRIGGERED` webhooks, and supervisor alerts with strict deduplication against existing `OPEN` escalations.
-- **Bottleneck Insights:** [`/api/sla/bottlenecks`](src/app/api/sla/bottlenecks/route.ts) ranks departments and categories by predicted breach rate, backlog, and median/p90 vs configured `sla_days`.
-
-### 06. Real-World Action Tools (Audited & Mock-Safe)
-Implemented under [`src/lib/agents/tools/`](src/lib/agents/tools/index.ts), each running inside a Langfuse span (`withSpan`) and writing an atomic `AuditLog` row:
-1. **`assign_department`** ([`assign_department.ts`](src/lib/agents/tools/assign_department.ts)): resolves `responsible_department_id` and `default_assignee` from `Category`, validates `Department.jurisdiction_mapping` against taluka, and sets `slaDueAt`.
-2. **`update_status`** ([`update_status.ts`](src/lib/agents/tools/update_status.ts)): routes transitions through `transitionStatus` and fires `WORK_ORDER_ROUTED` / `WORK_ORDER_RESOLVED` webhooks on routed/resolved transitions.
-3. **`send_webhook`** ([`send_webhook.ts`](src/lib/agents/tools/send_webhook.ts)): dispatches only to the internal loopback receiver [`/api/mock/webhook/[mock_webhook_id]`](src/app/api/mock/webhook/%5Bmock_webhook_id%5D/route.ts) ([`src/lib/mock/webhook-receiver.ts`](src/lib/mock/webhook-receiver.ts)), blocks delivery when `is_real_contact = true`, masks PII when `identityHidden = true`, and persists `WebhookEvent` request/response payloads.
-4. **`send_notification`** ([`send_notification.ts`](src/lib/agents/tools/send_notification.ts)): writes simulated `MOCK_EMAIL` and `MOCK_WHATSAPP` templates to the `Notification` outbox (`isRealContact = false`, PII masked when `identityHidden = true`).
-5. **`raise_escalation`** ([`raise_escalation.ts`](src/lib/agents/tools/raise_escalation.ts)): creates an `Escalation` record, flags the report & incident, and fires the `ESCALATION_TRIGGERED` webhook.
+### Profile & Preferences (`/profile`)
+- Manage display name, view verified phone status, update language/notification preferences, and change password securely.
 
 ---
 
-## Part 2: Complete List of Project Features
+## 2. Authority / Admin Command Dashboard (`/dashboard`)
 
-### A. Citizen-Facing Portals & Experience
-- **Landing Showcase (`/`)** ([`src/app/page.tsx`](src/app/page.tsx)): Interactive overview explaining multimodal voice capture, clustering, and redressal workflow.
-- **Conversational Chat Portal (`/chat`)** ([`src/app/chat/page.tsx`](src/app/chat/page.tsx)): Single chat shell driving both grievance submission and status tracking with voice selector (`mr-IN`, `hi-IN`, `en-IN`, `auto`), quick prompt chips in Marathi/Hindi/English, GPS pin button, inline Citizen Confirmation Gate, and live Resolve Confirm/Dispute cards.
-- **6-Step Guided Reporting Wizard (`/report`)** ([`src/app/report/page.tsx`](src/app/report/page.tsx)): Structured `Speak -> Analyze -> Details -> Location -> Review -> Done` workflow with profanity masking preview, editable fields, TTS Read-Aloud playback, photo upload ([`/api/upload`](src/app/api/upload/route.ts)), reverse geocoding ([`/api/geocode`](src/app/api/geocode/route.ts)), and printable confirmation.
-- **My Reports Hub (`/my-reports`)** ([`src/app/my-reports/page.tsx`](src/app/my-reports/page.tsx)): Status/date/search filtering, grid/list view, 4-stage visual progress bar, slide-over timeline drawer, and printable PDF report modal.
-- **Live Report Tracker (`/track`)** ([`src/app/track/page.tsx`](src/app/track/page.tsx)): Lookup by `CL-...` tracking ID or natural-language multilingual chat assistant ([`/api/status`](src/app/api/status/route.ts)), disambiguation picker for multiple matches, live timeline showing `AI_SYSTEM` vs `HUMAN_OFFICER` actor badges, and resolution feedback loop.
-- **Citizen Confirm / Dispute Loop** ([`ResolutionFeedbackBar.tsx`](src/components/ui/ResolutionFeedbackBar.tsx)):
-  - **Confirm** ([`/api/grievances/[id]/confirm`](src/app/api/grievances/%5Bid%5D/confirm/route.ts)): final closure (`CLOSED`) via `transitionStatus` (strictly rejecting `AI_SYSTEM` closure on `sensitive = true` categories).
-  - **Dispute** ([`/api/grievances/[id]/dispute`](src/app/api/grievances/%5Bid%5D/dispute/route.ts)): reopens to `REOPENED`, increments `disputeCount` (+1), sets `needsManualReview = true`, dispatches `WORK_ORDER_REOPENED` webhook, logs audit row, and returns the report to the Human Review queue.
-- **Profile & Preferences (`/profile`)** ([`src/app/profile/page.tsx`](src/app/profile/page.tsx)) & **Role-Aware Auth (`/login`)** ([`src/app/login/page.tsx`](src/app/login/page.tsx), [`src/lib/auth/auth.ts`](src/lib/auth/auth.ts), [`src/middleware.ts`](src/middleware.ts)): Protects `/dashboard` for Authority/Admin accounts and citizen routes for Citizen accounts.
-- **1-Page Printable A4 Report Modal** ([`PrintableReport.tsx`](src/components/ui/PrintableReport.tsx)): Print-ready official grievance summary, citizen voice, location, photos, and timeline.
+### Executive Overview
+- **KPI Summary Cards:** Total reports, active incidents, open escalations, resolution metrics, and tagline header with civic campus illustration.
+- **Incident Trend Graph:** Interactive 7d / 30d / 90d chart accurately comparing individual **Reports** vs grouped **Incidents**.
+- **Needs Immediate Attention:** Highlights high-priority, unassigned, ageing, chronic-recurrence, and high SLA-breach-risk tickets.
+- **Notification Bell Drawer:** Polls in the background for **New Reports**, **Citizen Clarification Replies**, and **Priority Alerts**.
+- **Resizable Sidebar:** Drag the edge of the sidebar smoothly to adjust width within safe bounds.
 
-### B. Authority Command Dashboard (`/dashboard`)
-Implemented across [`src/app/dashboard/page.tsx`](src/app/dashboard/page.tsx) and modular dashboard components:
-- **Executive Overview Tab:** KPI cards, 7d/30d/90d trend chart (Recharts), **Needs Immediate Attention** panel (high priority, unassigned, ageing, chronic recurrence, and high predictive SLA risk), **Priority Incidents** list, and **Compact Incident Map**.
-- **Notification Center Bell:** Slide-over header popover with **New Reports** and **Priority Alerts** tabs (surfacing escalations, severity `>= 4`, high `breachRisk`, and chronic recurrence) + 30s background polling.
-- **Reports Registry Tab:** Multi-parameter filtering (status, severity, category, subcategory, department, date range, area, assignment, clustered vs individual) and queue columns showing **AI Summary (`AI-generated, unverified`)**, **Sentiment & Confidence**, **Policy Decision & Rule Reason**, **Duplicate Group**, **SLA Risk** (with formula tooltip), and **Status**.
-- **Human Review Queue Tab** ([`HumanReviewPanel.tsx`](src/components/dashboard/HumanReviewPanel.tsx), [`/api/officer/queue`](src/app/api/officer/queue/route.ts), [`/api/officer/review`](src/app/api/officer/review/route.ts), [`/api/grievances/[id]/override`](src/app/api/grievances/%5Bid%5D/override/route.ts)): Lists `HUMAN_REVIEW`, `UNDER_REVIEW`, `REOPENED`, disputed, and escalated cases with **Approve**, **Override** (requires explicit reason >= 3 chars, logged as `HUMAN_OFFICER`), and **Reassign** (against live DB departments).
-- **Supervisor SLA & Bottleneck Tab** ([`SupervisorPanel.tsx`](src/components/dashboard/SupervisorPanel.tsx)): On-demand `Refresh Cache` and `Run SLA Check (/api/cron/sla)` triggers, **Pending Escalations**, **Department Bottleneck Insights** table, **Worst Categories (Median / p90 vs SLA)**, and **Chronic Recurrence Hotspots**.
-- **Interactive GIS Incident Map Tab:** Leaflet map plotting clustered halos (`2+` reports) and individual report points, active clusters list, and filters.
-- **Outbox Tab** ([`OutboxPanel.tsx`](src/components/dashboard/OutboxPanel.tsx), [`/api/outbox`](src/app/api/outbox/route.ts)): Live inspection of mock **Webhook Events** (`requestPayload` + `responsePayload`), simulated **Notifications** (`MOCK_EMAIL` / `MOCK_WHATSAPP`), and **Escalations**.
-- **Incident Detail Drawer:** Priority Score card with formula tooltip, AI Cluster Summary (`AI-generated, unverified`), side-by-side citizen voice vs authority brief, Evidence Photos, **Linked Citizen Reports** with 3-factor cluster scores + **Unlink** button + profanity reveal toggle, **Evidence Panel** (`policyReason`, `policy_note`, `confidence`, `Langfuse Trace ↗`, retrieved historical RAG cases), **Activity Timeline** (with AI vs Human actor badges), and footer **Update** / **Escalate** actions.
+### Reports Registry
+- **Multi-Parameter Filtering:** Filter by status, severity, category, subcategory, department, date range, locality, assignment, and clustered vs single report.
+- **Evidence Thumbnails:** Shows a clean rectangular photo thumbnail at the start of each table row (click to zoom in lightbox).
+- **Rich AI Columns:** Displays AI summary (*marked `"AI-generated, unverified"`*), sentiment & confidence, policy rule decision, duplicate cluster group, SLA breach risk, and status.
+- **Report Detail Popup / Drawer:** Priority score breakdown, side-by-side original voice vs structured brief, AI photo verification findings, linked reports, RAG precedent evidence, Langfuse trace link, collapsible decision audit history, status updater, and escalation trigger.
 
-### C. Responsible AI, Privacy, Observability & Auditability
-- **Holistic Priority Scoring** ([`src/lib/grievances/priority.ts`](src/lib/grievances/priority.ts)): `Priority Score = (severity × 10) × urgency (1.0–2.2) × affected-population factor (1.0–2.0)`; report count acts strictly as a tiebreaker so high-severity single reports always outrank low-severity clusters.
-- **`"AI-generated, unverified"` Labelling:** Consistently applied across AI summaries, safety risk badges, priority score, `breachRisk` predictions, RAG evidence, and tracking chat bubbles in the UI and APIs.
-- **Identity Isolation & Masking** ([`src/lib/privacy/identity.ts`](src/lib/privacy/identity.ts)): Citizen contact info (`name`, `phone`, `email`) for `CitizenIdentity` is stored in a restricted table; for `identity_hiding = true` categories, PII is masked/scrubbed across `serializeReportForOfficer`, `serializeIncidentForOfficer`, webhooks, notifications, outbox, audit metadata, and cluster summaries.
-- **Transactional Audit Trail** ([`src/lib/audit/audit.ts`](src/lib/audit/audit.ts)): Every AI pipeline stage, tool execution, dispute/confirm transition, review/override/reassign, SLA alert, and cluster unlink writes an `AuditLog` row (`AI_SYSTEM` or `HUMAN_OFFICER` + `userId`) inside the same PostgreSQL transaction as the state mutation.
-- **Langfuse OpenTelemetry Observability** ([`src/lib/observability/langfuse.ts`](src/lib/observability/langfuse.ts)): One root trace per grievance with per-stage spans and child LLM generations (logging model, prompts, output, latency, retries), pre-response `flushLangfuse()`, safe no-op fallback if keys are omitted, and `buildLangfuseTraceUrl` deep links.
+### Human Review Queue
+- Lists sensitive, low-confidence, reopened, disputed, escalated, and citizen-replied reports inside focused popup cards.
+- Officers can **Approve**, **Override** (requires a written reason logged as `HUMAN_OFFICER`), **Request More Info** (asks citizen directly in-thread), or **Reassign** to another department.
 
-### D. Data Layer, Mock Backend & Verification Infrastructure
-- **Generic CSV Seed & Catalog APIs** ([`prisma/seed.ts`](prisma/seed.ts), [`src/lib/csv/parseCsv.ts`](src/lib/csv/parseCsv.ts)): Idempotent upsert loader reading CSV paths via env/directory discovery; paired with [`/api/mock/categories`](src/app/api/mock/categories/route.ts), [`/api/mock/departments`](src/app/api/mock/departments/route.ts), [`/api/mock/history/search`](src/app/api/mock/history/search/route.ts), [`/api/mock/catalog/invalidate`](src/app/api/mock/catalog/invalidate/route.ts), [`/api/mock/grievances`](src/app/api/mock/grievances/route.ts), and [`/api/mock/grievances/[id]`](src/app/api/mock/grievances/%5Bid%5D/route.ts).
-- **LLM Provider Abstraction & Rate Limiting** ([`src/lib/ai/llm.ts`](src/lib/ai/llm.ts), [`src/lib/utils/rateLimit.ts`](src/lib/utils/rateLimit.ts)): Zod schema validation with automatic retry, Gemini primary + Ollama fallback, unified text & embedding generation, API rate limiting, and automatic parent `.env` loading in [`next.config.ts`](next.config.ts).
-- **Automated Test Suite (`tests/`):** Covers audit transaction atomicity (`audit-transaction.test.ts`), CSV catalog & policy gate (`catalog-and-policy.test.ts`), pipeline & masking (`policy.test.ts`), 9 sensitive non-auto-close paths (`sensitive-paths.test.ts`), 5 action tools & outbox fan-out (`tools-action.test.ts`), dispute/confirm/override/queue/evidence (`dispute-queue-evidence.test.ts`), predictive SLA/cron/bottlenecks (`sla-breach.test.ts`), 3-factor semantic+geo+time clustering & unlink (`geo-cluster.test.ts`, `semantic-clustering.test.ts`), priority ranking (`priority-and-labels.test.ts`), live extraction (`ai-extract.test.ts`), and 5 demo scenarios (`demo-scenarios.test.ts`).
+### Supervisor SLA & Bottleneck Console
+- **Live Metrics & Manual Sweep:** Refresh cached benchmarks or trigger the SLA escalation cron check (`/api/cron/sla`) on demand.
+- **Department Bottlenecks:** Ranks departments by predicted breach risk, active backlog, and median (p50) / p90 resolution time vs configured SLA days.
+- **Chronic Recurrence Hotspots:** Flags repeat street issues (`>= 3` reports sharing category + locality within 30 days).
+
+### Enhanced Incident Map (React Leaflet)
+- **4 Keyless Map Styles:** Floating bottom-left switcher with visual preview thumbnails for **Standard** (OpenStreetMap), **Minimal** (Esri Light Gray Canvas), **Dark** (Esri Dark Gray Canvas), and **Satellite** (Esri World Imagery).
+- **Hover Preview Cards:** Hover over any dot or cluster to see a clean card right beside it with evidence photo banner, tracking ID / cluster count, category, severity, summary, location, and status (without breaking click popups or cluster count badges).
+- **Collapsible Layers Panel:** Independent toggles for:
+  - **Civic Reports**
+  - **Marker Clustering** (150m grouped rings with count badges vs individual dots)
+  - **Complaint Density Heatmap** (severity-weighted HTML5 canvas overlay)
+  - **Live Traffic** (TomTom Traffic Flow raster tiles)
+  - **Traffic Incidents & Road Closures** (TomTom Incidents v5 polylines & markers)
+  - **Ward Boundaries** (all-India state boundaries at zoom `< 10`, lazy-loaded municipal ward polygons for **30 real Indian cities** at zoom `≥ 10`, with **Nagpur** bundled locally)
+- **Click-a-Road Live Flow Inspector:** When Live Traffic is on, clicking any road highlights the segment and shows current speed, free-flow speed, speed reduction %, estimated delay, closure status, and data confidence.
+- **Map Controls & Dynamic Legend:** Debounced Nominatim location search, Zoom In/Out, Reset View, Current Location, Fullscreen mode, auto-refresh every 3 minutes while traffic is active, and a legend that adapts to enabled layers.
+- **Active Clusters Sidebar:** Quick list of multi-report (`2+`) hotspots for rapid triage.
+
+### Outbox & Audit Inspection
+- Live viewer for simulated **Webhook Events** (with request/response JSON payloads), **Notifications** (`MOCK_EMAIL` / `MOCK_WHATSAPP`), and **Escalations** (plus real Gmail SMTP notifications when SMTP env vars are configured).
+
+---
+
+## 3. Core AI, Safety & Intelligence Features
+
+1. **5-Stage Agentic Pipeline:** `Intake → RAG → Policy Gate → Decision → Action`, every step traced with Langfuse OpenTelemetry spans.
+2. **Multimodal Photo Verification:** Gemini checks uploaded photos against the complaint description and flags `MATCH`, `PARTIAL_MATCH`, `MISMATCH`, or `UNABLE_TO_VERIFY` with confidence and mismatch reasons.
+3. **Case Memory (Vector RAG):** Embeds historical resolved grievances (`768`-dim vectors in PostgreSQL `pgvector`) to retrieve similar past cases as supporting evidence for officers and the policy gate.
+4. **3-Factor Duplicate Clustering:** Groups reports into an `Incident` only when **semantic similarity**, **Haversine distance** (default `150m`), and **time window** (default `14 days`) all agree — configurable per category in the DB. Officers can unlink any report with an audited reason.
+5. **Deterministic Policy Gatekeeper:**
+   - Sensitive categories **always** go to `HUMAN_REVIEW` and **can never be auto-closed by AI** (`HTTP 403` guard).
+   - Low-confidence or unknown categories always go to `HUMAN_REVIEW`.
+   - No automated rejection branch exists.
+6. **Holistic Priority Score:** Combines severity, urgency, and affected population; duplicate count acts only as a tiebreaker so a single critical danger outranks many minor complaints.
+7. **Predictive SLA Breach Risk:** Computes a `0–1` risk score from elapsed SLA time, historical p90 resolution pressure, department backlog, and reopen count.
+8. **Privacy & Identity Masking:** Contact info lives in a dedicated `CitizenIdentity` table; protected (`identity_hiding`) categories automatically scrub names, emails, and phone numbers across officer views, summaries, logs, webhooks, and notifications.
+9. **Atomic Audit Trail:** Every AI decision and officer action writes an `AuditLog` record inside the same PostgreSQL transaction as the data change.
+10. **Responsible AI Labelling:** AI summaries, priority scores, breach predictions, RAG matches, and photo analyses are clearly labeled `"AI-generated, unverified"`.
