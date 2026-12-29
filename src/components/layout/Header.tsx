@@ -29,6 +29,12 @@ import {
   signOutSupabase,
   type ClientAuthUser,
 } from "@/lib/auth/client-auth";
+import {
+  getDefaultHomeForRole,
+  getRoleDisplayLabel,
+  isOfficerRole,
+  isStaffRole,
+} from "@/lib/auth/roles";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 const citizenNavLinks = [
@@ -212,7 +218,12 @@ export default function Header() {
       const supaUser = await getClientAuthUser();
       if (!active) return;
       setUser(supaUser);
-      if (supaUser?.role === "admin" && !pathname?.startsWith("/dashboard")) {
+      if (
+        supaUser &&
+        isStaffRole(supaUser.role) &&
+        !pathname?.startsWith("/dashboard") &&
+        !pathname?.startsWith("/officer")
+      ) {
         router.replace("/dashboard");
       }
     };
@@ -458,7 +469,7 @@ export default function Header() {
                         {user.name}
                       </span>
                       <span className="text-[10px] font-semibold uppercase tracking-wider text-brand-600">
-                        {user.role === "admin" ? "Admin" : "Citizen"}
+                        {getRoleDisplayLabel(user.role)}
                       </span>
                     </div>
                   </button>
@@ -477,18 +488,24 @@ export default function Header() {
                           <p className="text-xs text-[#475569] truncate">{user.email}</p>
                           <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[#F1F5F9] text-[#0F172A]">
                             <User className="w-3 h-3" />
-                            {user.role === "admin" ? "Authority Admin" : "Citizen Account"}
+                            {isStaffRole(user.role)
+                              ? `${getRoleDisplayLabel(user.role)} Account`
+                              : "Citizen Account"}
                           </span>
                         </div>
                       </div>
                       <Link
-                        href={user.role === "admin" ? "/dashboard" : "/profile"}
+                        href={isStaffRole(user.role) ? getDefaultHomeForRole(user.role) : "/profile"}
                         onClick={() => setShowProfileMenu(false)}
                         className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-gray-700 hover:bg-cream-200 transition-colors"
                       >
                         <Settings className="w-4 h-4 text-gray-500" />
                         <span>
-                          {user.role === "admin" ? "Authority Dashboard" : "Profile & Settings"}
+                          {isOfficerRole(user.role)
+                            ? "Officer Portal"
+                            : isStaffRole(user.role)
+                              ? "Authority Dashboard"
+                              : "Profile & Settings"}
                         </span>
                       </Link>
                       <button

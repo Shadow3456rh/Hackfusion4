@@ -17,6 +17,11 @@ import {
   type ImageAnalysisRecord,
 } from "@/lib/ai/image-analysis";
 import { dispatchLiveCitizenEmail } from "@/lib/notifications/citizenEmail";
+import {
+  analyzeUntrustedInput,
+  authorizeProposedAiAction,
+  recordSecurityEvent,
+} from "@/lib/security/prompt-guard";
 
 export interface RunPipelineInput {
   transcript: string;
@@ -25,6 +30,8 @@ export interface RunPipelineInput {
   locationText?: string | null;
   address?: string | null;
   photoUrls?: string[];
+  customFields?: Record<string, unknown>;
+  idempotencyKey?: string | null;
   imageAnalysisOverride?: ImageAnalysisRecord | null;
   traceId?: string | null;
   citizenIdentity?: RawIdentityInput | null;
@@ -55,6 +62,9 @@ export async function runGrievancePipeline(input: RunPipelineInput) {
   });
 
   const spans: Array<{ name: string; output: unknown }> = [];
+
+  // Extension 02: Analyze incoming untrusted citizen text before AI pipeline runs
+  const securityCheck = await analyzeUntrustedInput(input.transcript, "citizen_input");
 
   const intake = await withSpan(
     trace,
@@ -191,7 +201,7 @@ export async function runGrievancePipeline(input: RunPipelineInput) {
     },
   });
 
-  const decision = await withSpan(
+  const rawDecision = await withSpan(
     trace,
     "Decision",
     async () =>
@@ -203,6 +213,23 @@ export async function runGrievancePipeline(input: RunPipelineInput) {
       }),
     { policyDecision: policy.policyDecision, ruleId: policy.ruleId }
   );
+
+  // Server-side authorization guard independent of AI decision output
+  const authzCheck = authorizeProposedAiAction({
+    proposedAction: rawDecision.policyDecision,
+    isSensitive: Boolean(intake.resolvedCategory?.sensitive),
+    confidence: intake.confidence,
+    injectionSeverity: securityCheck.severity,
+  });
+  const decision = authzCheck.allowed
+    ? rawDecision
+    : {
+        ...rawDecision,
+        policyDecision: "HUMAN_REVIEW" as const,
+        targetStatus: "UNDER_REVIEW" as const,
+        needsManualReview: true,
+        reasoning: `${rawDecision.reasoning} [Security guard forced HUMAN_REVIEW: ${authzCheck.reason}]`,
+      };
   spans.push({
     name: "Decision",
     output: {
@@ -225,6 +252,8 @@ export async function runGrievancePipeline(input: RunPipelineInput) {
         policy,
         decision,
         photoUrls: input.photoUrls,
+        customFields: input.customFields,
+        idempotencyKey: input.idempotencyKey ?? null,
         imageAnalysis,
         citizenIdentity: input.citizenIdentity,
         userId: input.userId,
@@ -242,6 +271,28 @@ export async function runGrievancePipeline(input: RunPipelineInput) {
   });
 
   const langfuse = await flushLangfuse();
+
+  if (securityCheck.injectionDetected || !authzCheck.allowed) {
+    await recordSecurityEvent({
+      reportId: action.report.id,
+      actorUserId: input.userId ?? null,
+      eventType: securityCheck.injectionDetected
+        ? "PROMPT_INJECTION_DETECTED"
+        : "UNAUTHORIZED_ACTION_BLOCKED",
+      severity:
+        securityCheck.severity === "NONE" ? "MEDIUM" : securityCheck.severity,
+      blockedAction:
+        securityCheck.blockedActions.join(", ") || rawDecision.policyDecision,
+      sanitizedNote: securityCheck.injectionDetected
+        ? `Prompt injection patterns neutralized (${securityCheck.matchedPatterns.join(", ")}); genuine complaint preserved and routed safely.`
+        : authzCheck.reason,
+      metadata: {
+        riskScore: securityCheck.riskScore,
+        matchedPatterns: securityCheck.matchedPatterns,
+        engine: securityCheck.engine,
+      },
+    });
+  }
 
   // Dispatch email asynchronously after DB commit so slow SMTP never delays or 504s submission
   void dispatchLiveCitizenEmail({

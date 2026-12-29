@@ -5,6 +5,7 @@ import {
   buildMaskedNotification,
   type RawIdentityInput,
 } from "@/lib/privacy/identity";
+import { checkParentCanClose } from "@/lib/workflow/work-orders";
 import { computeBreachRisk } from "@/lib/grievances/policy";
 
 export const VALID_GRIEVANCE_STATUSES = [
@@ -148,6 +149,14 @@ export async function transitionStatus(
       targetStatus: newStatus,
       categorySensitive,
     });
+
+    // Extension 03: Block premature parent closure while required WorkOrders are incomplete
+    if (validatedStatus === "RESOLVED" || validatedStatus === "CLOSED") {
+      const blockReason = await checkParentCanClose(loaded.id);
+      if (blockReason) {
+        throw new StatusTransitionError(blockReason, 409);
+      }
+    }
 
     const nextDepartmentId =
       options.departmentId !== undefined

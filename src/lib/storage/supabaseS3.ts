@@ -2,6 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import {
   RustValidationError,
   isRustCoreEnabled,
@@ -46,7 +47,7 @@ export interface UploadEvidenceResult {
   url: string;
   key: string;
   bucket: string;
-  storage: "supabase-s3" | "local";
+  storage: "supabase-s3" | "supabase-storage" | "local";
   contentType: AllowedImageMimeType;
   size: number;
 }
@@ -77,6 +78,15 @@ function cleanEnvVal(val: string | undefined): string | undefined {
   return val?.trim().replace(/^["']|["']$/g, "").trim() || undefined;
 }
 
+const PLACEHOLDER_ENV_RE =
+  /YOUR_PROJECT_REF|^your-supabase-|^replace-with-|^your-[a-z0-9-]+-here$/i;
+
+function cleanRealEnvVal(val: string | undefined): string | undefined {
+  const cleaned = cleanEnvVal(val);
+  if (!cleaned || PLACEHOLDER_ENV_RE.test(cleaned)) return undefined;
+  return cleaned;
+}
+
 function extractProjectRefFromUrlOrDb(env: Record<string, string | undefined>): string | undefined {
   const supabaseUrl = cleanEnvVal(env.NEXT_PUBLIC_SUPABASE_URL);
   if (supabaseUrl) {
@@ -84,7 +94,7 @@ function extractProjectRefFromUrlOrDb(env: Record<string, string | undefined>): 
     if (m?.[1]) return m[1];
   }
 
-  const endpoint = cleanEnvVal(env.SUPABASE_S3_ENDPOINT);
+  const endpoint = cleanRealEnvVal(env.SUPABASE_S3_ENDPOINT);
   if (endpoint) {
     const m = endpoint.match(/^https?:\/\/([a-z0-9-]+)\.(?:storage\.)?supabase\.(?:co|in)/i);
     if (m?.[1]) return m[1];
@@ -102,18 +112,28 @@ function extractProjectRefFromUrlOrDb(env: Record<string, string | undefined>): 
   return undefined;
 }
 
-function inferRegionFromEnv(env: Record<string, string | undefined>): string {
-  const explicit = cleanEnvVal(env.SUPABASE_S3_REGION);
-  if (explicit) return explicit;
-
+function extractDbPoolerRegion(env: Record<string, string | undefined>): string | undefined {
   for (const dbKey of ["DATABASE_URL", "DIRECT_URL"] as const) {
     const dbUrl = cleanEnvVal(env[dbKey]);
     if (!dbUrl) continue;
     const m = dbUrl.match(/aws-\d+-([a-z]{2}-[a-z]+-\d+)\.pooler\.supabase\.com/i);
     if (m?.[1]) return m[1];
   }
+  return undefined;
+}
 
-  return "us-east-1";
+function inferRegionFromEnv(env: Record<string, string | undefined>): string {
+  const hasRealExplicitEndpoint = Boolean(cleanRealEnvVal(env.SUPABASE_S3_ENDPOINT));
+  const explicit = cleanEnvVal(env.SUPABASE_S3_REGION);
+  const dbRegion = extractDbPoolerRegion(env);
+
+  // If SUPABASE_S3_ENDPOINT was omitted or inherited a placeholder from .env.example,
+  // prefer the real pooler region from DATABASE_URL to avoid SigV4 region mismatches.
+  if (!hasRealExplicitEndpoint && dbRegion) {
+    return dbRegion;
+  }
+
+  return explicit || dbRegion || "us-east-1";
 }
 
 /**
@@ -122,19 +142,19 @@ function inferRegionFromEnv(env: Record<string, string | undefined>): string {
 export function resolveSupabaseS3Config(
   env: Record<string, string | undefined> = process.env
 ): SupabaseS3Config {
-  const accessKeyId = cleanEnvVal(env.SUPABASE_S3_ACCESS_KEY_ID);
-  const secretAccessKey = cleanEnvVal(env.SUPABASE_S3_SECRET_ACCESS_KEY);
+  const accessKeyId = cleanRealEnvVal(env.SUPABASE_S3_ACCESS_KEY_ID);
+  const secretAccessKey = cleanRealEnvVal(env.SUPABASE_S3_SECRET_ACCESS_KEY);
   const bucket = cleanEnvVal(env.SUPABASE_S3_BUCKET) || "grievance-uploads";
   const projectRef = extractProjectRefFromUrlOrDb(env);
   const region = inferRegionFromEnv(env);
 
   const endpoint =
-    cleanEnvVal(env.SUPABASE_S3_ENDPOINT) ||
+    cleanRealEnvVal(env.SUPABASE_S3_ENDPOINT) ||
     (projectRef ? `https://${projectRef}.storage.supabase.co/storage/v1/s3` : undefined);
 
   const publicBaseUrl =
-    cleanEnvVal(env.SUPABASE_S3_PUBLIC_BASE_URL) ||
-    cleanEnvVal(env.NEXT_PUBLIC_SUPABASE_URL) ||
+    cleanRealEnvVal(env.SUPABASE_S3_PUBLIC_BASE_URL) ||
+    cleanRealEnvVal(env.NEXT_PUBLIC_SUPABASE_URL) ||
     (projectRef ? `https://${projectRef}.supabase.co` : undefined);
 
   const enabled = Boolean(accessKeyId && secretAccessKey && endpoint && bucket);
@@ -374,21 +394,72 @@ export async function uploadEvidenceImage(params: {
 
   if (config.enabled) {
     const client = params.s3Client ?? getOrCreateS3Client(config);
+    const putCmd = new PutObjectCommand({
+      Bucket: config.bucket,
+      Key: key,
+      Body: bufferToUpload,
+      ContentType: finalMime,
+      CacheControl: "public, max-age=31536000, immutable",
+    });
+
     try {
-      await client.send(
-        new PutObjectCommand({
-          Bucket: config.bucket,
-          Key: key,
-          Body: bufferToUpload,
-          ContentType: finalMime,
-          CacheControl: "public, max-age=31536000, immutable",
-        })
-      );
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      throw new SupabaseS3UploadError(
-        `Supabase S3 upload failed for bucket "${config.bucket}": ${msg}`
-      );
+      await client.send(putCmd);
+    } catch (firstErr) {
+      let lastErr: unknown = firstErr;
+      let s3Succeeded = false;
+
+      // Retry once against the DB pooler region if it differs from the configured S3 region
+      if (!params.s3Client) {
+        const dbRegion = extractDbPoolerRegion(env);
+        if (dbRegion && dbRegion !== config.region) {
+          try {
+            const retryClient = getOrCreateS3Client({ ...config, region: dbRegion });
+            await retryClient.send(putCmd);
+            s3Succeeded = true;
+          } catch (retryErr) {
+            lastErr = retryErr;
+          }
+        }
+      }
+
+      if (!s3Succeeded) {
+        // Fallback to Supabase Storage REST API when service role credentials are configured
+        const supaUrl = cleanRealEnvVal(env.NEXT_PUBLIC_SUPABASE_URL);
+        const serviceKey = cleanRealEnvVal(env.SUPABASE_SERVICE_ROLE_KEY);
+        if (!params.s3Client && supaUrl && serviceKey) {
+          try {
+            const supa = createSupabaseClient(supaUrl, serviceKey, {
+              auth: { persistSession: false, autoRefreshToken: false },
+            });
+            const { error: restErr } = await supa.storage
+              .from(config.bucket)
+              .upload(key, bufferToUpload, {
+                contentType: finalMime,
+                cacheControl: "31536000",
+                upsert: false,
+              });
+            if (!restErr) {
+              const url = buildSupabasePublicObjectUrl(config, key);
+              return {
+                url,
+                key,
+                bucket: config.bucket,
+                storage: "supabase-storage",
+                contentType: finalMime,
+                size: bufferToUpload.length,
+              };
+            }
+            lastErr = new Error(restErr.message);
+          } catch (restThrown) {
+            lastErr = restThrown;
+          }
+        }
+
+        const msg = lastErr instanceof Error ? lastErr.message : String(lastErr);
+        throw new SupabaseS3UploadError(
+          `Supabase S3 upload failed for bucket "${config.bucket}": ${msg}`
+        );
+      }
     }
 
     const url = buildSupabasePublicObjectUrl(config, key);

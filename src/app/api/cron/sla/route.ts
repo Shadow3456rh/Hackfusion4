@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { runSlaMonitoringSweep } from "@/lib/sla/cron-runner";
-import { authErrorResponse, requireRole } from "@/lib/auth/session";
+import { authErrorResponse, requireSuperAdmin } from "@/lib/auth/session";
 
 async function handleCron(request: NextRequest) {
   try {
@@ -10,7 +10,7 @@ async function handleCron(request: NextRequest) {
       request.headers.get("authorization")?.replace(/^Bearer\s+/i, "").trim();
 
     if (!cronSecret || providedSecret !== cronSecret) {
-      await requireRole("admin");
+      await requireSuperAdmin();
     }
 
     const { searchParams } = new URL(request.url);

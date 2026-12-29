@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db/prisma";
 import { generateEmbedding, getEmbeddingConfig } from "@/lib/ai/llm";
+import { sanitizeRagCaseText } from "@/lib/security/prompt-guard";
 
 export interface RetrieveOptions {
   k?: number;
@@ -292,9 +293,15 @@ export async function runRagAgent(
   }
 
   try {
-    const cases = await retrieve(input.description, {
+    const rawCases = await retrieve(input.description, {
       k: input.k ?? 5,
     });
+    // Isolate untrusted historical RAG records and scrub PII
+    const cases = rawCases.map((c) => ({
+      ...c,
+      complaint_text: sanitizeRagCaseText(c.complaint_text),
+      resolution_text: c.resolution_text ? sanitizeRagCaseText(c.resolution_text) : null,
+    }));
 
     const warningCases = cases.filter((c) => c.sensitive_auto_closed_warning);
     const safeResolved = cases.filter(

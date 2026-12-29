@@ -10,6 +10,7 @@ import {
 } from "@/lib/observability/langfuse";
 import { serializeReportForOfficer } from "@/lib/privacy/identity";
 import { dispatchLiveCitizenEmail } from "@/lib/notifications/citizenEmail";
+import { isStaffRole } from "@/lib/auth/roles";
 import { authErrorResponse, requireUser } from "@/lib/auth/session";
 
 const ConfirmSchema = z.object({
@@ -40,7 +41,7 @@ export async function POST(
       );
     }
 
-    if (currentUser.role !== "admin" && existing.userId !== currentUser.id) {
+    if (!isStaffRole(currentUser.role) && existing.userId !== currentUser.id) {
       return NextResponse.json(
         { success: false, error: "Forbidden: you do not have access to this report" },
         { status: 403 }

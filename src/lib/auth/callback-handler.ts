@@ -1,4 +1,5 @@
 import { createServerClient } from "@supabase/ssr";
+import { isStaffRole, normalizeAppRole } from "./roles";
 import type { User } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
 import { prisma } from "@/lib/db/prisma";
@@ -193,10 +194,9 @@ export async function handleAuthCallback(
       return NextResponse.redirect(loginUrl);
     }
 
-    const role =
-      verifiedUser.app_metadata?.role === "admin" ? "admin" : "citizen";
+    const role = normalizeAppRole(verifiedUser.app_metadata?.role);
 
-    if (role === "admin") {
+    if (isStaffRole(role)) {
       return redirectWithPendingCookies(
         new URL("/dashboard", origin),
         pendingCookies

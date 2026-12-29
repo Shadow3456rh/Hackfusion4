@@ -1,5 +1,7 @@
 pub mod auth;
+pub mod authz;
 pub mod boundaries;
+pub mod clock;
 pub mod geo;
 pub mod intake_rules;
 pub mod math;
@@ -8,8 +10,10 @@ pub mod ml;
 pub mod privacy;
 pub mod priority;
 pub mod ratelimit;
+pub mod security;
 pub mod sla;
 pub mod status;
+pub mod workflow;
 
 use std::sync::Arc;
 
@@ -23,22 +27,27 @@ use serde_json::json;
 use tower_http::limit::RequestBodyLimitLayer;
 
 use crate::auth::bearer_auth_middleware;
+use crate::authz::authz_check_handler;
 use crate::boundaries::{boundaries_fetch_handler, BoundaryCache};
+use crate::clock::{clock_advance_handler, clock_now_handler, clock_reset_handler, SharedClock};
 use crate::geo::cluster_match_handler;
 use crate::intake_rules::intake_rules_handler;
-use crate::media::sanitize_handler;
+use crate::media::{sanitize_handler, verify_repair_handler};
 use crate::ml::{ml_category_handler, ml_sla_handler, MlEngine};
 use crate::privacy::scrub_handler;
 use crate::priority::priority_batch_handler;
 use crate::ratelimit::{ratelimit_handler, BoundedRateLimiter};
+use crate::security::security_analyze_handler;
 use crate::sla::sla_batch_handler;
 use crate::status::{status_parse_handler, status_render_handler};
+use crate::workflow::{dag_evaluate_handler, loop_detect_handler};
 
 pub struct AppState {
     pub internal_secret: String,
     pub rate_limiter: BoundedRateLimiter,
     pub boundary_cache: BoundaryCache,
     pub ml_engine: MlEngine,
+    pub clock: SharedClock,
 }
 
 impl AppState {
@@ -52,8 +61,17 @@ impl AppState {
             rate_limiter: BoundedRateLimiter::new(ratelimit::DEFAULT_MAX_KEYS),
             boundary_cache: BoundaryCache::new(),
             ml_engine,
+            clock: SharedClock::new(),
         })
     }
+}
+
+async fn readyz_handler(State(state): State<Arc<AppState>>) -> Json<serde_json::Value> {
+    Json(json!({
+        "ready": true,
+        "service": "civitas-rust-core",
+        "clockSimulated": state.clock.offset_ms() != 0,
+    }))
 }
 
 async fn healthz_handler(State(state): State<Arc<AppState>>) -> Json<serde_json::Value> {
@@ -67,9 +85,35 @@ async fn healthz_handler(State(state): State<Arc<AppState>>) -> Json<serde_json:
 
 pub fn build_router(state: Arc<AppState>) -> Router {
     let protected = Router::new()
+        .route("/clock/now", get(clock_now_handler))
+        .route(
+            "/clock/advance",
+            post(clock_advance_handler).layer(DefaultBodyLimit::max(16 * 1024)),
+        )
+        .route("/clock/reset", post(clock_reset_handler))
+        .route(
+            "/authz/check",
+            post(authz_check_handler).layer(DefaultBodyLimit::max(64 * 1024)),
+        )
         .route(
             "/media/sanitize",
             post(sanitize_handler).layer(DefaultBodyLimit::max(12 * 1024 * 1024)),
+        )
+        .route(
+            "/media/verify-repair",
+            post(verify_repair_handler).layer(DefaultBodyLimit::max(24 * 1024 * 1024)),
+        )
+        .route(
+            "/security/analyze",
+            post(security_analyze_handler).layer(DefaultBodyLimit::max(256 * 1024)),
+        )
+        .route(
+            "/workflow/dag-evaluate",
+            post(dag_evaluate_handler).layer(DefaultBodyLimit::max(256 * 1024)),
+        )
+        .route(
+            "/workflow/loop-detect",
+            post(loop_detect_handler).layer(DefaultBodyLimit::max(256 * 1024)),
         )
         .route(
             "/privacy/scrub",
@@ -123,6 +167,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
 
     Router::new()
         .route("/healthz", get(healthz_handler))
+        .route("/readyz", get(readyz_handler))
         .nest("/v1", protected)
         .with_state(state)
 }

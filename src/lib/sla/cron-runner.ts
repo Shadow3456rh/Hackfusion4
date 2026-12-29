@@ -25,6 +25,9 @@ import {
   type RustSlaMlItem,
 } from "@/lib/rust/ml";
 import { dispatchLiveCitizenEmail } from "@/lib/notifications/citizenEmail";
+import { getEffectiveNow } from "@/lib/clock/sim-clock";
+import { escalateGrievanceOnce } from "@/lib/escalation/engine";
+import { scheduleAndProcessReminders } from "@/lib/reminders/silent-citizen";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -130,7 +133,7 @@ export async function runSlaMonitoringSweep(options?: {
     localityCounts.set(k, (localityCounts.get(k) || 0) + 1);
   }
 
-  const now = new Date();
+  const now = await getEffectiveNow();
   const results: SlaSweepItemResult[] = [];
   let highRiskCount = 0;
   let escalationsCreated = 0;
@@ -479,6 +482,20 @@ export async function runSlaMonitoringSweep(options?: {
       skippedDuplicateEscalation: false,
     });
   }
+
+  // Process missed deadlines via exactly-once Escalation Ladder & silent-citizen reminders
+  for (const report of openReports) {
+    if (report.slaDueAt && report.slaDueAt.getTime() <= now.getTime()) {
+      await escalateGrievanceOnce({
+        reportId: report.id,
+        triggerType: "MISSED_DEADLINE",
+        triggerKey: `deadline:${report.id}:${report.slaDueAt.toISOString()}`,
+        reason: `Active SLA deadline (${report.slaDueAt.toISOString().slice(0, 16)}) missed.`,
+        now,
+      }).catch(() => {});
+    }
+  }
+  await scheduleAndProcessReminders(now).catch(() => {});
 
   return {
     ranAt: now.toISOString(),

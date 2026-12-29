@@ -1,5 +1,6 @@
 import type { User } from "@supabase/supabase-js";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import { normalizeAppRole, type AppRole } from "./roles";
 
 export const AUTH_CHANGE_EVENT = "civitas-auth-change";
 export const MANUAL_SIGNOUT_KEY = "civitas_manual_signout";
@@ -10,7 +11,7 @@ export interface ClientAuthUser {
   name: string;
   initial: string;
   avatarUrl: string | null;
-  role: "citizen" | "admin";
+  role: AppRole;
   phoneVerified: boolean;
 }
 
@@ -47,8 +48,7 @@ export function mapSupabaseUserToClient(user: User): ClientAuthUser {
     (typeof meta.picture === "string" && meta.picture.trim()) ||
     null;
 
-  const role: "citizen" | "admin" =
-    user.app_metadata?.role === "admin" ? "admin" : "citizen";
+  const role: AppRole = normalizeAppRole(user.app_metadata?.role);
 
   return {
     id: user.id,

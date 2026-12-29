@@ -8,7 +8,9 @@ import {
 } from "@/lib/sla/predictor";
 import { buildLangfuseTraceUrl } from "@/lib/observability/langfuse";
 import { serializeReportForOfficer } from "@/lib/privacy/identity";
-import { authErrorResponse, requireUser } from "@/lib/auth/session";
+import { isAdminRole, isOfficerRole } from "@/lib/auth/roles";
+import { authErrorResponse, canAccessReport, requireUser } from "@/lib/auth/session";
+import { emitOverviewChange } from "@/lib/realtime/overview-bus";
 import { z } from "zod";
 
 export const maxDuration = 60;
@@ -44,6 +46,8 @@ const ReportSubmitSchema = z.object({
   safetyRisk: z.boolean().default(false),
   needsManualReview: z.boolean().default(false),
   photoUrls: z.array(z.string()).default([]),
+  customFields: z.record(z.unknown()).optional().default({}),
+  idempotencyKey: z.string().trim().min(8).max(128).optional(),
 });
 
 export async function POST(request: NextRequest) {
@@ -51,6 +55,28 @@ export async function POST(request: NextRequest) {
     const currentUser = await requireUser();
     const body = await request.json();
     const data = ReportSubmitSchema.parse(body);
+
+    // Extension 05: Idempotent submission replay protection
+    if (data.idempotencyKey) {
+      const existing = await prisma.report.findUnique({
+        where: { idempotencyKey: data.idempotencyKey },
+      });
+      if (existing) {
+        return NextResponse.json({
+          success: true,
+          idempotentReplay: true,
+          data: {
+            id: existing.id,
+            trackingRef: existing.trackingRef,
+            traceId: existing.traceId,
+            policyDecision: existing.policyDecision,
+            policyReason: existing.policyReason,
+            confidence: existing.confidence,
+            identityHidden: existing.identityHidden,
+          },
+        });
+      }
+    }
 
     const resolvedCitizenIdentity = {
       name: currentUser.fullName ?? null,
@@ -72,6 +98,8 @@ export async function POST(request: NextRequest) {
       locationText: data.locationText ?? null,
       address: data.address ?? null,
       photoUrls: data.photoUrls,
+      customFields: data.customFields,
+      idempotencyKey: data.idempotencyKey ?? null,
       traceId: data.traceId ?? null,
       citizenIdentity: resolvedCitizenIdentity,
       userId: currentUser.id,
@@ -108,6 +136,8 @@ export async function POST(request: NextRequest) {
           }
         : undefined,
     });
+
+    emitOverviewChange("REPORT_CREATED", result.id);
 
     return NextResponse.json({
       success: true,
@@ -153,6 +183,8 @@ export async function GET(request: NextRequest) {
         include: {
           statusUpdates: { orderBy: { createdAt: "desc" } },
           auditLogs: { orderBy: { timestamp: "desc" } },
+          policyApplications: { orderBy: { appliedAt: "desc" } },
+          missingInfoRequests: { orderBy: { createdAt: "asc" } },
           cluster: true,
           categoryMaster: true,
           department: true,
@@ -165,7 +197,10 @@ export async function GET(request: NextRequest) {
           { status: 404 }
         );
       }
-      if (currentUser.role !== "admin" && existing.userId !== currentUser.id) {
+      if (!canAccessReport(currentUser, {
+        userId: existing.userId,
+        assignedOfficerId: existing.assignedOfficerId,
+      })) {
         return NextResponse.json(
           { success: false, error: "Forbidden: you do not have access to this report" },
           { status: 403 }
@@ -194,18 +229,91 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    const reports = await prisma.report.findMany({
-      where: currentUser.role === "admin" ? undefined : { userId: currentUser.id },
-      orderBy: { createdAt: "desc" },
-      include: {
-        statusUpdates: { orderBy: { createdAt: "desc" } },
-        auditLogs: { orderBy: { timestamp: "desc" } },
-        cluster: true,
-        categoryMaster: true,
-        department: true,
-        citizenIdentity: true,
-      },
-    });
+    // Backend query-level Rejected filter & role-scoped visibility
+    // - default: exclude rejected reports
+    // - ?rejected=only: show ONLY rejected reports
+    // - ?rejected=include: include both
+    const rejectedMode = (searchParams.get("rejected") || "exclude").toLowerCase();
+    const searchQuery = (searchParams.get("search") || "").trim();
+    const pageRaw = Number(searchParams.get("page") || 0);
+    const pageSizeRaw = Number(searchParams.get("pageSize") || 0);
+
+    const roleWhere: Record<string, unknown> = isAdminRole(currentUser.role)
+      ? {}
+      : isOfficerRole(currentUser.role)
+        ? {
+            OR: [
+              { assignedOfficerId: currentUser.id },
+              { workOrders: { some: { assignedOfficerId: currentUser.id } } },
+            ],
+          }
+        : { userId: currentUser.id };
+
+    const rejectedCondition = {
+      OR: [
+        { rejectedAt: { not: null } },
+        { policyReason: "OFFICER_REJECTED" },
+        { status: "REJECTED" },
+      ],
+    };
+
+    const andConditions: Record<string, unknown>[] = [];
+    if (Object.keys(roleWhere).length > 0) andConditions.push(roleWhere);
+    if (rejectedMode === "only") {
+      andConditions.push(rejectedCondition);
+    } else if (rejectedMode !== "include" && isAdminRole(currentUser.role)) {
+      andConditions.push({ NOT: rejectedCondition });
+    }
+    if (searchQuery) {
+      andConditions.push({
+        OR: [
+          { trackingRef: { contains: searchQuery, mode: "insensitive" } },
+          { category: { contains: searchQuery, mode: "insensitive" } },
+          { structuredDescription: { contains: searchQuery, mode: "insensitive" } },
+          { locationText: { contains: searchQuery, mode: "insensitive" } },
+        ],
+      });
+    }
+
+    const finalWhere = andConditions.length > 0 ? { AND: andConditions } : undefined;
+    const usePagination =
+      Number.isFinite(pageRaw) && pageRaw > 0 && Number.isFinite(pageSizeRaw) && pageSizeRaw > 0;
+    const pageSize = usePagination ? Math.min(200, Math.max(1, Math.floor(pageSizeRaw))) : 0;
+    const page = usePagination ? Math.floor(pageRaw) : 1;
+
+    const [reports, totalCount] = await Promise.all([
+      prisma.report.findMany({
+        where: finalWhere,
+        orderBy: { createdAt: "desc" },
+        ...(usePagination ? { skip: (page - 1) * pageSize, take: pageSize } : {}),
+        include: {
+          statusUpdates: { orderBy: { createdAt: "desc" } },
+          auditLogs: { orderBy: { timestamp: "desc" } },
+          policyApplications: { orderBy: { appliedAt: "desc" } },
+          missingInfoRequests: { orderBy: { createdAt: "asc" } },
+          assignments: { orderBy: { assignedAt: "desc" }, take: 10 },
+          workOrders: {
+            include: {
+              dependencies: {
+                include: {
+                  dependsOnWorkOrder: {
+                    select: { id: true, title: true, status: true },
+                  },
+                },
+              },
+            },
+            orderBy: { createdAt: "asc" },
+          },
+          repairVerifications: { orderBy: { createdAt: "desc" }, take: 5 },
+          escalationEvents: { orderBy: { createdAt: "desc" }, take: 10 },
+          cluster: true,
+          categoryMaster: true,
+          department: true,
+          citizenIdentity: true,
+        },
+      }),
+      prisma.report.count({ where: finalWhere }),
+    ]);
 
     const formatted = reports.map((r) => {
       const safe = serializeReportForOfficer({
@@ -228,7 +336,16 @@ export async function GET(request: NextRequest) {
       };
     });
 
-    return NextResponse.json({ success: true, data: formatted });
+    return NextResponse.json({
+      success: true,
+      data: formatted,
+      meta: {
+        total: totalCount,
+        page,
+        pageSize: usePagination ? pageSize : totalCount,
+        rejectedMode,
+      },
+    });
   } catch (error) {
     const authRes = authErrorResponse(error);
     if (authRes) return authRes;

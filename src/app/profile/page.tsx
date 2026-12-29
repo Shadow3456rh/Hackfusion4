@@ -31,6 +31,7 @@ import {
   type ClientAuthUser,
 } from "@/lib/auth/client-auth";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import { isStaffRole } from "@/lib/auth/roles";
 import { mapAuthErrorMessage, validatePassword } from "@/lib/auth/validation";
 
 export default function CitizenProfilePage() {
@@ -72,7 +73,7 @@ export default function CitizenProfilePage() {
         router.replace("/login");
         return;
       }
-      if (supaUser.role === "admin") {
+      if (isStaffRole(supaUser.role)) {
         router.replace("/dashboard");
         return;
       }

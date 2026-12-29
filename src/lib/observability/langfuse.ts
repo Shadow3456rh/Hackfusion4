@@ -7,6 +7,7 @@ import {
   type LangfuseSpan,
 } from "@langfuse/tracing";
 import { BasicTracerProvider } from "@opentelemetry/sdk-trace-base";
+import { scrubObjectPii } from "@/lib/security/prompt-guard";
 
 export interface GrievanceTraceContext {
   traceId: string;
@@ -155,11 +156,11 @@ export function startGrievanceTrace(
   const rootSpan = startObservation(
     options?.name || "grievance-pipeline",
     {
-      input: options?.input,
-      metadata: {
+      input: scrubObjectPii(options?.input),
+      metadata: scrubObjectPii({
         grievanceId,
         ...options?.metadata,
-      },
+      }) as Record<string, unknown>,
     },
     providedTraceId
       ? {

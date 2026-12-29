@@ -357,4 +357,319 @@ mod tests {
             Err(MediaError::InvalidImage(_))
         ));
     }
+
+    #[test]
+    fn verify_repair_flags_exact_reuse_crop_gps_mismatch_and_missing_exif_uncertainty() {
+        let mut before = RgbImage::new(64, 64);
+        for (x, y, p) in before.enumerate_pixels_mut() {
+            *p = Rgb([(x * 4) as u8, (y * 4) as u8, (((x + y) * 2) % 255) as u8]);
+        }
+        let mut before_png = Vec::new();
+        PngEncoder::new(&mut before_png)
+            .write_image(before.as_raw(), 64, 64, ExtendedColorType::Rgb8)
+            .unwrap();
+
+        // 1. Exact reuse -> SUSPICIOUS_EVIDENCE
+        let reuse = evaluate_repair_verification(&VerifyRepairRequest {
+            before_base64: Some(base64_encode_std(&before_png)),
+            after_base64: base64_encode_std(&before_png),
+            known_sha256s: vec![],
+            known_phashes: vec![],
+            report_lat: Some(21.1458),
+            report_lng: Some(79.0882),
+            capture_lat: Some(21.1458),
+            capture_lng: Some(79.0882),
+            exif_present: true,
+        })
+        .unwrap();
+        assert_eq!(reuse.status, "SUSPICIOUS_EVIDENCE");
+        assert!(reuse.exact_reuse_detected);
+
+        // 2. Different plausible repair with missing EXIF -> NOT fraud! INSUFFICIENT_EVIDENCE / PLAUSIBLE uncertainty
+        let mut after = RgbImage::new(64, 64);
+        for (x, y, p) in after.enumerate_pixels_mut() {
+            *p = Rgb([200u8.saturating_sub((x * 2) as u8), (y * 3) as u8, 40]);
+        }
+        let mut after_png = Vec::new();
+        PngEncoder::new(&mut after_png)
+            .write_image(after.as_raw(), 64, 64, ExtendedColorType::Rgb8)
+            .unwrap();
+        let no_exif = evaluate_repair_verification(&VerifyRepairRequest {
+            before_base64: Some(base64_encode_std(&before_png)),
+            after_base64: base64_encode_std(&after_png),
+            known_sha256s: vec![],
+            known_phashes: vec![],
+            report_lat: Some(21.1458),
+            report_lng: Some(79.0882),
+            capture_lat: None,
+            capture_lng: None,
+            exif_present: false,
+        })
+        .unwrap();
+        assert_ne!(no_exif.status, "SUSPICIOUS_EVIDENCE");
+        assert!(!no_exif.missing_evidence.is_empty());
+
+        // 3. Far GPS -> LOCATION_MISMATCH
+        let far_gps = evaluate_repair_verification(&VerifyRepairRequest {
+            before_base64: Some(base64_encode_std(&before_png)),
+            after_base64: base64_encode_std(&after_png),
+            known_sha256s: vec![],
+            known_phashes: vec![],
+            report_lat: Some(21.1458),
+            report_lng: Some(79.0882),
+            capture_lat: Some(21.25),
+            capture_lng: Some(79.20),
+            exif_present: true,
+        })
+        .unwrap();
+        assert_eq!(far_gps.status, "LOCATION_MISMATCH");
+        assert!(far_gps.distance_meters.unwrap() > 1000.0);
+    }
+}
+
+use base64::engine::general_purpose::STANDARD as B64;
+use base64::Engine as _;
+use serde::{Deserialize, Serialize};
+
+#[cfg(test)]
+fn base64_encode_std(bytes: &[u8]) -> String {
+    B64.encode(bytes)
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VerifyRepairRequest {
+    #[serde(default)]
+    pub before_base64: Option<String>,
+    pub after_base64: String,
+    #[serde(default)]
+    pub known_sha256s: Vec<String>,
+    #[serde(default)]
+    pub known_phashes: Vec<String>,
+    #[serde(default)]
+    pub report_lat: Option<f64>,
+    #[serde(default)]
+    pub report_lng: Option<f64>,
+    #[serde(default)]
+    pub capture_lat: Option<f64>,
+    #[serde(default)]
+    pub capture_lng: Option<f64>,
+    #[serde(default)]
+    pub exif_present: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VerifyRepairResponse {
+    pub status: &'static str,
+    pub after_sha256: String,
+    pub after_phash: String,
+    pub exact_reuse_detected: bool,
+    pub crop_similarity_detected: bool,
+    pub min_phash_distance: Option<u32>,
+    pub distance_meters: Option<f64>,
+    pub blur_score: f64,
+    pub is_blurry: bool,
+    pub is_blank: bool,
+    pub visible_changes: Vec<String>,
+    pub matching_info: Vec<String>,
+    pub suspicious_info: Vec<String>,
+    pub missing_evidence: Vec<String>,
+    pub uncertainty: Vec<String>,
+    pub recommended_next_action: String,
+}
+
+fn ahash_u64(img: &image::DynamicImage) -> u64 {
+    use image::imageops::FilterType;
+    let small = img.resize_exact(8, 8, FilterType::Triangle).to_luma8();
+    let px = small.as_raw();
+    let mean: f64 = px.iter().map(|&v| v as f64).sum::<f64>() / 64.0;
+    let mut h = 0u64;
+    for (i, &v) in px.iter().enumerate() {
+        if (v as f64) >= mean {
+            h |= 1u64 << (63 - i);
+        }
+    }
+    h
+}
+
+fn region_hashes(img: &image::DynamicImage) -> Vec<u64> {
+    let w = img.width();
+    let h = img.height();
+    let mut out = vec![ahash_u64(img)];
+    if w >= 16 && h >= 16 {
+        let cw = (w * 3) / 4;
+        let ch = (h * 3) / 4;
+        let dx = w - cw;
+        let dy = h - ch;
+        for (ox, oy) in [(0, 0), (dx, 0), (0, dy), (dx, dy), (dx / 2, dy / 2)] {
+            out.push(ahash_u64(&img.crop_imm(ox, oy, cw, ch)));
+        }
+    }
+    out
+}
+
+fn hamming(a: u64, b: u64) -> u32 {
+    (a ^ b).count_ones()
+}
+
+pub fn evaluate_repair_verification(
+    req: &VerifyRepairRequest,
+) -> Result<VerifyRepairResponse, MediaError> {
+    let after_bytes = B64
+        .decode(req.after_base64.trim())
+        .map_err(|_| MediaError::InvalidImage("Invalid base64 after-image".to_string()))?;
+    let after_sanitized = sanitize_image_bytes(&after_bytes)?;
+    let after_img = image::load_from_memory(&after_sanitized.bytes)
+        .map_err(|e| MediaError::InvalidImage(e.to_string()))?;
+    let after_hash = ahash_u64(&after_img);
+    let after_regions = region_hashes(&after_img);
+
+    let mut exact_reuse = req
+        .known_sha256s
+        .iter()
+        .any(|h| h.eq_ignore_ascii_case(&after_sanitized.sha256_hex));
+    let mut crop_similarity = false;
+    let mut min_dist: Option<u32> = None;
+
+    let mut visible_changes = Vec::new();
+    let mut matching_info = Vec::new();
+    let mut suspicious_info = Vec::new();
+    let mut missing_evidence = Vec::new();
+    let mut uncertainty = Vec::new();
+
+    if exact_reuse {
+        suspicious_info.push("After-repair photo matches a previously submitted image SHA-256 hash exactly.".to_string());
+    }
+
+    for kh in &req.known_phashes {
+        if let Ok(parsed) = u64::from_str_radix(kh.trim(), 16) {
+            let d = hamming(after_hash, parsed);
+            min_dist = Some(min_dist.map_or(d, |cur| cur.min(d)));
+            if d <= 4 {
+                crop_similarity = true;
+                suspicious_info.push(format!("High perceptual similarity (Hamming distance {d}) to a previously uploaded image."));
+            }
+        }
+    }
+
+    if let Some(ref b64_before) = req.before_base64 {
+        if let Ok(before_bytes) = B64.decode(b64_before.trim()) {
+            if let Ok(before_san) = sanitize_image_bytes(&before_bytes) {
+                if before_san.sha256_hex == after_sanitized.sha256_hex {
+                    exact_reuse = true;
+                    suspicious_info.push("After-repair photo is byte-for-byte identical to the before-repair photo.".to_string());
+                } else if let Ok(before_img) = image::load_from_memory(&before_san.bytes) {
+                    let b_hash = ahash_u64(&before_img);
+                    let direct_d = hamming(b_hash, after_hash);
+                    min_dist = Some(min_dist.map_or(direct_d, |cur| cur.min(direct_d)));
+                    if direct_d <= 3 {
+                        crop_similarity = true;
+                        suspicious_info.push(format!("After photo is nearly identical to the before photo (pHash distance {direct_d})."));
+                    } else if direct_d >= 12 {
+                        visible_changes.push(format!("Noticeable visual change detected between before and after images (pHash distance {direct_d})."));
+                    } else {
+                        uncertainty.push(format!("Moderate visual similarity (pHash distance {direct_d}); similar surroundings do not alone prove reuse."));
+                    }
+
+                    // 5-region cropped reuse check
+                    for br in region_hashes(&before_img) {
+                        for ar in &after_regions {
+                            if br != b_hash && *ar != after_hash {
+                                let cd = hamming(br, *ar);
+                                if cd <= 2 && direct_d <= 8 {
+                                    crop_similarity = true;
+                                }
+                            }
+                        }
+                    }
+                    if crop_similarity && direct_d > 3 {
+                        suspicious_info.push("Possible cropped/reframed reuse of before-repair photo detected.".to_string());
+                    }
+                }
+            }
+        }
+    } else {
+        missing_evidence.push("No original before-repair photo available for direct comparison.".to_string());
+    }
+
+    let mut distance_meters: Option<f64> = None;
+    let mut gps_mismatch = false;
+    match (req.report_lat, req.report_lng, req.capture_lat, req.capture_lng) {
+        (Some(rlat), Some(rlng), Some(clat), Some(clng)) => {
+            let d = crate::geo::haversine_distance(rlat, rlng, clat, clng);
+            distance_meters = Some((d * 10.0).round() / 10.0);
+            if d > 300.0 {
+                gps_mismatch = true;
+                suspicious_info.push(format!("After-repair capture coordinates are {d:.0}m away from reported grievance location (>300m threshold)."));
+            } else {
+                matching_info.push(format!("Capture GPS consistent with reported site ({d:.0}m away)."));
+            }
+        }
+        _ => {
+            missing_evidence.push("Capture GPS coordinates missing; location consistency could not be verified.".to_string());
+        }
+    }
+
+    if !req.exif_present {
+        missing_evidence.push("Image metadata (EXIF) absent; note that missing metadata is treated as uncertainty, not fraud.".to_string());
+        uncertainty.push("Cannot confirm capture timestamp from file metadata.".to_string());
+    }
+
+    if after_sanitized.is_blank || after_sanitized.is_blurry {
+        missing_evidence.push("Submitted after-repair image is blurry or blank.".to_string());
+    } else {
+        matching_info.push(format!("Image sharpness OK (blur score {:.1}).", after_sanitized.blur_score));
+    }
+
+    let status = if exact_reuse || crop_similarity {
+        "SUSPICIOUS_EVIDENCE"
+    } else if gps_mismatch {
+        "LOCATION_MISMATCH"
+    } else if after_sanitized.is_blank || after_sanitized.is_blurry {
+        "INSUFFICIENT_EVIDENCE"
+    } else if !missing_evidence.is_empty() && req.before_base64.is_none() {
+        "INSUFFICIENT_EVIDENCE"
+    } else if !visible_changes.is_empty() && !gps_mismatch {
+        "PLAUSIBLE_REPAIR"
+    } else {
+        "HUMAN_REVIEW_REQUIRED"
+    };
+
+    let recommended_next_action = match status {
+        "SUSPICIOUS_EVIDENCE" => "Hold closure and route to Admin human review; request fresh on-site photo.",
+        "LOCATION_MISMATCH" => "Confirm site coordinates with field officer before approving repair.",
+        "INSUFFICIENT_EVIDENCE" => "Request clearer after-repair photo or supporting before/location evidence.",
+        "PLAUSIBLE_REPAIR" => "Automated checks look plausible; Admin human sign-off is still required before closing.",
+        _ => "Manual human review required to verify repair completion.",
+    }
+    .to_string();
+
+    Ok(VerifyRepairResponse {
+        status,
+        after_sha256: after_sanitized.sha256_hex,
+        after_phash: after_sanitized.phash_hex,
+        exact_reuse_detected: exact_reuse,
+        crop_similarity_detected: crop_similarity,
+        min_phash_distance: min_dist,
+        distance_meters,
+        blur_score: after_sanitized.blur_score,
+        is_blurry: after_sanitized.is_blurry,
+        is_blank: after_sanitized.is_blank,
+        visible_changes,
+        matching_info,
+        suspicious_info,
+        missing_evidence,
+        uncertainty,
+        recommended_next_action,
+    })
+}
+
+pub async fn verify_repair_handler(
+    Json(req): Json<VerifyRepairRequest>,
+) -> (StatusCode, Json<serde_json::Value>) {
+    match evaluate_repair_verification(&req) {
+        Ok(res) => (StatusCode::OK, Json(json!(res))),
+        Err(err) => (StatusCode::BAD_REQUEST, Json(json!({ "error": format!("{err:?}") }))),
+    }
 }

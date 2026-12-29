@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db/prisma";
 import { computeBreachRisk } from "@/lib/grievances/policy";
 import { buildLangfuseTraceUrl } from "@/lib/observability/langfuse";
 import { serializeReportForOfficer } from "@/lib/privacy/identity";
+import { isStaffRole } from "@/lib/auth/roles";
 import { authErrorResponse, requireUser } from "@/lib/auth/session";
 
 export async function GET(
@@ -31,7 +32,7 @@ export async function GET(
       );
     }
 
-    if (currentUser.role !== "admin" && report.userId !== currentUser.id) {
+    if (!isStaffRole(currentUser.role) && report.userId !== currentUser.id) {
       return NextResponse.json(
         { success: false, error: "Forbidden: you do not have access to this report" },
         { status: 403 }

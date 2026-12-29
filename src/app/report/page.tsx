@@ -23,6 +23,7 @@ import {
   Copy,
   Loader2,
   Smartphone,
+  ShieldCheck,
 } from "lucide-react";
 import Header from "@/components/layout/Header";
 import { CategoryIcon } from "@/components/ui/CategoryIcon";
@@ -31,6 +32,17 @@ import { CivicWatermark } from "@/components/ui/CivicWatermark";
 import { PrintableReportModal } from "@/components/ui/PrintableReport";
 import { useSpeechRecognition } from "@/lib/voice/useSpeechRecognition";
 import { getClientAuthUser } from "@/lib/auth/client-auth";
+import { getDefaultHomeForRole, isStaffRole } from "@/lib/auth/roles";
+import {
+  clearAccountDraft,
+  enqueuePendingSubmission,
+  listPendingSubmissionsForUser,
+  loadAccountDraft,
+  removePendingSubmission,
+  saveAccountDraft,
+  type OfflineDraftRecord,
+  type PendingSubmissionRecord,
+} from "@/lib/offline/draft-store";
 import {
   type ExtractionResult,
   type FollowUpResult,
@@ -106,6 +118,28 @@ export default function ReportIssuePage() {
   const [reportData, setReportData] = useState<ReportData | null>(null);
   const [photos, setPhotos] = useState<string[]>([]);
   const [location, setLocation] = useState<LocationState | null>(null);
+  const [schemaFields, setSchemaFields] = useState<
+    Array<{
+      categoryId: string;
+      fieldName: string;
+      fieldLabel: string;
+      fieldType: "text" | "number" | "date" | "dropdown" | "location" | "boolean";
+      required: boolean;
+      validationRules?: {
+        options?: string[];
+        min?: number;
+        max?: number;
+        minLength?: number;
+        maxLength?: number;
+      } | null;
+      helpText?: string | null;
+      displayOrder: number;
+      active: boolean;
+    }>
+  >([]);
+  const [activePolicyTag, setActivePolicyTag] = useState<string | null>(null);
+  const [customFields, setCustomFields] = useState<Record<string, string | boolean>>({});
+  const [schemaLoading, setSchemaLoading] = useState(false);
 
   const [isProcessingAI, setIsProcessingAI] = useState(false);
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
@@ -121,6 +155,12 @@ export default function ReportIssuePage() {
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [showPhoneBanner, setShowPhoneBanner] = useState(false);
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+  const [savedDraft, setSavedDraft] = useState<OfflineDraftRecord | null>(null);
+  const [pendingQueue, setPendingQueue] = useState<PendingSubmissionRecord[]>([]);
+  const [isOffline, setIsOffline] = useState(false);
+  const [syncingQueue, setSyncingQueue] = useState(false);
+  const submissionKeyRef = useRef<string | null>(null);
 
   const [editDraft, setEditDraft] = useState({
     categoryId: "",
@@ -139,6 +179,43 @@ export default function ReportIssuePage() {
     return categories.filter((c) => c.category === editDraft.category);
   }, [categories, editDraft.category]);
 
+  // Fetch active dynamic policy schema fields whenever category changes
+  useEffect(() => {
+    const categoryId = reportData?.categoryId?.trim() || "";
+    if (!categoryId && stage < 5) return;
+    let active = true;
+    setSchemaLoading(true);
+    fetch(
+      `/api/policies/schema${categoryId ? `?categoryId=${encodeURIComponent(categoryId)}` : ""}`,
+      { cache: "no-store" }
+    )
+      .then((res) => res.json().catch(() => null))
+      .then((json) => {
+        if (!active || !json?.success || !json.data) return;
+        const fields = Array.isArray(json.data.fields) ? json.data.fields : [];
+        setSchemaFields(fields);
+        setActivePolicyTag(json.data.versionTag || null);
+        setCustomFields((prev) => {
+          const next = { ...prev };
+          for (const f of fields) {
+            if (next[f.fieldName] === undefined) {
+              next[f.fieldName] = f.fieldType === "boolean" ? false : "";
+            }
+          }
+          return next;
+        });
+      })
+      .catch(() => {
+        // Non-blocking: backend still enforces active policy & creates missing-info requests
+      })
+      .finally(() => {
+        if (active) setSchemaLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [reportData?.categoryId, stage]);
+
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
 
@@ -152,9 +229,20 @@ export default function ReportIssuePage() {
         router.replace("/login");
         return;
       }
-      if (supaUser.role === "admin") {
-        router.replace("/dashboard");
+      if (isStaffRole(supaUser.role)) {
+        router.replace(getDefaultHomeForRole(supaUser.role));
         return;
+      }
+      setCurrentUserId(supaUser.id);
+      const [draft, queued] = await Promise.all([
+        loadAccountDraft(supaUser.id),
+        listPendingSubmissionsForUser(supaUser.id),
+      ]);
+      if (active) {
+        if (draft && (draft.initialInput || draft.originalTexts.length > 0 || draft.reportData)) {
+          setSavedDraft(draft);
+        }
+        setPendingQueue(queued);
       }
       try {
         const phoneRes = await fetch("/api/onboarding/phone/status", {
@@ -172,6 +260,103 @@ export default function ReportIssuePage() {
       active = false;
     };
   }, [router]);
+
+  // Track connectivity & auto-flush queued offline submissions when back online
+  const flushPendingQueue = useCallback(async () => {
+    if (!currentUserId || syncingQueue) return;
+    if (typeof navigator !== "undefined" && !navigator.onLine) return;
+    const queued = await listPendingSubmissionsForUser(currentUserId);
+    if (queued.length === 0) {
+      setPendingQueue([]);
+      return;
+    }
+    setSyncingQueue(true);
+    try {
+      for (const item of queued) {
+        try {
+          const res = await fetch("/api/report", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(item.payload),
+          });
+          if (res.status === 401) {
+            await enqueuePendingSubmission({
+              ...item,
+              status: "AUTH_EXPIRED",
+              attempts: item.attempts + 1,
+              lastError: "Session expired; sign in to finish syncing.",
+              updatedAt: new Date().toISOString(),
+            });
+            continue;
+          }
+          const json = await res.json().catch(() => null);
+          if (res.ok && json?.success) {
+            await removePendingSubmission(item.idempotencyKey);
+            if (json.data?.trackingRef) setTrackingRef(json.data.trackingRef);
+          } else {
+            await enqueuePendingSubmission({
+              ...item,
+              status: "FAILED",
+              attempts: item.attempts + 1,
+              lastError: json?.error || `HTTP ${res.status}`,
+              updatedAt: new Date().toISOString(),
+            });
+          }
+        } catch (err) {
+          await enqueuePendingSubmission({
+            ...item,
+            status: "PENDING",
+            attempts: item.attempts + 1,
+            lastError: err instanceof Error ? err.message : "Network error",
+            updatedAt: new Date().toISOString(),
+          });
+        }
+      }
+      setPendingQueue(await listPendingSubmissionsForUser(currentUserId));
+    } finally {
+      setSyncingQueue(false);
+    }
+  }, [currentUserId, syncingQueue]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    setIsOffline(!navigator.onLine);
+    const onOffline = () => setIsOffline(true);
+    const onOnline = () => {
+      setIsOffline(false);
+      void flushPendingQueue();
+    };
+    window.addEventListener("offline", onOffline);
+    window.addEventListener("online", onOnline);
+    return () => {
+      window.removeEventListener("offline", onOffline);
+      window.removeEventListener("online", onOnline);
+    };
+  }, [flushPendingQueue]);
+
+  // Account-isolated automatic draft persistence in IndexedDB
+  useEffect(() => {
+    if (!currentUserId || stage === 6) return;
+    if (!initialInput && originalTexts.length === 0 && !reportData && photos.length === 0) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      void saveAccountDraft({
+        userId: currentUserId,
+        updatedAt: new Date().toISOString(),
+        stage,
+        initialInput,
+        originalTexts,
+        photos,
+        location: location
+          ? { lat: location.lat, lng: location.lng, address: location.address || "" }
+          : null,
+        reportData: reportData as unknown as Record<string, unknown> | null,
+        customFields,
+      });
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [currentUserId, stage, initialInput, originalTexts, photos, location, reportData, customFields]);
 
   const {
     transcript,
@@ -669,6 +854,22 @@ export default function ReportIssuePage() {
       setStage(4);
       return;
     }
+
+    const missingRequired = schemaFields.filter((f) => {
+      if (!f.required) return false;
+      const val = customFields[f.fieldName];
+      if (f.fieldType === "boolean") return typeof val !== "boolean";
+      return typeof val !== "string" || val.trim().length === 0;
+    });
+    if (missingRequired.length > 0) {
+      setStatusError(
+        `Please fill required policy field(s): ${missingRequired
+          .map((f) => f.fieldLabel)
+          .join(", ")}.`
+      );
+      return;
+    }
+
     setStatusError(null);
     setIsSubmitting(true);
 
@@ -680,7 +881,16 @@ export default function ReportIssuePage() {
     const combinedOriginal =
       originalTexts.join("\n").trim() || reportData.structuredDescription || "Civic issue report";
 
+    if (!submissionKeyRef.current) {
+      submissionKeyRef.current =
+        typeof crypto !== "undefined" && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `sub-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    }
+    const idempotencyKey = submissionKeyRef.current;
+
     const payload = {
+      idempotencyKey,
       originalText: combinedOriginal,
       originalLanguage:
         reportData.language ||
@@ -714,6 +924,7 @@ export default function ReportIssuePage() {
       safetyRisk: reportData.safetyRisk ?? false,
       needsManualReview: reportData.needsManualReview ?? false,
       photoUrls: photos,
+      customFields,
     };
 
     try {
@@ -743,9 +954,33 @@ export default function ReportIssuePage() {
       }
 
       setTrackingRef(json.data.trackingRef);
+      submissionKeyRef.current = null;
+      if (currentUserId) {
+        void clearAccountDraft(currentUserId);
+      }
+      setSavedDraft(null);
       setStage(6);
     } catch (err) {
-      setStatusError(err instanceof Error ? err.message : "Failed to submit report.");
+      // Save submission to offline queue on network/timeout errors so zero citizen work is lost
+      if (currentUserId && (typeof navigator !== "undefined" && !navigator.onLine || err instanceof TypeError)) {
+        const queuedItem: PendingSubmissionRecord = {
+          idempotencyKey,
+          userId: currentUserId,
+          payload: payload as Record<string, unknown>,
+          status: "PENDING",
+          attempts: 1,
+          lastError: err instanceof Error ? err.message : "Network unavailable",
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        };
+        await enqueuePendingSubmission(queuedItem).catch(() => {});
+        setPendingQueue((prev) => [...prev.filter((p) => p.idempotencyKey !== idempotencyKey), queuedItem]);
+        setStatusError(
+          "Saved offline! Your report is queued and will submit automatically when connectivity returns."
+        );
+      } else {
+        setStatusError(err instanceof Error ? err.message : "Failed to submit report.");
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -835,6 +1070,71 @@ export default function ReportIssuePage() {
         <CivicWatermark variant="report" />
 
         <div className="relative z-10 max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-10 space-y-6">
+          {(isOffline || savedDraft || pendingQueue.length > 0) && (
+            <div className="space-y-2">
+              {isOffline && (
+                <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-medium text-amber-900">
+                  Offline mode detected — your draft and submissions are saved locally on this device and will sync automatically when online.
+                </div>
+              )}
+              {savedDraft && stage === 1 && (
+                <div className="rounded-xl border border-[#087F83]/30 bg-[#EAF3FF] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[#102B4E]">
+                  <span>
+                    Saved draft found from{" "}
+                    {new Date(savedDraft.updatedAt).toLocaleString("en-IN", { dateStyle: "short", timeStyle: "short" })}.
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setInitialInput(savedDraft.initialInput || "");
+                        setOriginalTexts(savedDraft.originalTexts || []);
+                        setPhotos(savedDraft.photos || []);
+                        setLocation(savedDraft.location);
+                        if (savedDraft.reportData) {
+                          setReportData(savedDraft.reportData as unknown as ReportData);
+                        }
+                        if (savedDraft.customFields) {
+                          setCustomFields(savedDraft.customFields);
+                        }
+                        setStage((savedDraft.stage >= 1 && savedDraft.stage <= 5 ? savedDraft.stage : 1) as Stage);
+                        setSavedDraft(null);
+                      }}
+                      className="px-3 py-1 rounded-lg bg-[#102B4E] text-white font-semibold"
+                    >
+                      Resume Draft
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (currentUserId) void clearAccountDraft(currentUserId);
+                        setSavedDraft(null);
+                      }}
+                      className="px-2.5 py-1 rounded-lg border border-gray-300 bg-white text-gray-700"
+                    >
+                      Discard
+                    </button>
+                  </div>
+                </div>
+              )}
+              {pendingQueue.length > 0 && (
+                <div className="rounded-xl border border-[#F28A35]/40 bg-[#F28A35]/10 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[#9A4E10]">
+                  <span>
+                    {pendingQueue.length} pending submission(s) waiting to sync.
+                    {pendingQueue.some((p) => p.status === "AUTH_EXPIRED") ? " Please sign in again to finish syncing." : ""}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={syncingQueue}
+                    onClick={() => void flushPendingQueue()}
+                    className="px-3 py-1 rounded-lg bg-[#F28A35] text-white font-semibold disabled:opacity-60"
+                  >
+                    {syncingQueue ? "Syncing..." : "Retry Now"}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
           {/* Top Breadcrumb + Step Progress Indicator */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-center gap-4">
@@ -1819,6 +2119,114 @@ export default function ReportIssuePage() {
                           className="w-28 h-24 object-cover rounded-xl border border-gray-200 cursor-zoom-in hover:opacity-90 transition-opacity"
                         />
                       ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {schemaFields.length > 0 && (
+                <div className="rounded-2xl border border-[#102B4E]/15 bg-[#EAF3FF]/60 p-4 sm:p-5 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-sm font-semibold text-[#102B4E]">
+                      <ShieldCheck className="w-4 h-4 text-[#087F83]" />
+                      <span>Additional Policy Details</span>
+                    </div>
+                    {activePolicyTag && (
+                      <span className="font-mono text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-white text-[#102B4E] border border-[#102B4E]/15">
+                        Policy {activePolicyTag}
+                      </span>
+                    )}
+                  </div>
+                  {schemaLoading ? (
+                    <div className="flex items-center gap-2 text-xs text-gray-600">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[#087F83]" />
+                      <span>Loading category policy fields...</span>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      {schemaFields.map((field) => {
+                        const rawVal = customFields[field.fieldName];
+                        const strVal = typeof rawVal === "string" ? rawVal : "";
+                        return (
+                          <div
+                            key={field.fieldName}
+                            className={field.fieldType === "location" ? "sm:col-span-2" : ""}
+                          >
+                            <label className="block text-xs font-semibold text-[#102B4E] mb-1">
+                              {field.fieldLabel}
+                              {field.required && (
+                                <span className="text-[#F28A35] ml-1">*</span>
+                              )}
+                            </label>
+                            {field.fieldType === "dropdown" ? (
+                              <select
+                                value={strVal}
+                                required={field.required}
+                                onChange={(e) =>
+                                  setCustomFields((prev) => ({
+                                    ...prev,
+                                    [field.fieldName]: e.target.value,
+                                  }))
+                                }
+                                className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#087F83]/30 focus:border-[#087F83]"
+                              >
+                                <option value="">Select an option...</option>
+                                {(field.validationRules?.options || []).map((opt) => (
+                                  <option key={opt} value={opt}>
+                                    {opt}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : field.fieldType === "boolean" ? (
+                              <label className="inline-flex items-center gap-2 text-sm text-gray-800 bg-white border border-gray-200 rounded-xl px-3 py-2 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={Boolean(rawVal)}
+                                  onChange={(e) =>
+                                    setCustomFields((prev) => ({
+                                      ...prev,
+                                      [field.fieldName]: e.target.checked,
+                                    }))
+                                  }
+                                  className="rounded border-gray-300 text-[#087F83] focus:ring-[#087F83]"
+                                />
+                                <span>{Boolean(rawVal) ? "Yes" : "No"}</span>
+                              </label>
+                            ) : (
+                              <input
+                                type={
+                                  field.fieldType === "number"
+                                    ? "number"
+                                    : field.fieldType === "date"
+                                      ? "date"
+                                      : "text"
+                                }
+                                value={strVal}
+                                required={field.required}
+                                min={field.validationRules?.min}
+                                max={field.validationRules?.max}
+                                placeholder={
+                                  field.fieldType === "location"
+                                    ? "e.g., Near City Hospital Gate 2"
+                                    : field.helpText || `Enter ${field.fieldLabel.toLowerCase()}`
+                                }
+                                onChange={(e) =>
+                                  setCustomFields((prev) => ({
+                                    ...prev,
+                                    [field.fieldName]: e.target.value,
+                                  }))
+                                }
+                                className="w-full rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#087F83]/30 focus:border-[#087F83]"
+                              />
+                            )}
+                            {field.helpText && (
+                              <p className="mt-1 text-[11px] text-gray-600">
+                                {field.helpText}
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
                 </div>

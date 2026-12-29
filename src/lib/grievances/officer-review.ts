@@ -17,6 +17,7 @@ import {
 } from "@/lib/observability/langfuse";
 import { serializeReportForOfficer } from "@/lib/privacy/identity";
 import { dispatchLiveCitizenEmail } from "@/lib/notifications/citizenEmail";
+import { emitOverviewChange } from "@/lib/realtime/overview-bus";
 
 export const OfficerReviewSchema = z
   .object({
@@ -346,7 +347,15 @@ export async function executeOfficerReview(input: OfficerReviewInput) {
             tx,
           });
 
-          const updatedReport = statusRes.transition.report;
+          const updatedReport = await tx.report.update({
+            where: { id: existing.id },
+            data: {
+              rejectedAt: new Date(),
+              rejectedByUserId: input.userId,
+              rejectionReason: reason,
+            },
+            include: { categoryMaster: true, department: true, citizenIdentity: true },
+          });
 
           const auditLog = await writeAudit(
             {
@@ -407,7 +416,11 @@ export async function executeOfficerReview(input: OfficerReviewInput) {
             tx,
           });
 
-          const updatedReport = statusRes.transition.report;
+          const updatedReport = await tx.report.update({
+            where: { id: existing.id },
+            data: { awaitingCitizenSince: new Date() },
+            include: { categoryMaster: true, department: true, citizenIdentity: true },
+          });
 
           const auditLog = await writeAudit(
             {
@@ -548,6 +561,11 @@ export async function executeOfficerReview(input: OfficerReviewInput) {
   );
 
   await flushLangfuse();
+
+  emitOverviewChange(
+    input.action === "REJECT" ? "REPORT_REJECTED" : "REPORT_UPDATED",
+    outcome.report.id
+  );
 
   const emailNotif = outcome.notifications.find(
     (n) => n && "channel" in n && n.channel === "MOCK_EMAIL"

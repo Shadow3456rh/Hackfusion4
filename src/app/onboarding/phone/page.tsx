@@ -7,6 +7,7 @@ import { CivitasLogo } from "@/components/ui/CivitasLogo";
 import { VoiceLoader } from "@/components/ui/VoiceLoader";
 import { PhoneVerificationCard } from "@/components/auth/PhoneVerificationCard";
 import { getClientAuthUser, signOutSupabase } from "@/lib/auth/client-auth";
+import { isStaffRole } from "@/lib/auth/roles";
 
 export default function PhoneOnboardingPage() {
   const router = useRouter();
@@ -22,7 +23,7 @@ export default function PhoneOnboardingPage() {
         router.replace("/login");
         return;
       }
-      if (user.role === "admin") {
+      if (isStaffRole(user.role)) {
         router.replace("/dashboard");
         return;
       }

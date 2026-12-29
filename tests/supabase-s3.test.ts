@@ -172,6 +172,31 @@ async function runTests() {
   assert.equal(existsSync(writtenPath), true);
   unlinkSync(writtenPath);
 
+  // 9. Placeholder values from .env.example are ignored safely
+  const placeholderCfg = resolveSupabaseS3Config({
+    SUPABASE_S3_ACCESS_KEY_ID: "your-supabase-s3-access-key-id",
+    SUPABASE_S3_SECRET_ACCESS_KEY: "your-supabase-s3-secret-access-key",
+    SUPABASE_S3_ENDPOINT: "https://YOUR_PROJECT_REF.storage.supabase.co/storage/v1/s3",
+    NEXT_PUBLIC_SUPABASE_URL: "https://realproj123.supabase.co",
+  });
+  assert.equal(placeholderCfg.enabled, false);
+  assert.equal(
+    placeholderCfg.endpoint,
+    "https://realproj123.storage.supabase.co/storage/v1/s3"
+  );
+
+  const realKeysPlaceholderEndpoint = resolveSupabaseS3Config({
+    SUPABASE_S3_ACCESS_KEY_ID: "real-key-abc",
+    SUPABASE_S3_SECRET_ACCESS_KEY: "real-secret-xyz",
+    SUPABASE_S3_ENDPOINT: "https://YOUR_PROJECT_REF.storage.supabase.co/storage/v1/s3",
+    NEXT_PUBLIC_SUPABASE_URL: "https://realproj123.supabase.co",
+  });
+  assert.equal(realKeysPlaceholderEndpoint.enabled, true);
+  assert.equal(
+    realKeysPlaceholderEndpoint.endpoint,
+    "https://realproj123.storage.supabase.co/storage/v1/s3"
+  );
+
   console.log("ALL SUPABASE S3 TESTS PASSED");
 }
 

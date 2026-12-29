@@ -193,3 +193,13 @@ npx tsx tests/priority-and-labels.test.ts
 npx tsx tests/policy.test.ts
 npx tsx tests/sensitive-paths.test.ts
 ```
+
+---
+
+## HackFusion 4.0 Extensions (01–07) & 4-Role RBAC
+
+Civitas Lens now supports four distinct server-enforced roles (`citizen`, `officer` on `/officer`, `admin` on `/dashboard` without SLA console/accounts, and `super_admin` with full governance) plus all seven extensions backed by PostgreSQL and the internal Rust sidecar (`services/rust-core`).
+
+- See [EXTENSIONS.md](EXTENSIONS.md) for architecture, database tables, API endpoints, demo walkthrough, and known limitations.
+- See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) for phase-wise completion status, test results, and measured localhost benchmarks.
+

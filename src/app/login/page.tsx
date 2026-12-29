@@ -23,6 +23,7 @@ import {
 import { CivitasLogo } from "@/components/ui/CivitasLogo";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { getClientAuthUser } from "@/lib/auth/client-auth";
+import { isAdminRole, isOfficerRole, isStaffRole } from "@/lib/auth/roles";
 import {
   getLoginQueryErrorMessage,
   sanitizeNextPath,
@@ -126,7 +127,13 @@ export default function LoginPage() {
     (async () => {
       const existing = await getClientAuthUser();
       if (!active || !existing) return;
-      window.location.assign(existing.role === "admin" ? "/dashboard" : "/");
+      window.location.assign(
+        isAdminRole(existing.role)
+          ? "/dashboard"
+          : isOfficerRole(existing.role)
+            ? "/officer"
+            : "/"
+      );
     })();
     return () => {
       active = false;
@@ -170,12 +177,22 @@ export default function LoginPage() {
     role: unknown,
     isNewSignup: boolean
   ): void => {
-    if (role === "admin") {
+    if (isAdminRole(role)) {
       const adminTarget =
         nextPath && nextPath.startsWith("/dashboard")
           ? nextPath
           : "/dashboard";
       window.location.assign(adminTarget);
+      return;
+    }
+    if (isOfficerRole(role)) {
+      const officerTarget =
+        nextPath && nextPath.startsWith("/officer") ? nextPath : "/officer";
+      window.location.assign(officerTarget);
+      return;
+    }
+    if (isStaffRole(role)) {
+      window.location.assign("/officer");
       return;
     }
     if (

@@ -3,7 +3,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { PrismaClient } from "@prisma/client";
 
 interface SeedUserSpec {
-  role: "citizen" | "admin";
+  role: "citizen" | "officer" | "admin" | "super_admin";
   email: string;
   password: string;
   fullName: string;
@@ -61,12 +61,34 @@ async function main() {
       fullName: "Demo Citizen",
     },
     {
-      role: "admin",
+      role: "super_admin",
       email: adminEmail,
       password: adminPassword,
-      fullName: "Demo Authority Admin",
+      fullName: "Demo Super Admin",
     },
   ];
+
+  const opsAdminEmail = process.env.DEMO_OPS_ADMIN_EMAIL?.trim();
+  const opsAdminPassword = process.env.DEMO_OPS_ADMIN_PASSWORD?.trim();
+  if (opsAdminEmail && opsAdminPassword) {
+    specs.push({
+      role: "admin",
+      email: opsAdminEmail,
+      password: opsAdminPassword,
+      fullName: "Demo Operational Admin",
+    });
+  }
+
+  const officerEmail = process.env.DEMO_OFFICER_EMAIL?.trim();
+  const officerPassword = process.env.DEMO_OFFICER_PASSWORD?.trim();
+  if (officerEmail && officerPassword) {
+    specs.push({
+      role: "officer",
+      email: officerEmail,
+      password: officerPassword,
+      fullName: "Demo Department Officer",
+    });
+  }
 
   const adminClient = createClient(supabaseUrl, serviceRoleKey, {
     auth: {
@@ -141,12 +163,17 @@ async function main() {
           id: userId,
           fullName: spec.fullName,
           email: spec.email,
+          role: spec.role,
+          isActive: true,
+          escalationRank: spec.role === "super_admin" ? 3 : spec.role === "admin" ? 2 : 1,
           phoneVerified: false,
           phonePromptSkipped: true,
         },
         update: {
           fullName: spec.fullName,
           email: spec.email,
+          role: spec.role,
+          isActive: true,
           phonePromptSkipped: true,
         },
       });

@@ -43,6 +43,14 @@ import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import { CivitasLogo } from "@/components/ui/CivitasLogo";
 import { VoiceLoader } from "@/components/ui/VoiceLoader";
 import { OutboxPanel } from "@/components/dashboard/OutboxPanel";
+import { AdminAccountsPanel } from "@/components/dashboard/AdminAccountsPanel";
+import { ReportAssignmentSection } from "@/components/dashboard/ReportAssignmentSection";
+import { WorkOrdersSection } from "@/components/dashboard/WorkOrdersSection";
+import { RepairVerificationSection } from "@/components/dashboard/RepairVerificationSection";
+import { RecurrenceInsightsPanel } from "@/components/dashboard/RecurrenceInsightsPanel";
+import { DemoSupportPanel } from "@/components/dashboard/DemoSupportPanel";
+import { PolicyManagementPanel } from "@/components/dashboard/PolicyManagementPanel";
+import { OfficerPoliciesPanel } from "@/components/dashboard/OfficerPoliciesPanel";
 import { MapStyleSwitcher } from "@/components/dashboard/map/MapStyleSwitcher";
 import { MapLayersPanel } from "@/components/dashboard/map/MapLayersPanel";
 import { MapControlsBar } from "@/components/dashboard/map/MapControlsBar";
@@ -76,6 +84,12 @@ import {
   signOutSupabase,
   type ClientAuthUser,
 } from "@/lib/auth/client-auth";
+import {
+  getRoleDisplayLabel,
+  isAdminRole,
+  isOfficerRole,
+  isSuperadminRole,
+} from "@/lib/auth/roles";
 
 // Dynamic imports for react-leaflet (SSR disabled)
 const MapContainer = dynamic(
@@ -145,6 +159,8 @@ type NavTab =
   | "supervisor"
   | "map"
   | "outbox"
+  | "policies"
+  | "accounts"
   | "settings";
 type StatusFilter =
   | "ALL"
@@ -264,9 +280,26 @@ interface ReportItem {
   clusterLinkReason?: string | null;
   departmentId?: string | null;
   assigneeId?: string | null;
+  assignedOfficerId?: string | null;
+  assignmentDeadline?: string | null;
+  rejectedAt?: string | null;
+  rejectionReason?: string | null;
+  escalationLevel?: number;
+  humanInterventionRequired?: boolean;
+  escalationEvents?: Array<{
+    id: string;
+    triggerType: string;
+    fromLevel: number;
+    toLevel: number;
+    previousDeadline?: string | null;
+    newDeadline?: string | null;
+    reason: string;
+    createdAt: string;
+  }>;
   policyDecision?: string | null;
   policyReason?: string | null;
   policyNote?: string | null;
+  appliedPolicyVersionTag?: string | null;
   sensitive?: boolean;
   confidence?: number | null;
   slaDueAt?: string | null;
@@ -549,7 +582,11 @@ export default function AuthorityDashboardPage() {
         window.location.assign("/login");
         return;
       }
-      if (supaUser.role !== "admin") {
+      if (isOfficerRole(supaUser.role)) {
+        window.location.assign("/officer");
+        return;
+      }
+      if (!isAdminRole(supaUser.role)) {
         window.location.assign("/");
         return;
       }
@@ -891,7 +928,8 @@ export default function AuthorityDashboardPage() {
   const [statusInput, setStatusInput] = useState<UpdatableStatus>("ACKNOWLEDGED");
   const [noteInput, setNoteInput] = useState("");
   const [updatingStatus, setUpdatingStatus] = useState(false);
-  const [escalating, setEscalating] = useState(false);
+  const [rejectedView, setRejectedView] = useState(false);
+  const [liveSyncConnected, setLiveSyncConnected] = useState(false);
   const [analyzingImageReportId, setAnalyzingImageReportId] = useState<string | null>(null);
   const [unlinkingReportId, setUnlinkingReportId] = useState<string | null>(null);
   const [updateFeedback, setUpdateFeedback] = useState<{
@@ -912,9 +950,10 @@ export default function AuthorityDashboardPage() {
     setLoading(true);
     setFetchError(null);
     try {
+      const reportQuery = rejectedView ? "/api/report?rejected=only" : "/api/report";
       const [clustersRes, reportsRes] = await Promise.all([
         fetch("/api/clusters", { cache: "no-store" }),
-        fetch("/api/report", { cache: "no-store" }),
+        fetch(reportQuery, { cache: "no-store" }),
       ]);
 
       const [clustersJson, reportsJson] = await Promise.all([
@@ -936,32 +975,42 @@ export default function AuthorityDashboardPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [rejectedView]);
 
   useEffect(() => {
+    if (!authChecked) return;
     loadDashboardData();
-    const interval = setInterval(async () => {
-      try {
-        const [clustersRes, reportsRes] = await Promise.all([
-          fetch("/api/clusters", { cache: "no-store" }),
-          fetch("/api/report", { cache: "no-store" }),
-        ]);
-        const [clustersJson, reportsJson] = await Promise.all([
-          clustersRes.json().catch(() => ({ success: false, data: [] })),
-          reportsRes.json().catch(() => ({ success: false, data: [] })),
-        ]);
-        if (clustersRes.ok && clustersJson.success && Array.isArray(clustersJson.data)) {
-          setIncidents(clustersJson.data);
+  }, [authChecked, loadDashboardData]);
+
+  // Real-time Admin Overview synchronization via SSE with reconnect + 30s fallback poll
+  useEffect(() => {
+    if (!authChecked) return;
+    let es: EventSource | null = null;
+    try {
+      es = new EventSource("/api/overview/stream");
+      es.addEventListener("open", () => setLiveSyncConnected(true));
+      es.addEventListener("snapshot", (ev) => {
+        try {
+          const payload = JSON.parse((ev as MessageEvent).data || "{}");
+          if (payload.reason && payload.reason !== "init") {
+            void loadDashboardData();
+          }
+        } catch {
+          // ignore malformed SSE chunk
         }
-        if (reportsRes.ok && reportsJson.success && Array.isArray(reportsJson.data)) {
-          setReports(reportsJson.data);
-        }
-      } catch {
-        // Silent background refresh
-      }
+      });
+      es.addEventListener("error", () => setLiveSyncConnected(false));
+    } catch {
+      setLiveSyncConnected(false);
+    }
+    const interval = setInterval(() => {
+      void loadDashboardData();
     }, 30000);
-    return () => clearInterval(interval);
-  }, [loadDashboardData]);
+    return () => {
+      es?.close();
+      clearInterval(interval);
+    };
+  }, [authChecked, loadDashboardData]);
 
   // Open Incident Detail Drawer from an incident or a report row
   const openIncidentDrawer = useCallback(
@@ -1078,42 +1127,8 @@ export default function AuthorityDashboardPage() {
     }
   };
 
-  const handleEscalateIncident = async () => {
-    if (!selectedIncident) return;
-    setEscalating(true);
-    setUpdateFeedback(null);
-    try {
-      const targetId = selectedIncident.isSyntheticReportView
-        ? selectedIncident.reports[0]?.id || selectedIncident.id
-        : selectedIncident.id;
-      const res = await fetch(`/api/incidents/${targetId}/escalate`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          reason:
-            noteInput.trim() ||
-            "Officer triggered manual SLA/severity escalation",
-          actor: "HUMAN_OFFICER",
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok || !json.success) {
-        throw new Error(json.error || "Failed to raise escalation");
-      }
-      await loadDashboardData();
-      setUpdateFeedback({
-        type: "success",
-        message: `Escalation logged & webhook dispatched (${json.escalatedCount ?? 1} grievance(s)).`,
-      });
-    } catch (err) {
-      setUpdateFeedback({
-        type: "error",
-        message: err instanceof Error ? err.message : "Could not escalate.",
-      });
-    } finally {
-      setEscalating(false);
-    }
-  };
+  // Manual Escalate button removed per Phase 2 specification;
+  // automatic escalation, dispute reopening, and supervisor intervention remain intact.
 
   const handleUnlinkReport = async (reportId: string) => {
     if (!selectedIncident || selectedIncident.isSyntheticReportView) return;
@@ -2072,17 +2087,22 @@ export default function AuthorityDashboardPage() {
       ).length || undefined,
       icon: <ShieldAlert className="w-4 h-4" />,
     },
-    {
-      id: "supervisor",
-      label: "Supervisor SLA",
-      badge: reports.filter(
-        (r) =>
-          r.status !== "RESOLVED" &&
-          r.status !== "CLOSED" &&
-          ((r.breachRiskScore ?? 0) >= 0.7 || r.chronicRecurrence)
-      ).length || undefined,
-      icon: <AlertTriangle className="w-4 h-4" />,
-    },
+    ...(isSuperadminRole(adminUser?.role)
+      ? [
+          {
+            id: "supervisor" as const,
+            label: "Supervisor SLA",
+            badge:
+              reports.filter(
+                (r) =>
+                  r.status !== "RESOLVED" &&
+                  r.status !== "CLOSED" &&
+                  ((r.breachRiskScore ?? 0) >= 0.7 || r.chronicRecurrence)
+              ).length || undefined,
+            icon: <AlertTriangle className="w-4 h-4" />,
+          },
+        ]
+      : []),
     {
       id: "map",
       label: "Incident Map",
@@ -2115,6 +2135,40 @@ export default function AuthorityDashboardPage() {
         </svg>
       ),
     },
+    {
+      id: "policies",
+      label: isSuperadminRole(adminUser?.role)
+        ? "Policy & Configuration"
+        : "Active Department Policies",
+      icon: (
+        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth={2}
+            d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"
+          />
+        </svg>
+      ),
+    },
+    ...(isSuperadminRole(adminUser?.role)
+      ? [
+          {
+            id: "accounts" as const,
+            label: "Admin Accounts",
+            icon: (
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"
+                />
+              </svg>
+            ),
+          },
+        ]
+      : []),
     {
       id: "settings",
       label: "Settings",
@@ -2165,9 +2219,12 @@ export default function AuthorityDashboardPage() {
             ).map((tab) => (
               <button
                 key={tab.id}
-                onClick={() => setStatusFilter(tab.id)}
+                onClick={() => {
+                  setRejectedView(false);
+                  setStatusFilter(tab.id);
+                }}
                 className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
-                  statusFilter === tab.id
+                  !rejectedView && statusFilter === tab.id
                     ? "bg-brand-500 text-white shadow-sm"
                     : "text-gray-600 hover:text-gray-900 hover:bg-white/60"
                 }`}
@@ -2175,6 +2232,30 @@ export default function AuthorityDashboardPage() {
                 {tab.label}
               </button>
             ))}
+            <button
+              type="button"
+              onClick={() => {
+                setRejectedView((v) => !v);
+                setStatusFilter("ALL");
+              }}
+              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
+                rejectedView
+                  ? "bg-red-600 text-white shadow-sm"
+                  : "text-red-700 hover:bg-red-50"
+              }`}
+              title="Toggle backend-filtered rejected reports"
+            >
+              Rejected
+            </button>
+            <span
+              className={`ml-1 px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                liveSyncConnected
+                  ? "bg-[#119B78]/15 text-[#119B78]"
+                  : "bg-gray-100 text-gray-500"
+              }`}
+            >
+              {liveSyncConnected ? "Live" : "Sync"}
+            </span>
           </div>
         </div>
 
@@ -3083,7 +3164,11 @@ export default function AuthorityDashboardPage() {
                 <p className="text-sm font-semibold text-gray-900">
                   {adminUser?.name || "Admin"}
                 </p>
-                <p className="text-[11px] text-gray-500">Municipal Authority</p>
+                <p className="text-[11px] text-gray-500">
+                  {adminUser?.role
+                    ? getRoleDisplayLabel(adminUser.role)
+                    : "Municipal Authority"}
+                </p>
               </div>
               <button
                 type="button"
@@ -4471,6 +4556,8 @@ export default function AuthorityDashboardPage() {
                   );
                 })()}
               </div>
+
+              <RecurrenceInsightsPanel onUpdated={() => void loadDashboardData()} />
             </div>
           )}
 
@@ -4481,7 +4568,7 @@ export default function AuthorityDashboardPage() {
             />
           )}
 
-          {activeTab === "supervisor" && (
+          {activeTab === "supervisor" && isSuperadminRole(adminUser?.role) && (
             <SupervisorPanel
               reports={reports}
               onSweepComplete={loadDashboardData}
@@ -4498,6 +4585,20 @@ export default function AuthorityDashboardPage() {
           {/* TAB 4: OUTBOX                                */}
           {/* ============================================ */}
           {activeTab === "outbox" && <OutboxPanel />}
+
+          {/* ============================================ */}
+          {/* TAB: POLICIES (SUPERADMIN / OFFICER)         */}
+          {/* ============================================ */}
+          {activeTab === "policies" &&
+            (isSuperadminRole(adminUser?.role) ? (
+              <PolicyManagementPanel onPolicyChanged={loadDashboardData} />
+            ) : (
+              <OfficerPoliciesPanel />
+            ))}
+
+          {activeTab === "accounts" && isSuperadminRole(adminUser?.role) && (
+            <AdminAccountsPanel currentUserId={adminUser?.id} />
+          )}
 
           {/* ============================================ */}
           {/* TAB 5: SETTINGS                              */}
@@ -4608,6 +4709,10 @@ export default function AuthorityDashboardPage() {
                   </button>
                 </div>
               </div>
+
+              {isSuperadminRole(adminUser?.role) && (
+                <DemoSupportPanel onChanged={() => void loadDashboardData()} />
+              )}
             </div>
           )}
         </main>
@@ -4672,6 +4777,11 @@ export default function AuthorityDashboardPage() {
                   {selectedIncident.reports[0]?.trackingRef && (
                     <span className="font-mono text-[11px] font-semibold text-gray-600 pl-1">
                       #{selectedIncident.reports[0].trackingRef}
+                    </span>
+                  )}
+                  {selectedIncident.reports[0]?.appliedPolicyVersionTag && (
+                    <span className="px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-[#EAF3FF] text-[#102B4E] border border-[#102B4E]/15">
+                      Policy {selectedIncident.reports[0].appliedPolicyVersionTag}
                     </span>
                   )}
                   {selectedIncident.reportCount > 1 && (
@@ -5314,6 +5424,65 @@ export default function AuthorityDashboardPage() {
                   )}
                 </div>
               )}
+
+              {selectedIncident.reports[0] && (
+                <>
+                  <ReportAssignmentSection
+                    reportId={selectedIncident.reports[0].id}
+                    currentDepartmentId={selectedIncident.reports[0].departmentId}
+                    currentOfficerId={selectedIncident.reports[0].assignedOfficerId}
+                    currentDeadline={
+                      selectedIncident.reports[0].assignmentDeadline ||
+                      selectedIncident.reports[0].slaDueAt
+                    }
+                    onAssigned={() => {
+                      void loadDashboardData();
+                    }}
+                  />
+                  <WorkOrdersSection
+                    reportId={selectedIncident.reports[0].id}
+                    onChanged={() => {
+                      void loadDashboardData();
+                    }}
+                  />
+                  <RepairVerificationSection
+                    reportId={selectedIncident.reports[0].id}
+                    currentUserId={adminUser?.id}
+                    onReviewed={() => {
+                      void loadDashboardData();
+                    }}
+                  />
+                  {selectedIncident.reports[0].escalationEvents &&
+                    selectedIncident.reports[0].escalationEvents.length > 0 && (
+                      <div className="rounded-2xl border border-[#F28A35]/30 bg-[#F28A35]/5 p-4 space-y-2 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold uppercase tracking-wider text-[#9A4E10]">
+                            Escalation Timeline (Level {selectedIncident.reports[0].escalationLevel ?? 1})
+                          </span>
+                          {selectedIncident.reports[0].humanInterventionRequired && (
+                            <span className="px-2 py-0.5 rounded-full bg-red-600 text-white text-[10px] font-bold">
+                              Human Intervention Required
+                            </span>
+                          )}
+                        </div>
+                        <div className="space-y-1.5">
+                          {selectedIncident.reports[0].escalationEvents.map((ev) => (
+                            <div key={ev.id} className="bg-white/90 rounded-lg border border-gray-200 px-2.5 py-1.5">
+                              <div className="font-semibold text-[#102B4E]">
+                                L{ev.fromLevel} → L{ev.toLevel} ({ev.triggerType})
+                              </div>
+                              <div className="text-gray-600">{ev.reason}</div>
+                              <div className="text-[10px] text-gray-400">
+                                {ev.previousDeadline ? `Prev due: ${ev.previousDeadline.slice(0, 10)} · ` : ""}
+                                {new Date(ev.createdAt).toLocaleString("en-IN", { dateStyle: "short", timeStyle: "short" })}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                </>
+              )}
             </div>
 
             {/* Sticky Status Update Control Footer */}
@@ -5368,18 +5537,10 @@ export default function AuthorityDashboardPage() {
 
                 <button
                   type="submit"
-                  disabled={updatingStatus || escalating}
+                  disabled={updatingStatus}
                   className="btn-primary py-2.5 px-5 text-sm shrink-0"
                 >
                   {updatingStatus ? "Updating..." : "Update"}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleEscalateIncident}
-                  disabled={escalating || updatingStatus}
-                  className="px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white text-sm font-semibold shrink-0 transition-colors"
-                >
-                  {escalating ? "Escalating..." : "Escalate"}
                 </button>
               </div>
             </form>

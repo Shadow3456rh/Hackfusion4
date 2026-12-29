@@ -19,6 +19,8 @@ import {
   detectChronicRecurrence,
   predictBreachRisk,
 } from "@/lib/sla/predictor";
+import { ensureActivePolicyVersion } from "@/lib/policy/engine";
+import { isFieldValuePresent } from "@/lib/policy/validator";
 import type { IntakeAgentOutput } from "./intake";
 import type { RagAgentOutput } from "./rag";
 import type { PolicyAgentOutput } from "./policy";
@@ -33,6 +35,8 @@ export interface ActionAgentInput {
   policy: PolicyAgentOutput;
   decision: DecisionAgentOutput;
   photoUrls?: string[];
+  customFields?: Record<string, unknown>;
+  idempotencyKey?: string | null;
   imageAnalysis?: ImageAnalysisRecord | null;
   citizenIdentity?: RawIdentityInput | null;
   userId?: string | null;
@@ -48,13 +52,15 @@ export async function runActionAgent(input: ActionAgentInput) {
     policy,
     decision,
     photoUrls = [],
+    customFields = {},
+    idempotencyKey = null,
     imageAnalysis = null,
     citizenIdentity,
     userId = null,
     skipClustering = false,
   } = input;
 
-  const [benchmarks, deptBacklogCount, recurrence, prefetchedCategory] = await Promise.all([
+  const [benchmarks, deptBacklogCount, recurrence, prefetchedCategory, activePolicy] = await Promise.all([
     getCachedSlaBenchmarks().catch(() => []),
     decision.departmentId
       ? prisma.report.count({
@@ -77,6 +83,7 @@ export async function runActionAgent(input: ActionAgentInput) {
           })
           .catch(() => null)
       : Promise.resolve(null),
+    ensureActivePolicyVersion().catch(() => null),
   ]);
 
   const prefetchedIdentity = citizenIdentity
@@ -163,6 +170,10 @@ export async function runActionAgent(input: ActionAgentInput) {
           ragEvidence: JSON.stringify(rag.cases),
           photoUrls: JSON.stringify(photoUrls),
           imageAnalysis: imageAnalysis ? JSON.stringify(imageAnalysis) : null,
+          appliedPolicyVersionTag: activePolicy?.versionTag ?? null,
+          appliedPolicyVersionId: activePolicy?.id ?? null,
+          customFieldsJson: JSON.parse(JSON.stringify(customFields ?? {})),
+          ...(idempotencyKey ? { idempotencyKey } : {}),
         },
         include: {
           categoryMaster: true,
@@ -223,6 +234,37 @@ export async function runActionAgent(input: ActionAgentInput) {
             },
           })
         );
+      }
+
+      // Check active policy mandatory schema fields for new grievance
+      if (activePolicy && intake.category_id) {
+        const reqFields = activePolicy.schemaFields.filter(
+          (f) =>
+            f.active &&
+            f.required &&
+            (f.categoryId === "*" ||
+              f.categoryId.toLowerCase() === intake.category_id!.toLowerCase())
+        );
+        const deptName = prefetchedCategory?.responsible_department || "assigned department";
+        for (const f of reqFields) {
+          if (!isFieldValuePresent(customFields?.[f.fieldName])) {
+            parallelOps.push(
+              tx.missingInfoRequest.create({
+                data: {
+                  reportId: report.id,
+                  policyVersionId: activePolicy.id,
+                  fieldName: f.fieldName,
+                  fieldLabel: f.fieldLabel,
+                  fieldType: f.fieldType,
+                  validationRules: JSON.parse(JSON.stringify(f.validationRules ?? {})),
+                  helpText: f.helpText ?? null,
+                  promptMessage: `Your complaint is active. Please provide "${f.fieldLabel}" to help the ${deptName} team resolve the issue.`,
+                  status: "PENDING",
+                },
+              })
+            );
+          }
+        }
       }
 
       const auditInputs = stageAudits.map((stage) => ({

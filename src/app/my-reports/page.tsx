@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { getDefaultHomeForRole, isStaffRole } from "@/lib/auth/roles";
 import {
   Search,
   MapPin,
@@ -35,6 +36,11 @@ import {
   OfficerInfoRequestCard,
   extractOfficerInfoRequest,
 } from "@/components/ui/OfficerInfoRequestCard";
+import { StatusNoteContent } from "@/components/ui/StatusNoteContent";
+import {
+  PolicyMissingInfoCard,
+  type MissingInfoRequestItem,
+} from "@/components/ui/PolicyMissingInfoCard";
 import { VoiceLoader } from "@/components/ui/VoiceLoader";
 import { useCatalog } from "@/lib/hooks/useCatalog";
 import { getClientAuthUser } from "@/lib/auth/client-auth";
@@ -76,6 +82,35 @@ interface ReportRecord {
   photoUrls: string[];
   policyReason?: string | null;
   needsManualReview?: boolean;
+  appliedPolicyVersionTag?: string | null;
+  policyApplications?: Array<{
+    id: string;
+    previousDepartmentId?: string | null;
+    newDepartmentId?: string | null;
+    previousSlaDueAt?: string | null;
+    newSlaDueAt?: string | null;
+    reason?: string | null;
+    createdAt: string;
+    policyVersion?: {
+      versionTag: string;
+      title: string;
+    } | null;
+  }>;
+  missingInfoRequests?: MissingInfoRequestItem[];
+  workOrders?: Array<{
+    id: string;
+    title: string;
+    departmentId: string;
+    status: string;
+    required: boolean;
+  }>;
+  repairVerifications?: Array<{
+    id: string;
+    afterPhotoUrl: string;
+    repairRemarks: string;
+    status: string;
+    createdAt: string;
+  }>;
   createdAt: string;
   statusUpdates: StatusUpdateItem[];
   auditLogs?: AuditLogItem[];
@@ -272,8 +307,8 @@ export default function MyReportsPage() {
         router.replace("/login");
         return;
       }
-      if (supaUser.role === "admin") {
-        router.replace("/dashboard");
+      if (isStaffRole(supaUser.role)) {
+        router.replace(getDefaultHomeForRole(supaUser.role));
         return;
       }
       setAuthChecked(true);
@@ -283,6 +318,28 @@ export default function MyReportsPage() {
     };
   }, [router]);
 
+  const refreshReports = async (preserveSelectedId?: string) => {
+    try {
+      const res = await fetch("/api/report", { cache: "no-store" });
+      const data = await res.json();
+      if (!res.ok || !data.success) return;
+      const loaded: ReportRecord[] = data.data || [];
+      setReports(loaded);
+      const targetId = preserveSelectedId ?? selectedReport?.id;
+      if (targetId) {
+        const matched = loaded.find(
+          (item) => item.id === targetId || item.trackingRef === targetId
+        );
+        if (matched) setSelectedReport(matched);
+      }
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new Event("civitas:reports-updated"));
+      }
+    } catch {
+      // Keep current state if background refresh fails
+    }
+  };
+
   useEffect(() => {
     if (!authChecked) return;
     let active = true;
@@ -291,7 +348,7 @@ export default function MyReportsPage() {
       setLoading(true);
       setError(null);
       try {
-        const res = await fetch("/api/report");
+        const res = await fetch("/api/report", { cache: "no-store" });
         const data = await res.json();
         if (!active) return;
         if (!res.ok || !data.success) {
@@ -705,6 +762,13 @@ export default function MyReportsPage() {
                             Info Requested
                           </span>
                         )}
+                        {(r.missingInfoRequests || []).some(
+                          (m) => m.status === "PENDING"
+                        ) && (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#F28A35]/15 text-[#9A4E10] border border-[#F28A35]/35">
+                            Action Needed
+                          </span>
+                        )}
                       </div>
                     </div>
 
@@ -856,6 +920,11 @@ export default function MyReportsPage() {
                       <span className="font-mono text-xs font-bold bg-white text-[#0F172A] border border-[#DCE3E1] px-2.5 py-0.5 rounded-lg">
                         {selectedReport.trackingRef}
                       </span>
+                      {selectedReport.appliedPolicyVersionTag && (
+                        <span className="font-mono text-[11px] font-semibold bg-[#EAF3FF] text-[#102B4E] border border-[#102B4E]/15 px-2 py-0.5 rounded-lg">
+                          Policy {selectedReport.appliedPolicyVersionTag}
+                        </span>
+                      )}
                       <span
                         className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-0.5 rounded-full border ${getStatusMeta(selectedReport.status).badge
                           }`}
@@ -976,6 +1045,107 @@ export default function MyReportsPage() {
                 </div>
               )}
 
+              {selectedReport.repairVerifications &&
+                selectedReport.repairVerifications.length > 0 && (
+                  <div className="space-y-2">
+                    <div className="text-xs font-bold uppercase tracking-wider text-[#087F83]">
+                      Officer Repair Photos ({selectedReport.repairVerifications.length})
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {selectedReport.repairVerifications.map((rv) => (
+                        <div
+                          key={rv.id}
+                          className="rounded-xl overflow-hidden border border-[#087F83]/25 bg-[#F5F8FC]"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setLightboxUrl(rv.afterPhotoUrl)}
+                            className="group relative w-full block cursor-zoom-in"
+                          >
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={rv.afterPhotoUrl}
+                              alt="Officer repair evidence"
+                              className="w-full h-32 object-cover group-hover:scale-105 transition-transform duration-200"
+                            />
+                            <span className="absolute top-2 right-2 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white/90 text-[#102B4E] border border-gray-200">
+                              {rv.status.replace(/_/g, " ")}
+                            </span>
+                          </button>
+                          <div className="p-2 text-[11px] text-[#475569]">
+                            {rv.repairRemarks}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+              <PolicyMissingInfoCard
+                key={`policy-missing-${selectedReport.id}`}
+                reportId={selectedReport.id}
+                trackingRef={selectedReport.trackingRef}
+                requests={selectedReport.missingInfoRequests || []}
+                onSubmitted={() => {
+                  void refreshReports(selectedReport.id);
+                }}
+              />
+
+              {selectedReport.workOrders && selectedReport.workOrders.length > 0 && (
+                <div className="rounded-2xl border border-[#087F83]/20 bg-[#F5F8FC] p-4 space-y-2">
+                  <div className="text-xs font-bold uppercase tracking-wider text-[#102B4E]">
+                    Departmental Progress
+                  </div>
+                  <div className="space-y-1.5">
+                    {selectedReport.workOrders.map((wo) => (
+                      <div
+                        key={wo.id}
+                        className="flex items-center justify-between gap-2 text-xs bg-white rounded-xl border border-gray-200 px-3 py-2"
+                      >
+                        <span className="font-medium text-[#102B4E]">
+                          {wo.title}{" "}
+                          <span className="text-gray-400">({wo.departmentId})</span>
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#EAF3FF] text-[#102B4E]">
+                          {wo.status.replace(/_/g, " ")}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {selectedReport.policyApplications &&
+                selectedReport.policyApplications.length > 0 && (
+                  <div className="rounded-2xl border border-[#102B4E]/15 bg-[#EAF3FF]/60 p-4 space-y-2">
+                    <div className="text-xs font-bold uppercase tracking-wider text-[#102B4E]">
+                      Policy Updates Applied
+                    </div>
+                    <div className="space-y-1.5">
+                      {selectedReport.policyApplications.map((app) => (
+                        <div
+                          key={app.id}
+                          className="text-xs text-[#102B4E] bg-white/80 rounded-xl border border-[#102B4E]/10 px-3 py-2 flex flex-wrap items-center justify-between gap-2"
+                        >
+                          <div>
+                            <span className="font-mono font-semibold mr-1.5">
+                              {app.policyVersion?.versionTag || "Policy"}
+                            </span>
+                            <span className="text-gray-700">
+                              {app.reason || app.policyVersion?.title || "Active policy applied"}
+                            </span>
+                          </div>
+                          {app.newSlaDueAt && (
+                            <span className="text-[11px] text-[#087F83] font-medium">
+                              SLA due: {formatDate(app.newSlaDueAt)}
+                            </span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
               <OfficerInfoRequestCard
                 key={selectedReport.id}
                 report={selectedReport}
@@ -1080,9 +1250,11 @@ export default function MyReportsPage() {
                           </span>
                         </div>
                         {upd.note && (
-                          <p className="text-xs text-[#4B5563] mt-0.5">
-                            {upd.note}
-                          </p>
+                          <StatusNoteContent
+                            note={upd.note}
+                            onImageClick={(url) => setLightboxUrl(url)}
+                            textClassName="text-xs text-[#4B5563] mt-0.5"
+                          />
                         )}
                       </div>
                     ))}

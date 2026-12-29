@@ -8,6 +8,7 @@ import {
   withSpan,
 } from "@/lib/observability/langfuse";
 import { serializeReportForOfficer } from "@/lib/privacy/identity";
+import { isStaffRole } from "@/lib/auth/roles";
 import { authErrorResponse, requireUser } from "@/lib/auth/session";
 import { getTalukas } from "@/lib/catalog/categories";
 import {
@@ -85,7 +86,7 @@ export async function POST(request: NextRequest) {
       });
       if (
         foundByRef &&
-        currentUser.role !== "admin" &&
+        !isStaffRole(currentUser.role) &&
         foundByRef.userId !== currentUser.id
       ) {
         await flushLangfuse();
@@ -102,7 +103,7 @@ export async function POST(request: NextRequest) {
 
     if (!report && (parsed.issueDescription || parsed.area)) {
       const where: Record<string, unknown> = {};
-      if (currentUser.role !== "admin") {
+      if (!isStaffRole(currentUser.role)) {
         where.userId = currentUser.id;
       }
       if (parsed.area) {

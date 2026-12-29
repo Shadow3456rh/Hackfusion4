@@ -7,11 +7,11 @@ import {
   SLA_HIGH_RISK_THRESHOLD,
 } from "@/lib/sla/predictor";
 import { scrubIdentityTextsAsync } from "@/lib/privacy/identity";
-import { authErrorResponse, requireRole } from "@/lib/auth/session";
+import { authErrorResponse, requireSuperAdmin } from "@/lib/auth/session";
 
 export async function GET(request: NextRequest) {
   try {
-    await requireRole("admin");
+    await requireSuperAdmin();
     const forceRefresh =
       request.nextUrl.searchParams.get("refresh") === "true";
 

@@ -155,6 +155,16 @@ export function OutboxPanel() {
   const [notifications, setNotifications] = useState<OutboxNotification[]>([]);
   const [webhookEvents, setWebhookEvents] = useState<OutboxWebhookEvent[]>([]);
   const [escalations, setEscalations] = useState<OutboxEscalation[]>([]);
+  const [securityEvents, setSecurityEvents] = useState<
+    Array<{
+      id: string;
+      eventType: string;
+      severity: string;
+      blockedAction: string | null;
+      sanitizedNote: string;
+      createdAt: string;
+    }>
+  >([]);
   const [departments, setDepartments] = useState<DepartmentOption[]>([]);
   const [expandedTechIds, setExpandedTechIds] = useState<Record<string, boolean>>({});
 
@@ -179,6 +189,12 @@ export function OutboxPanel() {
       if (deptRes.ok && deptJson.success && Array.isArray(deptJson.data)) {
         setDepartments(deptJson.data);
       }
+      fetch("/api/security/events?limit=25", { cache: "no-store" })
+        .then((r) => r.json())
+        .then((j) => {
+          if (j?.success && Array.isArray(j.data)) setSecurityEvents(j.data);
+        })
+        .catch(() => {});
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load system activity");
     } finally {
@@ -507,6 +523,33 @@ export function OutboxPanel() {
                 </div>
               );
             })}
+          </div>
+        </div>
+      )}
+
+      {securityEvents.length > 0 && (
+        <div className="bg-white rounded-2xl border border-gray-200 p-5 space-y-3">
+          <div className="flex items-center gap-2 text-sm font-bold text-[#102B4E]">
+            <ShieldAlert className="w-4 h-4 text-[#F28A35]" />
+            Sanitized Security Events ({securityEvents.length})
+          </div>
+          <div className="divide-y divide-gray-100 max-h-60 overflow-y-auto">
+            {securityEvents.map((ev) => (
+              <div key={ev.id} className="py-2 flex items-start justify-between gap-3 text-xs">
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono font-semibold text-[#102B4E]">{ev.eventType}</span>
+                    <span className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                      {ev.severity}
+                    </span>
+                  </div>
+                  <p className="text-gray-700">{ev.sanitizedNote}</p>
+                </div>
+                <span className="text-[11px] text-gray-400 whitespace-nowrap">
+                  {new Date(ev.createdAt).toLocaleString("en-IN", { dateStyle: "short", timeStyle: "short" })}
+                </span>
+              </div>
+            ))}
           </div>
         </div>
       )}

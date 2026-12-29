@@ -16,6 +16,7 @@ import {
   CheckCircle2,
   ClipboardList,
 } from "lucide-react";
+import { SimulatedClockControls } from "./SimulatedClockControls";
 
 interface DepartmentBottleneck {
   department_id: string;
@@ -450,6 +451,14 @@ export function SupervisorPanel({
 
   return (
     <div className="space-y-6">
+      {/* Local Simulated Clock Controls (Super Admin only) */}
+      <SimulatedClockControls
+        onChanged={() => {
+          void loadInsights(false);
+          onSweepComplete?.();
+        }}
+      />
+
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>

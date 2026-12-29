@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { updateSession } from "@/lib/supabase/middleware";
 import { resolveMiddlewareDecision } from "@/lib/auth/middleware-rules";
+import { normalizeAppRole, type AppRole } from "@/lib/auth/roles";
 
 function redirectWithCookies(
   url: URL,
@@ -18,10 +19,8 @@ export async function middleware(request: NextRequest) {
 
   // Refresh Supabase auth session via verified getUser() call
   const { response, user, supabase } = await updateSession(request);
-  const role: "citizen" | "admin" | null = user
-    ? user.app_metadata?.role === "admin"
-      ? "admin"
-      : "citizen"
+  const role: AppRole | null = user
+    ? normalizeAppRole(user.app_metadata?.role)
     : null;
 
   const phoneOnboardingEnabled =
