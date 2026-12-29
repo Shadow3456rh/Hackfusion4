@@ -7,6 +7,7 @@ import {
   INDIA_STATES_GEOJSON_URL,
   INDIA_WARD_CITY_BY_ID,
 } from "@/lib/map/india-boundaries";
+import { isRustCoreEnabled, rustPostText } from "@/lib/rust/client";
 
 const QuerySchema = z.object({
   type: z.enum(["states", "city"]).default("city"),
@@ -30,7 +31,21 @@ function setCache(key: string, raw: string) {
   boundaryCache.set(key, { raw, expiresAt: Date.now() + CACHE_TTL_MS });
 }
 
-async function fetchAllowlistedGeoJson(url: string): Promise<string> {
+async function fetchAllowlistedGeoJson(
+  cacheKey: string,
+  url: string
+): Promise<string> {
+  if (isRustCoreEnabled()) {
+    const rustRes = await rustPostText(
+      "/v1/boundaries/fetch",
+      { cacheKey, url },
+      { timeoutMs: 16_000 }
+    );
+    if (rustRes?.text && rustRes.text.trim().startsWith("{")) {
+      return rustRes.text;
+    }
+  }
+
   const res = await fetch(url, {
     method: "GET",
     signal: AbortSignal.timeout(15_000),
@@ -80,7 +95,10 @@ export async function GET(request: NextRequest) {
         });
       }
 
-      const raw = await fetchAllowlistedGeoJson(INDIA_STATES_GEOJSON_URL);
+      const raw = await fetchAllowlistedGeoJson(
+        cacheKey,
+        INDIA_STATES_GEOJSON_URL
+      );
       setCache(cacheKey, raw);
       return new NextResponse(raw, {
         status: 200,
@@ -134,7 +152,7 @@ export async function GET(request: NextRequest) {
     }
 
     if (!raw) {
-      raw = await fetchAllowlistedGeoJson(entry.url);
+      raw = await fetchAllowlistedGeoJson(cacheKey, entry.url);
     }
 
     setCache(cacheKey, raw);

@@ -13,9 +13,11 @@ import {
 import {
   BREACH_RISK_FORMULA_DOC,
   BREACH_RISK_UNVERIFIED_LABEL,
+  type BreachPredictionResult,
   predictBreachRisk,
   SLA_HIGH_RISK_THRESHOLD,
 } from "./predictor";
+import { isRustCoreEnabled, rustPostJson } from "@/lib/rust/client";
 import { dispatchLiveCitizenEmail } from "@/lib/notifications/citizenEmail";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -129,7 +131,8 @@ export async function runSlaMonitoringSweep(options?: {
   let skippedDuplicateEscalations = 0;
   let chronicRecurrences = 0;
 
-  for (const report of openReports) {
+  // Pre-compute predictions in batch via parallel Rust sidecar when enabled
+  const preparedInputs = openReports.map((report) => {
     const benchmark = matchBenchmark(
       benchmarks,
       report.categoryId,
@@ -140,25 +143,77 @@ export async function runSlaMonitoringSweep(options?: {
     const deptBacklog = report.departmentId
       ? backlogByDept.get(report.departmentId) ?? 0
       : 0;
-
     const locKey = (report.locationText || "").split(",")[0].trim().toLowerCase();
     const catKey = report.categoryId || report.category;
     const recurrenceCount = locKey
       ? localityCounts.get(`${catKey}::${locKey}`) ?? 0
       : 0;
     const isChronic = recurrenceCount >= 3;
+    return { report, benchmark, slaDays, deptBacklog, locKey, recurrenceCount, isChronic };
+  });
+
+  const predictionsByReportId = new Map<string, BreachPredictionResult>();
+  if (preparedInputs.length > 0 && isRustCoreEnabled()) {
+    const threshold = Number.isFinite(SLA_HIGH_RISK_THRESHOLD)
+      ? SLA_HIGH_RISK_THRESHOLD
+      : 0.7;
+    const rustBatch = await rustPostJson<
+      {
+        nowMs: number;
+        highRiskThreshold: number;
+        items: Array<{
+          reportId: string;
+          status: string;
+          createdAtMs: number;
+          slaDueAtMs: number | null;
+          slaDays: number;
+          disputeCount: number;
+          departmentBacklogCount: number;
+          p90ResolutionDays: number | null;
+          medianResolutionDays: number | null;
+          benchmarkKey: string | null;
+        }>;
+      },
+      { results: Array<BreachPredictionResult & { reportId: string }> }
+    >("/v1/sla/batch-predict", {
+      nowMs: now.getTime(),
+      highRiskThreshold: threshold,
+      items: preparedInputs.map(({ report, benchmark, slaDays, deptBacklog }) => ({
+        reportId: report.id,
+        status: report.status,
+        createdAtMs: report.createdAt.getTime(),
+        slaDueAtMs: report.slaDueAt ? report.slaDueAt.getTime() : null,
+        slaDays,
+        disputeCount: report.disputeCount,
+        departmentBacklogCount: deptBacklog,
+        p90ResolutionDays: benchmark?.p90_resolution_days ?? null,
+        medianResolutionDays: benchmark?.median_resolution_days ?? null,
+        benchmarkKey: benchmark?.benchmarkKey ?? null,
+      })),
+    });
+
+    if (rustBatch?.results?.length === preparedInputs.length) {
+      for (const r of rustBatch.results) {
+        predictionsByReportId.set(r.reportId, r);
+      }
+    }
+  }
+
+  for (const { report, benchmark, slaDays, deptBacklog, locKey, recurrenceCount, isChronic } of preparedInputs) {
     if (isChronic) chronicRecurrences += 1;
 
-    const prediction = predictBreachRisk({
-      status: report.status,
-      createdAt: report.createdAt,
-      slaDueAt: report.slaDueAt,
-      slaDays,
-      disputeCount: report.disputeCount,
-      departmentBacklogCount: deptBacklog,
-      benchmark,
-      now,
-    });
+    const prediction =
+      predictionsByReportId.get(report.id) ??
+      predictBreachRisk({
+        status: report.status,
+        createdAt: report.createdAt,
+        slaDueAt: report.slaDueAt,
+        slaDays,
+        disputeCount: report.disputeCount,
+        departmentBacklogCount: deptBacklog,
+        benchmark,
+        now,
+      });
 
     await prisma.report.update({
       where: { id: report.id },

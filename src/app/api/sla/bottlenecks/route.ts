@@ -6,7 +6,7 @@ import {
   BREACH_RISK_UNVERIFIED_LABEL,
   SLA_HIGH_RISK_THRESHOLD,
 } from "@/lib/sla/predictor";
-import { scrubIdentityFromText } from "@/lib/privacy/identity";
+import { scrubIdentityTextsAsync } from "@/lib/privacy/identity";
 import { authErrorResponse, requireRole } from "@/lib/auth/session";
 
 export async function GET(request: NextRequest) {
@@ -216,32 +216,40 @@ export async function GET(request: NextRequest) {
           b.openBacklogCount - a.openBacklogCount
       );
 
-    const serializedEscalations = pendingEscalations.map((e) => {
-      const hidden = Boolean(e.report?.identityHidden);
-      return {
-        id: e.id,
-        reportId: e.reportId,
-        trackingRef: e.trackingRef,
-        level: e.level,
-        status: e.status,
-        severity: e.severity,
-        departmentId: e.departmentId,
-        mockWebhookId: e.mockWebhookId,
-        actor: e.actor,
-        reason: hidden
-          ? scrubIdentityFromText(e.reason, e.report?.citizenIdentity) || e.reason
-          : e.reason,
-        createdAt: e.createdAt,
-        category: e.report?.category ?? null,
-        reportStatus: e.report?.status ?? null,
-        slaDueAt: e.report?.slaDueAt ?? null,
-        breachRisk: e.report?.breachRiskScore ?? null,
-        breachRiskBand: e.report?.breachRisk ?? null,
-        breachRiskLabel: BREACH_RISK_UNVERIFIED_LABEL,
-        chronicRecurrence: e.report?.chronicRecurrence ?? false,
-        identityHidden: hidden,
-      };
-    });
+    const serializedEscalations = await Promise.all(
+      pendingEscalations.map(async (e) => {
+        const hidden = Boolean(e.report?.identityHidden);
+        const reason = hidden
+          ? (
+              await scrubIdentityTextsAsync(
+                [e.reason],
+                e.report?.citizenIdentity
+              )
+            )[0] || e.reason
+          : e.reason;
+        return {
+          id: e.id,
+          reportId: e.reportId,
+          trackingRef: e.trackingRef,
+          level: e.level,
+          status: e.status,
+          severity: e.severity,
+          departmentId: e.departmentId,
+          mockWebhookId: e.mockWebhookId,
+          actor: e.actor,
+          reason,
+          createdAt: e.createdAt,
+          category: e.report?.category ?? null,
+          reportStatus: e.report?.status ?? null,
+          slaDueAt: e.report?.slaDueAt ?? null,
+          breachRisk: e.report?.breachRiskScore ?? null,
+          breachRiskBand: e.report?.breachRisk ?? null,
+          breachRiskLabel: BREACH_RISK_UNVERIFIED_LABEL,
+          chronicRecurrence: e.report?.chronicRecurrence ?? false,
+          identityHidden: hidden,
+        };
+      })
+    );
 
     return NextResponse.json({
       success: true,

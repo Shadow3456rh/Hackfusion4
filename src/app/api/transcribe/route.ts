@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { checkRateLimit } from "@/lib/utils/rateLimit";
+import { checkRateLimitAsync } from "@/lib/utils/rateLimit";
 import { authErrorResponse, requireUser } from "@/lib/auth/session";
 import {
   flushLangfuse,
@@ -16,7 +16,7 @@ export async function POST(request: NextRequest) {
   try {
     const currentUser = await requireUser();
     const ip = request.headers.get("x-forwarded-for") || "local";
-    const rl = checkRateLimit(`transcribe:${currentUser.id}:${ip}`, 40, 60_000);
+    const rl = await checkRateLimitAsync(`transcribe:${currentUser.id}:${ip}`, 40, 60_000);
     if (!rl.allowed) {
       return NextResponse.json(
         { success: false, error: "Too many transcription requests. Please wait a moment." },

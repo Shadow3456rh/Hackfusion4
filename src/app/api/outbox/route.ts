@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
-import { scrubIdentityFromText } from "@/lib/privacy/identity";
+import { scrubIdentityTextsAsync } from "@/lib/privacy/identity";
 import { authErrorResponse, requireRole } from "@/lib/auth/session";
 
 function safeParseJson(raw: string | null): unknown {
@@ -72,31 +72,39 @@ export async function GET(request: NextRequest) {
       }),
     ]);
 
-    const serializedNotifications = notifications.map((n) => {
-      const hidden = Boolean(n.identityMasked || n.report?.identityHidden);
-      const rawIdentity = n.report?.citizenIdentity ?? null;
-      return {
-        id: n.id,
-        reportId: n.reportId,
-        trackingRef: n.trackingRef,
-        channel: n.channel,
-        recipient: hidden
-          ? `protected-citizen+${n.trackingRef.toLowerCase()}@mock.civitas.local`
-          : n.recipient,
-        subject: hidden
-          ? scrubIdentityFromText(n.subject, rawIdentity)
-          : n.subject,
-        body: hidden ? scrubIdentityFromText(n.body, rawIdentity) : n.body,
-        status: n.status,
-        identityMasked: hidden,
-        isRealContact: n.isRealContact,
-        createdAt: n.createdAt,
-        sentAt: n.sentAt,
-        category: n.report?.category ?? null,
-        departmentId: n.report?.departmentId ?? null,
-        reportStatus: n.report?.status ?? null,
-      };
-    });
+    const serializedNotifications = await Promise.all(
+      notifications.map(async (n) => {
+        const hidden = Boolean(n.identityMasked || n.report?.identityHidden);
+        const rawIdentity = n.report?.citizenIdentity ?? null;
+        let subject: string | null = n.subject;
+        let body: string | null = n.body;
+        if (hidden) {
+          [subject, body] = await scrubIdentityTextsAsync(
+            [n.subject, n.body],
+            rawIdentity
+          );
+        }
+        return {
+          id: n.id,
+          reportId: n.reportId,
+          trackingRef: n.trackingRef,
+          channel: n.channel,
+          recipient: hidden
+            ? `protected-citizen+${n.trackingRef.toLowerCase()}@mock.civitas.local`
+            : n.recipient,
+          subject,
+          body,
+          status: n.status,
+          identityMasked: hidden,
+          isRealContact: n.isRealContact,
+          createdAt: n.createdAt,
+          sentAt: n.sentAt,
+          category: n.report?.category ?? null,
+          departmentId: n.report?.departmentId ?? null,
+          reportStatus: n.report?.status ?? null,
+        };
+      })
+    );
 
     const serializedWebhooks = webhookEvents.map((w) => ({
       id: w.id,

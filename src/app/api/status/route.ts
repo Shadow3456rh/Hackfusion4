@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 import { parseStatusQuery, generateStatusResponse } from "@/lib/ai/status";
-import { checkRateLimit } from "@/lib/utils/rateLimit";
+import { checkRateLimitAsync } from "@/lib/utils/rateLimit";
 import {
   flushLangfuse,
   startGrievanceTrace,
@@ -14,7 +14,7 @@ export async function POST(request: NextRequest) {
   try {
     const currentUser = await requireUser();
     const ip = request.headers.get("x-forwarded-for") || "local";
-    const rl = checkRateLimit(`status:${currentUser.id}:${ip}`, 30, 60_000);
+    const rl = await checkRateLimitAsync(`status:${currentUser.id}:${ip}`, 30, 60_000);
     if (!rl.allowed) {
       return NextResponse.json(
         { success: false, error: "Too many requests. Please wait a moment." },

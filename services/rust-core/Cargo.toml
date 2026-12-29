@@ -1,0 +1,38 @@
+[package]
+name = "civitas-rust-core"
+version = "0.1.0"
+edition = "2021"
+description = "Internal security & performance sidecar for Civitas Lens"
+
+[lib]
+name = "civitas_rust_core"
+path = "src/lib.rs"
+
+[[bin]]
+name = "civitas-rust-core"
+path = "src/main.rs"
+
+[dependencies]
+axum = "0.8"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "time"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tower-http = { version = "0.6", features = ["limit", "trace"] }
+subtle = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
+sha2 = "0.10"
+hex = "0.4"
+base64 = "0.22"
+aho-corasick = "1"
+regex = "1"
+dashmap = "6"
+rayon = "1"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip"] }
+lru = "0.12"
+parking_lot = "0.12"
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"

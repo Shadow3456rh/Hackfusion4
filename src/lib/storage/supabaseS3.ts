@@ -2,6 +2,11 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import {
+  RustValidationError,
+  isRustCoreEnabled,
+  rustPostBinary,
+} from "@/lib/rust/client";
 
 export const MAX_IMAGE_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
 
@@ -255,6 +260,38 @@ function getOrCreateS3Client(config: SupabaseS3Config): S3Client {
 }
 
 let warnedLocalFallback = false;
+let warnedRustMediaFallback = false;
+
+async function sanitizeImageViaRust(
+  buffer: Buffer,
+  declaredMime: AllowedImageMimeType,
+  env: Record<string, string | undefined>
+): Promise<{ buffer: Buffer; contentType: AllowedImageMimeType } | null> {
+  if (!isRustCoreEnabled(env)) return null;
+
+  try {
+    const res = await rustPostBinary(
+      "/v1/media/sanitize",
+      buffer,
+      { "x-declared-mime": declaredMime },
+      { env, timeoutMs: 10_000 }
+    );
+    if (!res) return null;
+
+    const mimeHeader = res.headers.get("x-sanitized-mime") as AllowedImageMimeType | null;
+    const contentType =
+      mimeHeader && (ALLOWED_IMAGE_MIME_TYPES as readonly string[]).includes(mimeHeader)
+        ? mimeHeader
+        : declaredMime;
+
+    return { buffer: res.buffer, contentType };
+  } catch (err) {
+    if (err instanceof RustValidationError) {
+      throw new ImageValidationError(err.message);
+    }
+    throw err;
+  }
+}
 
 /**
  * Validates an uploaded image buffer and stores it in Supabase S3 when configured,
@@ -294,7 +331,27 @@ export async function uploadEvidenceImage(params: {
     );
   }
 
-  const extension = EXTENSION_BY_MIME[detectedMime];
+  let bufferToUpload = buffer;
+  let finalMime: AllowedImageMimeType = detectedMime;
+
+  if (isRustCoreEnabled(env)) {
+    const sanitized = await sanitizeImageViaRust(buffer, detectedMime, env);
+    if (sanitized) {
+      bufferToUpload = sanitized.buffer;
+      finalMime = sanitized.contentType;
+    } else if (cleanEnvVal(env.RUST_MEDIA_REQUIRED) === "true") {
+      throw new ImageValidationError("Image security scanner unavailable.");
+    } else if (!warnedRustMediaFallback) {
+      warnedRustMediaFallback = true;
+      console.warn(
+        "[Upload] rust-core media sanitizer unavailable; falling back to magic-byte validated buffer."
+      );
+    }
+  } else if (cleanEnvVal(env.RUST_MEDIA_REQUIRED) === "true") {
+    throw new ImageValidationError("Image security scanner unavailable.");
+  }
+
+  const extension = EXTENSION_BY_MIME[finalMime];
   const key = buildEvidenceObjectKey({ userId, extension });
   const config = resolveSupabaseS3Config(env);
 
@@ -305,8 +362,8 @@ export async function uploadEvidenceImage(params: {
         new PutObjectCommand({
           Bucket: config.bucket,
           Key: key,
-          Body: buffer,
-          ContentType: detectedMime,
+          Body: bufferToUpload,
+          ContentType: finalMime,
           CacheControl: "public, max-age=31536000, immutable",
         })
       );
@@ -323,8 +380,8 @@ export async function uploadEvidenceImage(params: {
       key,
       bucket: config.bucket,
       storage: "supabase-s3",
-      contentType: detectedMime,
-      size: buffer.length,
+      contentType: finalMime,
+      size: bufferToUpload.length,
     };
   }
 
@@ -344,14 +401,14 @@ export async function uploadEvidenceImage(params: {
   const uploadsDir = join(process.cwd(), "public", "uploads");
   await mkdir(uploadsDir, { recursive: true });
   const localFilename = `${Date.now()}-${randomBytes(4).toString("hex")}.${extension}`;
-  await writeFile(join(uploadsDir, localFilename), buffer);
+  await writeFile(join(uploadsDir, localFilename), bufferToUpload);
 
   return {
     url: `/uploads/${localFilename}`,
     key: localFilename,
     bucket: "local",
     storage: "local",
-    contentType: detectedMime,
-    size: buffer.length,
+    contentType: finalMime,
+    size: bufferToUpload.length,
   };
 }

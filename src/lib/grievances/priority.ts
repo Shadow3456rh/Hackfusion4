@@ -1,3 +1,5 @@
+import { isRustCoreEnabled, rustPostJson } from "@/lib/rust/client";
+
 export const PRIORITY_FORMULA_TOOLTIP =
   "Priority Score = (severity × 10) × urgency (1.0–2.2) × affected-population factor (1.0–2.0 from public/hazard scope). Report count is never multiplied in and acts strictly as a tiebreaker.";
 
@@ -135,4 +137,31 @@ export function compareIncidentPriority(
     return pb.score - pa.score;
   }
   return pb.tiebreakerReportCount - pa.tiebreakerReportCount;
+}
+
+/**
+ * Batch priority scorer backed by parallel Rust execution (`rayon`) when enabled,
+ * falling back seamlessly to `computeIncidentPriority`.
+ */
+export async function computeIncidentPrioritiesAsync(
+  incidents: Array<PriorityIncidentInput & { id?: string }>,
+  env?: Record<string, string | undefined>
+): Promise<IncidentPriorityResult[]> {
+  if (incidents.length === 0) return [];
+
+  if (isRustCoreEnabled(env)) {
+    const res = await rustPostJson<
+      { incidents: Array<PriorityIncidentInput & { id?: string }> },
+      { results: IncidentPriorityResult[] }
+    >(
+      "/v1/priority/batch-score",
+      { incidents },
+      { env }
+    );
+    if (res?.results?.length === incidents.length) {
+      return res.results;
+    }
+  }
+
+  return incidents.map((inc) => computeIncidentPriority(inc));
 }

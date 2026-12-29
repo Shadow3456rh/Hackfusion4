@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authErrorResponse, requireUser } from "@/lib/auth/session";
+import { checkRateLimitAsync } from "@/lib/utils/rateLimit";
 import {
   ImageValidationError,
   MAX_IMAGE_UPLOAD_BYTES,
@@ -11,6 +12,14 @@ import {
 export async function POST(request: NextRequest) {
   try {
     const user = await requireUser();
+    const ip = request.headers.get("x-forwarded-for") || "local";
+    const rl = await checkRateLimitAsync(`upload:${user.id}:${ip}`, 60, 60_000);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { success: false, error: "Too many upload requests. Please wait a moment." },
+        { status: 429 }
+      );
+    }
     const formData = await request.formData();
     const file = formData.get("file");
 

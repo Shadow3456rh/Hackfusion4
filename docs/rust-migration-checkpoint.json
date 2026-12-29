@@ -1,0 +1,178 @@
+{
+  "checkpointVersion": "1.0.0",
+  "generatedAt": "2026-12-29T17:30:00Z",
+  "project": "civitas-lens",
+  "gitBranch": "main",
+  "baseCommit": "80094cd",
+  "status": "completed_and_verified",
+  "architecture": "internal-rust-sidecar-with-ts-fallback",
+  "rustService": {
+    "name": "civitas-rust-core",
+    "path": "services/rust-core",
+    "internalPort": 4100,
+    "hostPortExposed": false,
+    "runtimeUser": "rustcore (uid 1001, non-root)",
+    "dockerImage": "hackfusion4-rust-core:latest",
+    "dockerImageSize": "172MB",
+    "authMechanism": "SHA-256 fixed-digest subtle::ConstantTimeEq Bearer token (fails closed HTTP 503 when secret unset)"
+  },
+  "phases": [
+    {
+      "id": 1,
+      "name": "Rust Sidecar Foundation & TS Client",
+      "status": "completed",
+      "rustEndpoints": ["GET /healthz"],
+      "tsIntegrationFiles": ["src/lib/rust/client.ts"]
+    },
+    {
+      "id": 2,
+      "name": "Hardened Evidence Image Sanitizer",
+      "status": "completed",
+      "rustEndpoints": ["POST /v1/media/sanitize"],
+      "tsIntegrationFiles": ["src/lib/storage/supabaseS3.ts", "src/app/api/upload/route.ts"]
+    },
+    {
+      "id": 3,
+      "name": "ReDoS-Proof PII Redaction Engine",
+      "status": "completed",
+      "rustEndpoints": ["POST /v1/privacy/scrub"],
+      "tsIntegrationFiles": [
+        "src/lib/privacy/identity.ts",
+        "src/app/api/officer/queue/route.ts",
+        "src/app/api/outbox/route.ts",
+        "src/app/api/sla/bottlenecks/route.ts"
+      ]
+    },
+    {
+      "id": 4,
+      "name": "Bounded Shared Rate Limiter",
+      "status": "completed",
+      "rustEndpoints": ["POST /v1/ratelimit/check"],
+      "tsIntegrationFiles": [
+        "src/lib/utils/rateLimit.ts",
+        "src/app/api/extract/route.ts",
+        "src/app/api/followup/route.ts",
+        "src/app/api/status/route.ts",
+        "src/app/api/transcribe/route.ts",
+        "src/app/api/upload/route.ts"
+      ]
+    },
+    {
+      "id": 5,
+      "name": "Vectorized Clustering, SLA & Priority Batch Engine",
+      "status": "completed",
+      "rustEndpoints": [
+        "POST /v1/geo/cluster-match",
+        "POST /v1/sla/batch-predict",
+        "POST /v1/priority/batch-score"
+      ],
+      "tsIntegrationFiles": [
+        "src/lib/geo/cluster.ts",
+        "src/lib/sla/cron-runner.ts",
+        "src/lib/grievances/priority.ts"
+      ]
+    },
+    {
+      "id": 6,
+      "name": "Allowlisted GeoJSON Boundary Proxy Cache",
+      "status": "completed",
+      "rustEndpoints": ["POST /v1/boundaries/fetch"],
+      "tsIntegrationFiles": ["src/app/api/boundaries/route.ts"]
+    }
+  ],
+  "filesCreated": [
+    "services/rust-core/Cargo.toml",
+    "services/rust-core/Cargo.lock",
+    "services/rust-core/Dockerfile",
+    "services/rust-core/src/lib.rs",
+    "services/rust-core/src/main.rs",
+    "services/rust-core/src/auth.rs",
+    "services/rust-core/src/math.rs",
+    "services/rust-core/src/media.rs",
+    "services/rust-core/src/privacy.rs",
+    "services/rust-core/src/ratelimit.rs",
+    "services/rust-core/src/geo.rs",
+    "services/rust-core/src/sla.rs",
+    "services/rust-core/src/priority.rs",
+    "services/rust-core/src/boundaries.rs",
+    "src/lib/rust/client.ts",
+    "tests/rust-parity.test.ts",
+    "docs/rust-migration-report.md",
+    "docs/rust-migration-checkpoint.json"
+  ],
+  "filesModified": [
+    ".dockerignore",
+    ".env.example",
+    ".gitignore",
+    "docker-compose.yml",
+    "docker-compose.dev.yml",
+    "src/lib/storage/supabaseS3.ts",
+    "src/lib/privacy/identity.ts",
+    "src/lib/utils/rateLimit.ts",
+    "src/lib/geo/cluster.ts",
+    "src/lib/sla/cron-runner.ts",
+    "src/lib/grievances/priority.ts",
+    "src/app/api/boundaries/route.ts",
+    "src/app/api/extract/route.ts",
+    "src/app/api/followup/route.ts",
+    "src/app/api/status/route.ts",
+    "src/app/api/transcribe/route.ts",
+    "src/app/api/upload/route.ts",
+    "src/app/api/officer/queue/route.ts",
+    "src/app/api/outbox/route.ts",
+    "src/app/api/sla/bottlenecks/route.ts"
+  ],
+  "environmentVariables": [
+    { "name": "RUST_CORE_ENABLED", "default": "false", "secret": false },
+    { "name": "RUST_CORE_URL", "default": "http://rust-core:4100", "secret": false },
+    { "name": "RUST_CORE_TIMEOUT_MS", "default": "3000", "secret": false },
+    { "name": "RUST_INTERNAL_SECRET", "default": "", "secret": true },
+    { "name": "RUST_MEDIA_REQUIRED", "default": "false", "secret": false }
+  ],
+  "fixesAppliedDuringVerification": [
+    {
+      "file": "services/rust-core/src/ratelimit.rs",
+      "issue": "DashMap read lock held inside `if let` while calling `remove()` on same shard during eviction",
+      "resolution": "Dropped iterator binding before calling `self.entries.remove(&k)`; verified by `enforces_hard_capacity_bound` unit test"
+    },
+    {
+      "file": "src/lib/sla/cron-runner.ts",
+      "issue": "`locKey` and `recurrenceCount` not forwarded through `preparedInputs`",
+      "resolution": "Included both fields in `preparedInputs` and destructured in loop"
+    }
+  ],
+  "verification": {
+    "cargoTest": { "status": "pass", "passed": 16, "failed": 0 },
+    "cargoClippy": { "status": "pass", "flags": "--all-targets -- -D warnings" },
+    "cargoAudit": { "status": "skipped", "reason": "cargo-audit not installed" },
+    "tsc": { "status": "pass", "errors": 0 },
+    "lint": { "status": "pass", "warnings": 0, "errors": 0 },
+    "rustParityTest": { "status": "pass", "target": "http://rust-core:4100" },
+    "regressionSuites": {
+      "rustDisabled": {
+        "geo-cluster": "pass",
+        "priority-and-labels": "pass",
+        "supabase-s3": "pass",
+        "auth-validation": "pass",
+        "auth-callback": "pass",
+        "policy": "env-blocked (remote Supabase pooler unreachable)",
+        "auth-phone": "env-blocked (Node 20 missing native WebSocket in @supabase/realtime-js; middleware redirect assertions passed)"
+      },
+      "rustEnabled": {
+        "geo-cluster": "pass",
+        "priority-and-labels": "pass",
+        "supabase-s3": "pass"
+      }
+    },
+    "dockerLiveHealth": {
+      "rustCore": "healthy (4100/tcp internal only)",
+      "civitasLens": "running (HTTP 200 on http://localhost:3000)"
+    }
+  },
+  "rollback": {
+    "instantToggle": "Set RUST_CORE_ENABLED=false and RUST_MEDIA_REQUIRED=false, then restart civitas-lens",
+    "requiresDbMigration": false,
+    "requiresAuthChange": false,
+    "baseCommit": "80094cd"
+  }
+}

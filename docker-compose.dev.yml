@@ -1,0 +1,68 @@
+services:
+  rust-core:
+    build:
+      context: ./services/rust-core
+      dockerfile: Dockerfile
+    environment:
+      - RUST_CORE_PORT=4100
+      - RUST_INTERNAL_SECRET=${RUST_INTERNAL_SECRET:-dev-rust-internal-secret-change-in-prod}
+      - RUST_LOG=info
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:4100/healthz || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  civitas-lens:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    ports:
+      - "3001:3000"
+    env_file:
+      - path: .env.example
+        required: true
+      - path: .env
+        required: false
+      - path: .env.local
+        required: false
+    environment:
+      - NODE_ENV=development
+      - HOSTNAME=0.0.0.0
+      - PORT=3000
+      - WATCHPACK_POLLING=true
+      - CHOKIDAR_USEPOLLING=true
+      - RUST_CORE_ENABLED=true
+      - RUST_CORE_URL=http://rust-core:4100
+      - RUST_INTERNAL_SECRET=${RUST_INTERNAL_SECRET:-dev-rust-internal-secret-change-in-prod}
+    volumes:
+      - .:/app
+      - /app/node_modules
+      - /app/.next
+      - civitas-uploads:/app/public/uploads
+    depends_on:
+      rust-core:
+        condition: service_healthy
+    restart: unless-stopped
+
+  db:
+    image: pgvector/pgvector:pg16
+    profiles: ["local-db"]
+    environment:
+      POSTGRES_USER: civitas
+      POSTGRES_PASSWORD: civitas_local
+      POSTGRES_DB: civitas_lens
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U civitas -d civitas_lens"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:
+  civitas-uploads:

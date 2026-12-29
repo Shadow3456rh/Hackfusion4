@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db/prisma";
+import { isRustCoreEnabled, rustPostJson } from "@/lib/rust/client";
 
 export interface RawIdentityInput {
   name?: string | null;
@@ -341,5 +342,193 @@ export async function getRestrictedRawCitizenIdentity(
     });
 
     return identity;
+  });
+}
+
+interface RustScrubBatchRequest {
+  items: Array<{
+    id: string;
+    texts: Array<string | null>;
+    identity?: RawIdentityInput | null;
+  }>;
+  scrubIncidentalPii?: boolean;
+}
+
+interface RustScrubBatchResponse {
+  items: Array<{
+    id: string;
+    texts: Array<string | null>;
+    maskedIdentity: MaskedIdentity;
+  }>;
+}
+
+/**
+ * ReDoS-proof batch PII scrubber backed by Rust (`aho-corasick` + linear-time `regex`),
+ * falling back seamlessly to `scrubIdentityFromText` when rust-core is disabled or unreachable.
+ */
+export async function scrubIdentityTextsAsync(
+  texts: Array<string | null | undefined>,
+  identity?: RawIdentityInput | null,
+  options?: {
+    scrubIncidentalPii?: boolean;
+    env?: Record<string, string | undefined>;
+  }
+): Promise<Array<string | null>> {
+  const normalized = texts.map((t) => (t == null ? null : String(t)));
+  if (isRustCoreEnabled(options?.env)) {
+    const res = await rustPostJson<RustScrubBatchRequest, RustScrubBatchResponse>(
+      "/v1/privacy/scrub",
+      {
+        items: [{ id: "batch-0", texts: normalized, identity: identity ?? null }],
+        scrubIncidentalPii: Boolean(options?.scrubIncidentalPii),
+      },
+      { env: options?.env }
+    );
+    if (res?.items?.[0]?.texts?.length === normalized.length) {
+      return res.items[0].texts;
+    }
+  }
+  return normalized.map((t) => scrubIdentityFromText(t, identity));
+}
+
+/**
+ * Batch officer serializer that sends all `identityHidden` reports' text fields to
+ * `rust-core` in a single IPC call, falling back cleanly to `serializeReportForOfficer`.
+ */
+export async function serializeReportsForOfficerAsync<
+  T extends OfficerSerializableReport,
+>(
+  reports: T[],
+  options?: {
+    scrubIncidentalPii?: boolean;
+    env?: Record<string, string | undefined>;
+  }
+): Promise<Array<Omit<T, "citizenIdentity"> & { citizenIdentity?: MaskedIdentity }>> {
+  const hiddenIndices: number[] = [];
+  for (let i = 0; i < reports.length; i++) {
+    if (reports[i].identityHidden) hiddenIndices.push(i);
+  }
+
+  if (hiddenIndices.length === 0 || !isRustCoreEnabled(options?.env)) {
+    return reports.map((r) => serializeReportForOfficer(r));
+  }
+
+  const batchItems: RustScrubBatchRequest["items"] = hiddenIndices.map((idx) => {
+    const r = reports[idx];
+    const texts: Array<string | null> = [
+      r.originalText ?? null,
+      r.translatedText ?? null,
+      r.structuredDescription ?? null,
+      r.structuredDescriptionHi ?? null,
+      r.structuredDescriptionMr ?? null,
+      r.citizenVoiceSummary ?? null,
+      r.summary ?? null,
+      r.locationText ?? null,
+      r.address ?? null,
+      r.urgencyReason ?? null,
+      r.toneRewriteNote ?? null,
+      r.imageAnalysis ?? null,
+    ];
+    if (Array.isArray(r.statusUpdates)) {
+      for (const su of r.statusUpdates) texts.push(su.note ?? null);
+    }
+    if (Array.isArray(r.auditLogs)) {
+      for (const al of r.auditLogs) {
+        texts.push(al.reasoning ?? null);
+        texts.push(al.metadata ?? null);
+      }
+    }
+    if (Array.isArray(r.notifications)) {
+      for (const n of r.notifications) texts.push(n.body ?? null);
+    }
+    return {
+      id: String(idx),
+      texts,
+      identity: r.citizenIdentity ?? null,
+    };
+  });
+
+  const res = await rustPostJson<RustScrubBatchRequest, RustScrubBatchResponse>(
+    "/v1/privacy/scrub",
+    {
+      items: batchItems,
+      scrubIncidentalPii: Boolean(options?.scrubIncidentalPii),
+    },
+    { env: options?.env }
+  );
+
+  if (!res || res.items.length !== batchItems.length) {
+    return reports.map((r) => serializeReportForOfficer(r));
+  }
+
+  const byIndex = new Map<number, RustScrubBatchResponse["items"][number]>();
+  for (const item of res.items) {
+    byIndex.set(Number(item.id), item);
+  }
+
+  return reports.map((report, idx) => {
+    if (!report.identityHidden) {
+      const { citizenIdentity: _drop, ...rest } = report;
+      void _drop;
+      return rest as Omit<T, "citizenIdentity"> & { citizenIdentity?: MaskedIdentity };
+    }
+
+    const scrubbedItem = byIndex.get(idx);
+    if (!scrubbedItem) {
+      return serializeReportForOfficer(report);
+    }
+
+    const { citizenIdentity: _drop, ...rest } = report;
+    void _drop;
+    const t = scrubbedItem.texts;
+    let cursor = 12;
+
+    const scrubbed: Record<string, unknown> = {
+      ...rest,
+      originalText: t[0] || report.originalText,
+      translatedText: t[1],
+      structuredDescription: t[2] || report.structuredDescription,
+      structuredDescriptionHi: t[3],
+      structuredDescriptionMr: t[4],
+      citizenVoiceSummary: t[5],
+      summary: t[6],
+      locationText: t[7],
+      address: t[8],
+      urgencyReason: t[9],
+      toneRewriteNote: t[10],
+      imageAnalysis: t[11],
+      citizenIdentity: scrubbedItem.maskedIdentity,
+    };
+
+    if (Array.isArray(report.statusUpdates)) {
+      scrubbed.statusUpdates = report.statusUpdates.map((su) => ({
+        ...su,
+        note: t[cursor++],
+      }));
+    }
+
+    if (Array.isArray(report.auditLogs)) {
+      scrubbed.auditLogs = report.auditLogs.map((al) => {
+        const reasoning = t[cursor++];
+        const metadata = t[cursor++];
+        return {
+          ...al,
+          reasoning: reasoning || al.reasoning,
+          metadata,
+        };
+      });
+    }
+
+    if (Array.isArray(report.notifications)) {
+      scrubbed.notifications = report.notifications.map((n) => ({
+        ...n,
+        recipient: scrubbedItem.maskedIdentity.email || "[REDACTED_EMAIL]",
+        body: t[cursor++] || n.body,
+      }));
+    }
+
+    return scrubbed as Omit<T, "citizenIdentity"> & {
+      citizenIdentity?: MaskedIdentity;
+    };
   });
 }

@@ -6,7 +6,7 @@ import {
   BREACH_RISK_UNVERIFIED_LABEL,
 } from "@/lib/sla/predictor";
 import { buildLangfuseTraceUrl } from "@/lib/observability/langfuse";
-import { serializeReportForOfficer } from "@/lib/privacy/identity";
+import { serializeReportsForOfficerAsync } from "@/lib/privacy/identity";
 import { parseStoredImageAnalysis } from "@/lib/ai/image-analysis";
 import { authErrorResponse, requireRole } from "@/lib/auth/session";
 
@@ -64,13 +64,17 @@ export async function GET(request: NextRequest) {
       },
     });
 
-    const data = reports.map((r) => {
-      const safe = serializeReportForOfficer({
+    const serializedReports = await serializeReportsForOfficerAsync(
+      reports.map((r) => ({
         ...r,
         emotionTags: safeParseJsonArray(r.emotionTags) as string[],
         photoUrls: safeParseJsonArray(r.photoUrls) as string[],
         ragEvidence: safeParseJsonArray(r.ragEvidence),
-      });
+      }))
+    );
+
+    const data = reports.map((r, idx) => {
+      const safe = serializedReports[idx];
 
       const slaRiskBand = r.breachRisk || computeBreachRisk(r.slaDueAt, r.status);
       const inHumanReviewQueue =

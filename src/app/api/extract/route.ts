@@ -3,7 +3,7 @@ import {
   extractReportWithMeta,
   createManualReviewReport,
 } from "@/lib/ai/extract";
-import { checkRateLimit } from "@/lib/utils/rateLimit";
+import { checkRateLimitAsync } from "@/lib/utils/rateLimit";
 import { authErrorResponse, requireUser } from "@/lib/auth/session";
 import {
   flushLangfuse,
@@ -23,7 +23,7 @@ export async function POST(request: NextRequest) {
   try {
     const currentUser = await requireUser();
     const ip = request.headers.get("x-forwarded-for") || "local";
-    const rl = checkRateLimit(`extract:${currentUser.id}:${ip}`, 30, 60_000);
+    const rl = await checkRateLimitAsync(`extract:${currentUser.id}:${ip}`, 30, 60_000);
     if (!rl.allowed) {
       return NextResponse.json(
         { success: false, error: "Too many requests. Please wait a moment." },

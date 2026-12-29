@@ -1,0 +1,23 @@
+FROM node:20-alpine
+
+WORKDIR /app
+
+RUN apk add --no-cache openssl libc6-compat
+
+COPY package.json package-lock.json* ./
+COPY prisma ./prisma/
+
+RUN npm ci
+
+COPY docker-entrypoint.dev.sh ./docker-entrypoint.dev.sh
+RUN chmod +x ./docker-entrypoint.dev.sh
+
+ENV NODE_ENV=development
+ENV HOSTNAME=0.0.0.0
+ENV PORT=3000
+ENV WATCHPACK_POLLING=true
+ENV CHOKIDAR_USEPOLLING=true
+
+EXPOSE 3000
+
+ENTRYPOINT ["/app/docker-entrypoint.dev.sh"]

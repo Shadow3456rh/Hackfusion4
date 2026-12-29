@@ -14,6 +14,7 @@ import {
   getClusterConfigForCategory,
   type ResolvedClusterConfig,
 } from "./cluster-config";
+import { isRustCoreEnabled, rustPostJson } from "@/lib/rust/client";
 
 interface ReportForClustering {
   id: string;
@@ -282,117 +283,193 @@ export async function evaluateAndClusterReport(
   });
 
   let bestReject: ClusterMatchScores | null = null;
+  let matchedCandidate: {
+    incident: (typeof candidateIncidents)[number];
+    scores: ClusterMatchScores;
+  } | null = null;
 
-  for (const incident of candidateIncidents) {
-    if (incident.reports.length === 0) continue;
+  const nonEmptyCandidates = candidateIncidents.filter(
+    (inc) => inc.reports.length > 0
+  );
 
-    // Cheap geo pre-filter before hydrating candidate embeddings
-    const prelimDist = haversineDistance(
-      lat,
-      lng,
-      incident.centroidLat,
-      incident.centroidLng
-    );
+  // Pre-hydrate embeddings once for either Rust parallel scoring or JS fallback
+  const hydratedCandidates = await Promise.all(
+    nonEmptyCandidates.map(async (incident) => {
+      const memberEmbeddings = await Promise.all(
+        incident.reports.map((m) =>
+          getOrComputeReportEmbedding({
+            id: m.id,
+            text:
+              m.structuredDescription || m.citizenVoiceSummary || report.category,
+            cachedEmbeddingJson: m.textEmbedding,
+          })
+        )
+      );
+      return { incident, memberEmbeddings };
+    })
+  );
 
-    const memberEmbeddings = await Promise.all(
-      incident.reports.map((m) =>
-        getOrComputeReportEmbedding({
-          id: m.id,
-          text: m.structuredDescription || m.citizenVoiceSummary || report.category,
-          cachedEmbeddingJson: m.textEmbedding,
-        })
-      )
-    );
-    const incidentEmbedding = averageEmbeddings(memberEmbeddings);
-
-    const scores = computeClusterAgreementScores({
-      latA: lat,
-      lngA: lng,
-      timeA: report.createdAt,
-      embeddingA: reportEmbedding,
-      latB: incident.centroidLat,
-      lngB: incident.centroidLng,
-      timeB: incident.lastReportedAt,
-      embeddingB: incidentEmbedding,
+  let usedRustMatch = false;
+  if (hydratedCandidates.length > 0 && isRustCoreEnabled()) {
+    const rustRes = await rustPostJson<
+      {
+        reportLat: number;
+        reportLng: number;
+        reportTimeMs: number;
+        reportEmbedding: number[];
+        radiusMeters: number;
+        timeWindowDays: number;
+        minSemanticSimilarity: number;
+        candidates: Array<{
+          incidentId: string;
+          centroidLat: number;
+          centroidLng: number;
+          lastReportedAtMs: number;
+          memberEmbeddings: number[][];
+        }>;
+      },
+      {
+        matchedIncidentId: string | null;
+        matchedScores: ClusterMatchScores | null;
+        bestReject: ClusterMatchScores | null;
+      }
+    >("/v1/geo/cluster-match", {
+      reportLat: lat,
+      reportLng: lng,
+      reportTimeMs: report.createdAt.getTime(),
+      reportEmbedding,
       radiusMeters: config.radiusMeters,
       timeWindowDays: config.timeWindowDays,
       minSemanticSimilarity: config.minSemanticSimilarity,
+      candidates: hydratedCandidates.map(({ incident, memberEmbeddings }) => ({
+        incidentId: incident.id,
+        centroidLat: incident.centroidLat,
+        centroidLng: incident.centroidLng,
+        lastReportedAtMs: incident.lastReportedAt.getTime(),
+        memberEmbeddings,
+      })),
     });
 
-    if (scores.grouped) {
-      const newReportCount = incident.reportCount + 1;
-      const newMaxSeverity = Math.max(incident.maxSeverity, report.severity);
-      const hasEscalation = incident.hasEscalation || report.escalationFlag;
+    if (rustRes) {
+      usedRustMatch = true;
+      if (rustRes.matchedIncidentId && rustRes.matchedScores) {
+        const inc = nonEmptyCandidates.find(
+          (c) => c.id === rustRes.matchedIncidentId
+        );
+        if (inc) {
+          matchedCandidate = { incident: inc, scores: rustRes.matchedScores };
+        }
+      } else {
+        bestReject = rustRes.bestReject;
+      }
+    }
+  }
 
-      const newCentroidLat =
-        (incident.centroidLat * incident.reportCount + lat) / newReportCount;
-      const newCentroidLng =
-        (incident.centroidLng * incident.reportCount + lng) / newReportCount;
+  if (!usedRustMatch) {
+    for (const { incident, memberEmbeddings } of hydratedCandidates) {
+      const prelimDist = haversineDistance(
+        lat,
+        lng,
+        incident.centroidLat,
+        incident.centroidLng
+      );
+      const incidentEmbedding = averageEmbeddings(memberEmbeddings);
 
-      let aiSummary = incident.aiSummary;
-      try {
-        const allReports = [
-          ...incident.reports.map((r) => ({
-            ...r,
-            citizenVoiceSummary: r.citizenVoiceSummary || "",
-            createdAt: r.createdAt.toISOString(),
-          })),
-          {
-            structuredDescription: report.structuredDescription,
-            citizenVoiceSummary: report.citizenVoiceSummary || "",
-            severity: report.severity,
-            safetyRisk: report.safetyRisk,
-            locationText: report.locationText,
-            durationText: report.durationText,
-            createdAt: report.createdAt.toISOString(),
-          },
-        ];
-        const summary = options?.skipAiSummary
-          ? buildFallbackClusterSummary(allReports)
-          : await generateClusterSummary(allReports);
-        aiSummary = report.identityHidden
-          ? scrubIdentityFromText(summary.aiSummary, report.citizenIdentity) ||
-            summary.aiSummary
-          : summary.aiSummary;
-      } catch (e) {
-        console.warn("[Cluster] Failed to generate AI summary:", e);
+      const scores = computeClusterAgreementScores({
+        latA: lat,
+        lngA: lng,
+        timeA: report.createdAt,
+        embeddingA: reportEmbedding,
+        latB: incident.centroidLat,
+        lngB: incident.centroidLng,
+        timeB: incident.lastReportedAt,
+        embeddingB: incidentEmbedding,
+        radiusMeters: config.radiusMeters,
+        timeWindowDays: config.timeWindowDays,
+        minSemanticSimilarity: config.minSemanticSimilarity,
+      });
+
+      if (scores.grouped) {
+        matchedCandidate = { incident, scores };
+        break;
       }
 
-      await prisma.incident.update({
-        where: { id: incident.id },
-        data: {
-          reportCount: newReportCount,
-          maxSeverity: newMaxSeverity,
-          hasEscalation,
-          centroidLat: newCentroidLat,
-          centroidLng: newCentroidLng,
-          lastReportedAt:
-            report.createdAt > incident.lastReportedAt
-              ? report.createdAt
-              : incident.lastReportedAt,
-          aiSummary,
-        },
-      });
+      if (!bestReject || prelimDist < bestReject.distanceMeters) {
+        bestReject = scores;
+      }
+    }
+  }
 
-      await prisma.report.update({
-        where: { id: report.id },
-        data: {
-          clusterId: incident.id,
-          clusterGeoScore: scores.geoScore,
-          clusterGeoDistanceMeters: scores.distanceMeters,
-          clusterTimeScore: scores.timeScore,
-          clusterTimeHoursGap: scores.timeHoursGap,
-          clusterSemanticScore: scores.semanticScore,
-          clusterLinkReason: scores.reason,
-        },
-      });
+  if (matchedCandidate) {
+    const { incident, scores } = matchedCandidate;
+    const newReportCount = incident.reportCount + 1;
+    const newMaxSeverity = Math.max(incident.maxSeverity, report.severity);
+    const hasEscalation = incident.hasEscalation || report.escalationFlag;
 
-      return { incidentId: incident.id, grouped: true, scores, config };
+    const newCentroidLat =
+      (incident.centroidLat * incident.reportCount + lat) / newReportCount;
+    const newCentroidLng =
+      (incident.centroidLng * incident.reportCount + lng) / newReportCount;
+
+    let aiSummary = incident.aiSummary;
+    try {
+      const allReports = [
+        ...incident.reports.map((r) => ({
+          ...r,
+          citizenVoiceSummary: r.citizenVoiceSummary || "",
+          createdAt: r.createdAt.toISOString(),
+        })),
+        {
+          structuredDescription: report.structuredDescription,
+          citizenVoiceSummary: report.citizenVoiceSummary || "",
+          severity: report.severity,
+          safetyRisk: report.safetyRisk,
+          locationText: report.locationText,
+          durationText: report.durationText,
+          createdAt: report.createdAt.toISOString(),
+        },
+      ];
+      const summary = options?.skipAiSummary
+        ? buildFallbackClusterSummary(allReports)
+        : await generateClusterSummary(allReports);
+      aiSummary = report.identityHidden
+        ? scrubIdentityFromText(summary.aiSummary, report.citizenIdentity) ||
+          summary.aiSummary
+        : summary.aiSummary;
+    } catch (e) {
+      console.warn("[Cluster] Failed to generate AI summary:", e);
     }
 
-    if (!bestReject || prelimDist < bestReject.distanceMeters) {
-      bestReject = scores;
-    }
+    await prisma.incident.update({
+      where: { id: incident.id },
+      data: {
+        reportCount: newReportCount,
+        maxSeverity: newMaxSeverity,
+        hasEscalation,
+        centroidLat: newCentroidLat,
+        centroidLng: newCentroidLng,
+        lastReportedAt:
+          report.createdAt > incident.lastReportedAt
+            ? report.createdAt
+            : incident.lastReportedAt,
+        aiSummary,
+      },
+    });
+
+    await prisma.report.update({
+      where: { id: report.id },
+      data: {
+        clusterId: incident.id,
+        clusterGeoScore: scores.geoScore,
+        clusterGeoDistanceMeters: scores.distanceMeters,
+        clusterTimeScore: scores.timeScore,
+        clusterTimeHoursGap: scores.timeHoursGap,
+        clusterSemanticScore: scores.semanticScore,
+        clusterLinkReason: scores.reason,
+      },
+    });
+
+    return { incidentId: incident.id, grouped: true, scores, config };
   }
 
   // No candidate met all 3 factors -> create independent cluster keeping grievance's own trackingRef

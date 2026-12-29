@@ -15,6 +15,21 @@ services:
       timeout: 3s
       retries: 10
 
+  rust-core:
+    build:
+      context: ./services/rust-core
+      dockerfile: Dockerfile
+    environment:
+      - RUST_CORE_PORT=4100
+      - RUST_INTERNAL_SECRET=${RUST_INTERNAL_SECRET:-}
+      - RUST_LOG=info
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:4100/healthz || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+    restart: unless-stopped
+
   civitas-lens:
     build: .
     ports:
@@ -25,10 +40,15 @@ services:
       - DATABASE_URL=postgresql://civitas:civitas_local@db:5432/civitas_lens
       - DIRECT_URL=postgresql://civitas:civitas_local@db:5432/civitas_lens
       - NODE_ENV=production
+      - RUST_CORE_ENABLED=${RUST_CORE_ENABLED:-false}
+      - RUST_CORE_URL=http://rust-core:4100
+      - RUST_INTERNAL_SECRET=${RUST_INTERNAL_SECRET:-}
     volumes:
       - civitas-uploads:/app/public/uploads
     depends_on:
       db:
+        condition: service_healthy
+      rust-core:
         condition: service_healthy
     restart: unless-stopped
 
