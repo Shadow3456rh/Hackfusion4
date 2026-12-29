@@ -5,6 +5,7 @@ import { authErrorResponse, requireOfficer } from "@/lib/auth/session";
 import { isAdminRole } from "@/lib/auth/roles";
 import { serializeReportForOfficer } from "@/lib/privacy/identity";
 import { emitOverviewChange } from "@/lib/realtime/overview-bus";
+import { dispatchLiveCitizenEmail } from "@/lib/notifications/citizenEmail";
 
 function parseStringArray(raw: unknown): string[] {
   if (Array.isArray(raw)) {
@@ -262,6 +263,23 @@ export async function PATCH(request: NextRequest) {
       action === "SUBMIT_COMPLETION" ? "EVIDENCE_SUBMITTED" : "REPORT_UPDATED",
       report.id
     );
+
+    // Non-blocking post-commit Gmail SMTP notification to citizen
+    const photoSuffix = evidenceUrl ? " Repair photo attached." : "";
+    const citizenNote =
+      action === "SUBMIT_COMPLETION"
+        ? `An officer submitted completion work for verification: ${remarks}.${photoSuffix}`
+        : action === "REQUEST_INFO"
+          ? `An officer requested additional information: ${remarks}`
+          : `Officer progress update: ${remarks}.${photoSuffix}`;
+
+    void dispatchLiveCitizenEmail({
+      reportId: report.id,
+      status: nextStatus,
+      note: citizenNote,
+    }).catch((err) => {
+      console.warn("[Officer Assigned PATCH] Async email dispatch error:", err);
+    });
 
     return NextResponse.json({
       success: true,

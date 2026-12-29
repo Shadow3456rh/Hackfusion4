@@ -6,6 +6,8 @@ import { checkPermissionViaRust } from "@/lib/rust/authz";
 import { recordSecurityEvent } from "@/lib/security/prompt-guard";
 import { recomputeAndSyncWorkOrderStates } from "@/lib/workflow/work-orders";
 import { emitOverviewChange } from "@/lib/realtime/overview-bus";
+import { dispatchLiveCitizenEmail } from "@/lib/notifications/citizenEmail";
+import { dispatchLiveOfficerEmail } from "@/lib/notifications/officerEmail";
 
 const ReviewSchema = z.object({
   decision: z.enum(["APPROVED", "REJECTED", "MORE_EVIDENCE_REQUESTED"]),
@@ -99,6 +101,36 @@ export async function POST(
     }
 
     emitOverviewChange("REPORT_UPDATED", existing.reportId);
+
+    // Non-blocking post-commit Gmail SMTP alerts to submitting officer (and citizen on approval)
+    void (async () => {
+      const reportMeta = await prisma.report
+        .findUnique({
+          where: { id: existing.reportId },
+          select: { trackingRef: true, status: true },
+        })
+        .catch(() => null);
+      if (reportMeta) {
+        await dispatchLiveOfficerEmail({
+          reportId: existing.reportId,
+          officerUserId: existing.submittedByUserId,
+          status: reportMeta.status,
+          subjectPrefix: `Repair Evidence ${parsed.data.decision} (${reportMeta.trackingRef})`,
+          note: `Admin review decision on your submitted repair evidence for ${reportMeta.trackingRef}: ${parsed.data.decision}. Notes: ${parsed.data.notes}`,
+        });
+
+        if (parsed.data.decision === "APPROVED") {
+          await dispatchLiveCitizenEmail({
+            reportId: existing.reportId,
+            status: reportMeta.status,
+            note: `Repair evidence submitted for your grievance has been verified and approved by an administrator. Notes: ${parsed.data.notes}`,
+          });
+        }
+      }
+    })().catch((err) => {
+      console.warn("[RepairVerification Review POST] Async email error:", err);
+    });
+
     return NextResponse.json({ success: true, data: updated });
   } catch (error) {
     const authRes = authErrorResponse(error);

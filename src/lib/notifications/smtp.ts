@@ -21,6 +21,9 @@ export interface SendEmailPayload {
   slaDueAt?: Date | string | null;
   identityHidden?: boolean;
   isNewSubmission?: boolean;
+  recipientRole?: "citizen" | "officer";
+  subjectPrefix?: string;
+  actionPath?: string;
   transporterOverride?: {
     sendMail: (mail: {
       from: string;
@@ -147,14 +150,18 @@ export function buildCitizenStatusEmailContent(
     | "slaDueAt"
     | "identityHidden"
     | "isNewSubmission"
+    | "subjectPrefix"
+    | "actionPath"
     | "to"
   >,
   appBaseUrl?: string
 ): { subject: string; text: string; html: string } {
   const statusLabel = formatStatusLabel(payload.status);
-  const subjectPrefix = payload.isNewSubmission
-    ? `Grievance Registered (${payload.trackingRef})`
-    : `Case Update (${payload.trackingRef}): ${statusLabel}`;
+  const subjectPrefix =
+    payload.subjectPrefix?.trim() ||
+    (payload.isNewSubmission
+      ? `Grievance Registered (${payload.trackingRef})`
+      : `Case Update (${payload.trackingRef}): ${statusLabel}`);
   const subject = `[Civitas Lens] ${subjectPrefix}`;
 
   const safeNote =
@@ -172,7 +179,7 @@ export function buildCitizenStatusEmailContent(
     : null;
 
   const trackUrl = appBaseUrl
-    ? `${appBaseUrl.replace(/\/+$/, "")}/my-reports?ref=${encodeURIComponent(payload.trackingRef)}`
+    ? `${appBaseUrl.replace(/\/+$/, "")}${payload.actionPath || "/my-reports"}?ref=${encodeURIComponent(payload.trackingRef)}`
     : null;
 
   const greeting = payload.identityHidden
@@ -245,6 +252,102 @@ export function buildCitizenStatusEmailContent(
   };
 }
 
+export function buildOfficerEmailContent(
+  payload: Pick<
+    SendEmailPayload,
+    | "trackingRef"
+    | "status"
+    | "category"
+    | "note"
+    | "departmentName"
+    | "slaDueAt"
+    | "subjectPrefix"
+    | "actionPath"
+  >,
+  appBaseUrl?: string
+): { subject: string; text: string; html: string } {
+  const statusLabel = formatStatusLabel(payload.status);
+  const subjectPrefix =
+    payload.subjectPrefix?.trim() ||
+    `Officer Update (${payload.trackingRef}): ${statusLabel}`;
+  const subject = `[Civitas Lens] ${subjectPrefix}`;
+
+  const safeNote =
+    payload.note?.trim() ||
+    `Action or status update recorded for assigned grievance ${payload.trackingRef}.`;
+
+  const slaText = payload.slaDueAt
+    ? new Date(payload.slaDueAt).toLocaleDateString("en-IN", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      })
+    : null;
+
+  const portalUrl = appBaseUrl
+    ? `${appBaseUrl.replace(/\/+$/, "")}${payload.actionPath || "/officer"}?ref=${encodeURIComponent(payload.trackingRef)}`
+    : null;
+
+  const textLines = [
+    "Hello Officer,",
+    "",
+    `There is an operational update for grievance ${payload.trackingRef}.`,
+    "",
+    `Tracking Reference: ${payload.trackingRef}`,
+    `Category: ${payload.category}`,
+    `Current Status: ${statusLabel}`,
+    payload.departmentName ? `Department: ${payload.departmentName}` : null,
+    slaText ? `Target SLA Resolution Date: ${slaText}` : null,
+    `Details: ${safeNote}`,
+    portalUrl ? `Open Officer Portal: ${portalUrl}` : null,
+    "",
+    "— Civitas Lens Operations Dispatch",
+  ].filter((line): line is string => line !== null);
+
+  const html = `
+  <div style="font-family:Segoe UI,Arial,sans-serif;max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #cbd5e1;border-radius:12px;overflow:hidden;">
+    <div style="background:#102B4E;color:#ffffff;padding:18px 24px;">
+      <div style="font-size:12px;letter-spacing:0.08em;text-transform:uppercase;opacity:0.85;">Civitas Lens · Officer Dispatch</div>
+      <h2 style="margin:4px 0 0;font-size:18px;">${escapeHtml(subjectPrefix)}</h2>
+    </div>
+    <div style="padding:22px 24px;color:#1f2937;font-size:14px;line-height:1.6;">
+      <p style="margin:0 0 12px;">Hello Officer,</p>
+      <p style="margin:0 0 16px;">There is an operational update for grievance <strong>${escapeHtml(payload.trackingRef)}</strong>.</p>
+      <table style="width:100%;border-collapse:collapse;background:#EAF3FF;border:1px solid #bfdbfe;border-radius:8px;margin-bottom:16px;">
+        <tr><td style="padding:8px 12px;color:#475569;width:150px;">Tracking Ref</td><td style="padding:8px 12px;font-weight:700;font-family:monospace;color:#102B4E;">${escapeHtml(payload.trackingRef)}</td></tr>
+        <tr><td style="padding:8px 12px;color:#475569;">Category</td><td style="padding:8px 12px;">${escapeHtml(payload.category)}</td></tr>
+        <tr><td style="padding:8px 12px;color:#475569;">Current Status</td><td style="padding:8px 12px;font-weight:700;color:#087F83;">${escapeHtml(statusLabel)}</td></tr>
+        ${
+          payload.departmentName
+            ? `<tr><td style="padding:8px 12px;color:#475569;">Department</td><td style="padding:8px 12px;">${escapeHtml(payload.departmentName)}</td></tr>`
+            : ""
+        }
+        ${
+          slaText
+            ? `<tr><td style="padding:8px 12px;color:#475569;">Target SLA Date</td><td style="padding:8px 12px;">${escapeHtml(slaText)}</td></tr>`
+            : ""
+        }
+      </table>
+      <div style="padding:12px 14px;background:#f8fafc;border-left:3px solid #102B4E;border-radius:4px;margin-bottom:16px;">
+        <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.05em;color:#64748b;margin-bottom:4px;">Action Details</div>
+        <div>${escapeHtml(safeNote)}</div>
+      </div>
+      ${
+        portalUrl
+          ? `<p style="margin:0 0 16px;"><a href="${escapeHtml(portalUrl)}" style="display:inline-block;background:#102B4E;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:600;">Open Officer Portal</a></p>`
+          : ""
+      }
+      <p style="margin:0;font-size:12px;color:#64748b;">Civitas Lens Operations Dispatch · Citizen contact details are omitted from email alerts.</p>
+    </div>
+  </div>`.trim();
+
+  return {
+    subject,
+    text: textLines.join("\n"),
+    html,
+  };
+}
+
 /**
  * Sends a live status update email via Gmail SMTP when configured and recipient is deliverable.
  */
@@ -271,7 +374,10 @@ export async function sendGmailNotificationEmail(
     cleanEnvVal(env.NEXT_PUBLIC_APP_URL) ||
     cleanEnvVal(env.NEXT_PUBLIC_SITE_URL) ||
     cleanEnvVal(env.APP_URL);
-  const content = buildCitizenStatusEmailContent(payload, appBaseUrl);
+  const content =
+    payload.recipientRole === "officer"
+      ? buildOfficerEmailContent(payload, appBaseUrl)
+      : buildCitizenStatusEmailContent(payload, appBaseUrl);
 
   try {
     const transporter = payload.transporterOverride ?? getOrCreateTransporter(cfg);

@@ -3,6 +3,8 @@ import { z } from "zod";
 import { prisma } from "@/lib/db/prisma";
 import { authErrorResponse, requireAdmin } from "@/lib/auth/session";
 import { emitOverviewChange } from "@/lib/realtime/overview-bus";
+import { dispatchLiveCitizenEmail } from "@/lib/notifications/citizenEmail";
+import { dispatchLiveOfficerEmail } from "@/lib/notifications/officerEmail";
 
 const AssignSchema = z.object({
   reportId: z.string().min(1),
@@ -212,6 +214,43 @@ export async function POST(request: NextRequest) {
     });
 
     emitOverviewChange("REPORT_ASSIGNED", report.id);
+
+    // Non-blocking post-commit Gmail SMTP alerts to officer(s) and citizen
+    void (async () => {
+      const dueStr = parsedDeadline
+        ? parsedDeadline.toISOString().slice(0, 10)
+        : null;
+      await dispatchLiveOfficerEmail({
+        reportId: report.id,
+        officerUserId: officer.id,
+        officerEmail: officer.email,
+        status: result.updatedReport.status,
+        subjectPrefix: `${isReassign ? "Case Reassigned" : "New Assignment"} (${report.trackingRef})`,
+        departmentName: dept.department_name,
+        slaDueAt: parsedDeadline,
+        note: `You have been assigned grievance ${report.trackingRef} (${dept.department_name})${dueStr ? `, due ${dueStr}` : ""}.${remarks ? ` Remarks: ${remarks}` : ""}`,
+      });
+
+      if (isReassign && prevOfficerId) {
+        await dispatchLiveOfficerEmail({
+          reportId: report.id,
+          officerUserId: prevOfficerId,
+          status: result.updatedReport.status,
+          subjectPrefix: `Case Reassigned Away (${report.trackingRef})`,
+          departmentName: dept.department_name,
+          slaDueAt: parsedDeadline,
+          note: `Grievance ${report.trackingRef} has been reassigned to ${officer.fullName || officer.email || "another officer"} (${dept.department_name}) and removed from your active queue.`,
+        });
+      }
+
+      await dispatchLiveCitizenEmail({
+        reportId: report.id,
+        status: result.updatedReport.status,
+        note: `Your grievance has been ${isReassign ? "reassigned" : "assigned"} to ${dept.department_name}${dueStr ? ` with a target deadline of ${dueStr}` : ""}.`,
+      });
+    })().catch((err) => {
+      console.warn("[Admin Assign] Async email dispatch error:", err);
+    });
 
     return NextResponse.json({
       success: true,

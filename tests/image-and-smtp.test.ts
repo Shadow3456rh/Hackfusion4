@@ -9,6 +9,7 @@ import {
 } from "../src/lib/ai/image-analysis";
 import {
   buildCitizenStatusEmailContent,
+  buildOfficerEmailContent,
   isDeliverableCitizenEmail,
   resolveSmtpConfig,
   sendGmailNotificationEmail,
@@ -192,6 +193,72 @@ async function runTests() {
   );
   assert.equal(skippedRes.sent, false);
   assert.ok(skippedRes.skippedReason);
+
+  // 7. Officer email rendering & dispatch (links to /officer, omits citizen PII)
+  const officerRendered = buildOfficerEmailContent(
+    {
+      trackingRef: "CL-2026-0099",
+      status: "ACKNOWLEDGED",
+      category: "Water Supply",
+      departmentName: "Public Health Department",
+      subjectPrefix: "Policy Reassignment (CL-2026-0099)",
+      note: "Policy V3 reassigned this grievance to Public Health Department.",
+    },
+    "http://localhost:3000"
+  );
+  assert.equal(officerRendered.subject, "[Civitas Lens] Policy Reassignment (CL-2026-0099)");
+  assert.ok(officerRendered.html.includes("Officer Dispatch"));
+  assert.ok(officerRendered.text.includes("http://localhost:3000/officer?ref=CL-2026-0099"));
+  assert.ok(!officerRendered.text.includes("asha@gmail.com"));
+  assert.ok(!officerRendered.text.includes("9876543210"));
+
+  const officerSent: Array<{ to: string; subject: string; text: string }> = [];
+  const officerSmtpRes = await sendGmailNotificationEmail(
+    {
+      to: "officer.real@gmail.com",
+      trackingRef: "CL-2026-0099",
+      status: "ACKNOWLEDGED",
+      category: "Water Supply",
+      recipientRole: "officer",
+      subjectPrefix: "New Assignment (CL-2026-0099)",
+      note: "Assigned for field inspection.",
+      transporterOverride: {
+        sendMail: async (mail) => {
+          officerSent.push({ to: mail.to, subject: mail.subject, text: mail.text });
+          return { messageId: "<mock-officer-msg-1@gmail.com>" };
+        },
+      },
+    },
+    {
+      SMTP_USER: "notifications@civitas-demo.in",
+      SMTP_PASS: "abcdefghijklmnop",
+    }
+  );
+  assert.equal(officerSmtpRes.sent, true);
+  assert.equal(officerSent.length, 1);
+  assert.equal(officerSent[0].to, "officer.real@gmail.com");
+  assert.equal(officerSent[0].subject, "[Civitas Lens] New Assignment (CL-2026-0099)");
+
+  const officerSkipped = await sendGmailNotificationEmail(
+    {
+      to: "demo.officer@civitaslens.local",
+      trackingRef: "CL-2026-0099",
+      status: "ACKNOWLEDGED",
+      category: "Water Supply",
+      recipientRole: "officer",
+      transporterOverride: {
+        sendMail: async () => {
+          throw new Error("Should not send to .local officer domain");
+        },
+      },
+    },
+    {
+      SMTP_USER: "notifications@civitas-demo.in",
+      SMTP_PASS: "abcdefghijklmnop",
+    }
+  );
+  assert.equal(officerSkipped.sent, false);
+  assert.ok(officerSkipped.skippedReason);
 
   console.log("ALL IMAGE ANALYSIS & GMAIL SMTP TESTS PASSED");
 }

@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db/prisma";
 import { isStaffRole } from "@/lib/auth/roles";
 import { authErrorResponse, requireUser } from "@/lib/auth/session";
 import { submitMissingFieldResponses } from "@/lib/policy/engine";
+import { dispatchLiveOfficerEmail } from "@/lib/notifications/officerEmail";
 
 const SubmitSchema = z.object({
   responses: z.record(z.unknown()),
@@ -87,6 +88,19 @@ export async function POST(
         },
         { status: res.statusCode }
       );
+    }
+
+    if (res.report.assignedOfficerId) {
+      void dispatchLiveOfficerEmail({
+        reportId: res.report.id,
+        officerUserId: res.report.assignedOfficerId,
+        status: res.report.status,
+        subjectPrefix: `Citizen Details Submitted (${res.report.trackingRef})`,
+        slaDueAt: res.report.slaDueAt,
+        note: `The citizen submitted ${res.resolvedCount} policy-required detail(s) for grievance ${res.report.trackingRef}. Review the updated case in the Officer Portal.`,
+      }).catch((err) => {
+        console.warn("[Missing Info POST API] Async officer email error:", err);
+      });
     }
 
     return NextResponse.json({
