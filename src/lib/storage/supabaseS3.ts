@@ -7,6 +7,7 @@ import {
   isRustCoreEnabled,
   rustPostBinary,
 } from "@/lib/rust/client";
+import { isMediaQualityPrecheckEnabled } from "@/lib/rust/ml";
 
 export const MAX_IMAGE_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
 
@@ -283,6 +284,22 @@ async function sanitizeImageViaRust(
       mimeHeader && (ALLOWED_IMAGE_MIME_TYPES as readonly string[]).includes(mimeHeader)
         ? mimeHeader
         : declaredMime;
+
+    if (isMediaQualityPrecheckEnabled(env)) {
+      const isBlurry = res.headers.get("x-image-is-blurry") === "true";
+      const isBlank = res.headers.get("x-image-is-blank") === "true";
+      if (isBlurry || isBlank) {
+        console.info(
+          JSON.stringify({
+            event: "media_quality_precheck",
+            isBlurry,
+            isBlank,
+            blurScore: res.headers.get("x-image-blur-score"),
+            phash: res.headers.get("x-image-phash"),
+          })
+        );
+      }
+    }
 
     return { buffer: res.buffer, contentType };
   } catch (err) {

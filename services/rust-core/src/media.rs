@@ -25,6 +25,79 @@ pub struct SanitizedImage {
     pub sha256_hex: String,
     pub width: u32,
     pub height: u32,
+    pub blur_score: f64,
+    pub is_blurry: bool,
+    pub is_blank: bool,
+    pub phash_hex: String,
+}
+
+/// Computes lightweight deterministic image quality signals directly from the decoded pixels:
+/// - Laplacian variance on a small grayscale thumbnail (blur indicator)
+/// - Grayscale stddev (blank/solid frame indicator)
+/// - 64-bit average perceptual hash (duplicate photo detection)
+fn compute_image_quality(img: &image::DynamicImage) -> (f64, bool, bool, String) {
+    use image::imageops::FilterType;
+
+    // 1. 8x8 average hash (aHash / pHash-lite)
+    let small8 = img.resize_exact(8, 8, FilterType::Triangle).to_luma8();
+    let pixels8 = small8.as_raw();
+    let mean8: f64 = pixels8.iter().map(|&v| v as f64).sum::<f64>() / 64.0;
+    let mut hash: u64 = 0;
+    for (i, &v) in pixels8.iter().enumerate() {
+        if (v as f64) >= mean8 {
+            hash |= 1u64 << (63 - i);
+        }
+    }
+    let phash_hex = format!("{hash:016x}");
+
+    // 2. Grayscale stddev + Laplacian variance on <= 128x128 thumbnail
+    let thumb = img.thumbnail(128, 128).to_luma8();
+    let tw = thumb.width() as usize;
+    let th = thumb.height() as usize;
+    let raw = thumb.as_raw();
+    if raw.is_empty() {
+        return (0.0, true, true, phash_hex);
+    }
+
+    let n = raw.len() as f64;
+    let mean = raw.iter().map(|&v| v as f64).sum::<f64>() / n;
+    let var = raw
+        .iter()
+        .map(|&v| {
+            let d = v as f64 - mean;
+            d * d
+        })
+        .sum::<f64>()
+        / n;
+    let stddev = var.sqrt();
+    let is_blank = stddev < 3.0;
+
+    if tw < 3 || th < 3 {
+        return (0.0, true, is_blank, phash_hex);
+    }
+
+    let mut lap_sum = 0.0_f64;
+    let mut lap_sq_sum = 0.0_f64;
+    let mut count = 0.0_f64;
+    for y in 1..(th - 1) {
+        for x in 1..(tw - 1) {
+            let c = raw[y * tw + x] as f64;
+            let n_up = raw[(y - 1) * tw + x] as f64;
+            let n_dn = raw[(y + 1) * tw + x] as f64;
+            let n_lt = raw[y * tw + (x - 1)] as f64;
+            let n_rt = raw[y * tw + (x + 1)] as f64;
+            let lap = n_up + n_dn + n_lt + n_rt - 4.0 * c;
+            lap_sum += lap;
+            lap_sq_sum += lap * lap;
+            count += 1.0;
+        }
+    }
+    let lap_mean = lap_sum / count;
+    let blur_score = ((lap_sq_sum / count) - (lap_mean * lap_mean)).max(0.0);
+    let rounded_blur = (blur_score * 100.0).round() / 100.0;
+    let is_blurry = rounded_blur < 25.0;
+
+    (rounded_blur, is_blurry, is_blank, phash_hex)
 }
 
 #[derive(Debug)]
@@ -126,6 +199,8 @@ pub fn sanitize_image_bytes(input: &[u8]) -> Result<SanitizedImage, MediaError> 
         _ => unreachable!(),
     }
 
+    let (blur_score, is_blurry, is_blank, phash_hex) = compute_image_quality(&img);
+
     let sha256_hex = hex::encode(Sha256::digest(&out));
 
     Ok(SanitizedImage {
@@ -134,6 +209,10 @@ pub fn sanitize_image_bytes(input: &[u8]) -> Result<SanitizedImage, MediaError> 
         sha256_hex,
         width,
         height,
+        blur_score,
+        is_blurry,
+        is_blank,
+        phash_hex,
     })
 }
 
@@ -159,6 +238,20 @@ pub async fn sanitize_handler(body: Bytes) -> Response {
                 headers.insert("x-image-height", v);
             }
             headers.insert("x-metadata-stripped", HeaderValue::from_static("true"));
+            if let Ok(v) = HeaderValue::from_str(&format!("{:.2}", sanitized.blur_score)) {
+                headers.insert("x-image-blur-score", v);
+            }
+            headers.insert(
+                "x-image-is-blurry",
+                HeaderValue::from_static(if sanitized.is_blurry { "true" } else { "false" }),
+            );
+            headers.insert(
+                "x-image-is-blank",
+                HeaderValue::from_static(if sanitized.is_blank { "true" } else { "false" }),
+            );
+            if let Ok(v) = HeaderValue::from_str(&sanitized.phash_hex) {
+                headers.insert("x-image-phash", v);
+            }
             (StatusCode::OK, headers, sanitized.bytes).into_response()
         }
         Ok(Err(MediaError::Empty)) => (

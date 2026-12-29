@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "data_origin": "SYNTHETIC_DEMO_BASELINE",
+  "approved_for_live_routing": false,
+  "recommended_mode": "shadow",
+  "artifacts": [
+    {
+      "filename": "category_tfidf_logreg_v1.json",
+      "sha256": "0d318a043987fec9c64de648be04168c4b64f4cecbb95ba3254d326a6a570a15"
+    },
+    {
+      "filename": "category_weights_v1.npz",
+      "sha256": "9bb5eb6e9e921c420d1e85e778c2cd471d5b265e50e47d4cb20762973a306957"
+    },
+    {
+      "filename": "sla_meta_v1.json",
+      "sha256": "3a00f84de3eb9c45d62c592d8917aa9363a267448977dff515f7e2d4bb1964ec"
+    },
+    {
+      "filename": "sla_weights_v1.npz",
+      "sha256": "80c10f5d157d3a1fd6730c056555c4f09d0ece535d3455f011921b5e78991106"
+    }
+  ],
+  "models": {
+    "category": {
+      "version": "category-tfidf-logreg-v1.0.0",
+      "cv_comparison": {
+        "tfidf_logreg_calibrated": {
+          "accuracy": 1.0,
+          "macro_f1": 1.0,
+          "weighted_f1": 1.0,
+          "top3_accuracy": 1.0,
+          "ece": 0.0,
+          "sensitive_recall": 1.0
+        },
+        "tfidf_linearsvc_calibrated": {
+          "accuracy": 1.0,
+          "macro_f1": 1.0,
+          "weighted_f1": 1.0,
+          "top3_accuracy": 1.0,
+          "ece": 0.1282,
+          "sensitive_recall": 1.0
+        }
+      },
+      "temperature": 0.25
+    },
+    "sla": {
+      "version": "sla-logreg-platt-v1.0.0",
+      "temporal_comparison": {
+        "heuristic_baseline": {
+          "pr_auc": 0.6829,
+          "roc_auc": 0.5557,
+          "brier_score": 0.2341,
+          "ece": 0.0752
+        },
+        "logreg_platt_calibrated": {
+          "pr_auc": 0.7318,
+          "roc_auc": 0.5921,
+          "brier_score": 0.2235,
+          "ece": 0.0803
+        },
+        "hist_gradient_boosting": {
+          "pr_auc": 0.7273,
+          "roc_auc": 0.5816,
+          "brier_score": 0.2416,
+          "ece": 0.1865
+        }
+      },
+      "split_counts": {
+        "resolved_non_ai_rows": 403,
+        "train_rows": 282,
+        "cal_rows": 60,
+        "test_rows": 61
+      }
+    }
+  }
+}

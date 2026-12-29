@@ -7,6 +7,11 @@ services:
       - RUST_CORE_PORT=4100
       - RUST_INTERNAL_SECRET=${RUST_INTERNAL_SECRET:-dev-rust-internal-secret-change-in-prod}
       - RUST_LOG=info
+      - ML_MODELS_DIR=/app/models
+      - PY_ML_DIR=/app/py_ml
+      - OMP_NUM_THREADS=2
+      - OPENBLAS_NUM_THREADS=1
+      - RAYON_NUM_THREADS=2
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:4100/healthz || exit 1"]
       interval: 5s
@@ -19,7 +24,7 @@ services:
       context: .
       dockerfile: Dockerfile.dev
     ports:
-      - "3001:3000"
+      - "3000:3000"
     env_file:
       - path: .env.example
         required: true
@@ -36,6 +41,12 @@ services:
       - RUST_CORE_ENABLED=true
       - RUST_CORE_URL=http://rust-core:4100
       - RUST_INTERNAL_SECRET=${RUST_INTERNAL_SECRET:-dev-rust-internal-secret-change-in-prod}
+      - ML_DETERMINISTIC_STATUS_ENABLED=true
+      - ML_DETERMINISTIC_CLUSTER_SUMMARY_ENABLED=true
+      - ML_FOLLOWUP_FSM_ENABLED=true
+      - ML_MEDIA_QUALITY_PRECHECK_ENABLED=true
+      - ML_CATEGORY_MODE=shadow
+      - ML_SLA_MODE=shadow
     volumes:
       - .:/app
       - /app/node_modules

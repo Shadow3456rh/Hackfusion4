@@ -1,0 +1,75 @@
+{
+  "model_version": "sla-logreg-platt-v1.0.0",
+  "data_origin": "SYNTHETIC_DEMO_BASELINE",
+  "feature_names": [
+    "elapsed_ratio",
+    "p90_ratio",
+    "backlog_norm",
+    "reopen_score",
+    "sla_days",
+    "is_sensitive",
+    "is_high_or_critical",
+    "cat_breach_rate"
+  ],
+  "platt_a": 0.279818,
+  "platt_b": 0.246758,
+  "split_counts": {
+    "resolved_non_ai_rows": 403,
+    "train_rows": 282,
+    "cal_rows": 60,
+    "test_rows": 61
+  },
+  "category_breach_rates": {
+    "C005": 0.5,
+    "C015": 0.8,
+    "C013": 0.4,
+    "C016": 0.5385,
+    "C004": 0.7857,
+    "C008": 0.8571,
+    "C017": 0.9,
+    "C012": 0.875,
+    "C026": 1.0,
+    "C001": 0.6923,
+    "C002": 0.5455,
+    "C010": 0.5714,
+    "C019": 0.4615,
+    "C030": 0.6,
+    "C021": 0.6667,
+    "C024": 0.4286,
+    "C027": 1.0,
+    "C018": 0.9167,
+    "C022": 0.1818,
+    "C029": 0.6667,
+    "C025": 0.5,
+    "C009": 0.6667,
+    "C011": 0.8,
+    "C028": 0.4444,
+    "C007": 0.8333,
+    "C003": 0.75,
+    "C006": 0.8,
+    "C023": 0.5833,
+    "C020": 0.5714,
+    "C014": 0.0
+  },
+  "temporal_comparison": {
+    "heuristic_baseline": {
+      "pr_auc": 0.6829,
+      "roc_auc": 0.5557,
+      "brier_score": 0.2341,
+      "ece": 0.0752
+    },
+    "logreg_platt_calibrated": {
+      "pr_auc": 0.7318,
+      "roc_auc": 0.5921,
+      "brier_score": 0.2235,
+      "ece": 0.0803
+    },
+    "hist_gradient_boosting": {
+      "pr_auc": 0.7273,
+      "roc_auc": 0.5816,
+      "brier_score": 0.2416,
+      "ece": 0.1865
+    }
+  },
+  "note": "Trained on synthetic non-AI resolved rows with strict temporal split. Shadow mode ONLY until real municipal resolution logs are collected."
+}

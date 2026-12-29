@@ -7,6 +7,11 @@ import { getFollowUp } from "@/lib/ai/followup";
 import type { ExtractionResult, FollowUpResult } from "@/lib/ai/schemas";
 import { getTalukas, resolveCategory } from "@/lib/catalog/categories";
 import type { GrievanceTraceContext } from "@/lib/observability/langfuse";
+import {
+  getCategoryMlMode,
+  predictCategoryViaRust,
+  runCategoryShadowComparison,
+} from "@/lib/rust/ml";
 
 export interface IntakeAgentInput {
   transcript: string;
@@ -158,11 +163,43 @@ export async function runIntakeAgent(
     talukas
   );
 
+  // Feature-flagged ML category prediction (shadow = read-only telemetry; hybrid = safe non-sensitive assist)
+  const mlCategoryMode = getCategoryMlMode();
+  const textForModel = extracted.structuredDescription || input.transcript;
+  let finalCategory = resolvedCategory;
+  let finalConfidence =
+    typeof extracted.confidence === "number" ? extracted.confidence : 0;
+
+  if (mlCategoryMode === "shadow") {
+    runCategoryShadowComparison({
+      textForModel,
+      llmCategoryId: resolvedCategory?.category_id ?? null,
+      llmConfidence: finalConfidence,
+      traceId: input.trace?.traceId ?? null,
+    });
+  } else if (
+    mlCategoryMode === "hybrid" &&
+    !resolvedCategory?.sensitive &&
+    (!resolvedCategory || finalConfidence < 0.7)
+  ) {
+    const mlPred = await predictCategoryViaRust(textForModel);
+    if (mlPred && !mlPred.oodFlag && mlPred.confidence >= 0.85) {
+      const mlResolved = await resolveCategory({
+        categoryId: mlPred.categoryId,
+      }).catch(() => null);
+      if (mlResolved && !mlResolved.sensitive) {
+        finalCategory = mlResolved;
+        finalConfidence = mlPred.confidence;
+        modelName = `${modelName}+${mlPred.modelVersion}`;
+      }
+    }
+  }
+
   return {
-    category_id: resolvedCategory?.category_id ?? null,
-    category: resolvedCategory?.category ?? extracted.category ?? "Uncategorized",
-    subcategory: resolvedCategory?.subcategory ?? extracted.subcategory ?? null,
-    resolvedCategory,
+    category_id: finalCategory?.category_id ?? null,
+    category: finalCategory?.category ?? extracted.category ?? "Uncategorized",
+    subcategory: finalCategory?.subcategory ?? extracted.subcategory ?? null,
+    resolvedCategory: finalCategory,
     description: extracted.structuredDescription || input.transcript,
     originalText: input.transcript,
     originalLanguage: extracted.language || input.originalLanguage || "en",
@@ -190,12 +227,11 @@ export async function runIntakeAgent(
       severity: extracted.severity ?? 3,
       urgencyReason: extracted.urgencyReason ?? null,
       safetyRisk:
-        Boolean(extracted.safetyRisk) || Boolean(resolvedCategory?.sensitive),
+        Boolean(extracted.safetyRisk) || Boolean(finalCategory?.sensitive),
       durationText: extracted.durationText ?? null,
     },
     missing_details: extracted.missingFields ?? [],
-    confidence:
-      typeof extracted.confidence === "number" ? extracted.confidence : 0,
+    confidence: finalConfidence,
     model: modelName,
     needsManualReview,
     emotion: {

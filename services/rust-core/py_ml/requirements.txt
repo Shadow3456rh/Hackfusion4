@@ -1,0 +1,4 @@
+# Lightweight, CPU-only runtime dependencies for civitas-rust-core PyO3 ML worker.
+# No PyTorch, no pickle/joblib deserialization, no untrusted dynamic loaders.
+numpy>=1.26,<3.0
+scipy>=1.11,<2.0

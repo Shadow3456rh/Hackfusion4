@@ -5,6 +5,10 @@ import {
   getCategories,
   resolveCategory,
 } from "@/lib/catalog/categories";
+import {
+  evaluateIntakeRulesViaRust,
+  isFollowUpFsmEnabled,
+} from "@/lib/rust/ml";
 
 async function buildFollowUpSystemPrompt(): Promise<string> {
   const categoryBlock = await buildCategoryPromptBlock().catch(
@@ -35,6 +39,33 @@ export async function getFollowUp(
   conversationHistory: Array<{ role: "citizen" | "assistant"; text: string }>,
   questionsAsked: number
 ): Promise<FollowUpResult> {
+  const fsmRules = isFollowUpFsmEnabled()
+    ? await evaluateIntakeRulesViaRust({
+        transcript:
+          conversationHistory
+            .filter((m) => m.role === "citizen")
+            .map((m) => m.text)
+            .join(" ") ||
+          currentReport.structuredDescription ||
+          "",
+        language: currentReport.language ?? null,
+        categoryId: currentReport.categoryId ?? null,
+        category: currentReport.category ?? null,
+        locationText: currentReport.locationText ?? null,
+        durationText: currentReport.durationText ?? null,
+        confidence: currentReport.confidence ?? null,
+        questionsAsked,
+      })
+    : null;
+
+  if (fsmRules && questionsAsked >= 3) {
+    return {
+      question: null,
+      updatedReport: {},
+      isComplete: true,
+    };
+  }
+
   const categories = await getCategories().catch(() => []);
   const categoryIds = categories.map((c) => c.category_id);
   const categoryNames = Array.from(new Set(categories.map((c) => c.category)));
@@ -95,6 +126,20 @@ Return a single JSON object with EXACTLY these keys:
         subcategory: matched.subcategory,
       };
     }
+  }
+
+  if (
+    fsmRules?.shouldForceFollowup &&
+    result.isComplete &&
+    questionsAsked === 0
+  ) {
+    return {
+      ...result,
+      isComplete: false,
+      question:
+        result.question ||
+        "Could you please share what civic issue happened and the exact landmark or street location?",
+    };
   }
 
   return result;

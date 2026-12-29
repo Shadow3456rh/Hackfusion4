@@ -9,6 +9,12 @@ import {
 } from "@/lib/observability/langfuse";
 import { serializeReportForOfficer } from "@/lib/privacy/identity";
 import { authErrorResponse, requireUser } from "@/lib/auth/session";
+import { getTalukas } from "@/lib/catalog/categories";
+import {
+  isDeterministicStatusEnabled,
+  parseStatusQueryViaRust,
+  renderStatusResponseViaRust,
+} from "@/lib/rust/ml";
 
 export async function POST(request: NextRequest) {
   try {
@@ -38,9 +44,23 @@ export async function POST(request: NextRequest) {
 
     let parsed;
     try {
-      parsed = await withSpan(trace, "parse-status-query", () =>
-        parseStatusQuery(query)
-      );
+      if (isDeterministicStatusEnabled()) {
+        const talukas = await getTalukas().catch(() => [] as string[]);
+        const det = await parseStatusQueryViaRust(query, talukas);
+        if (det && det.resolvedDeterministically) {
+          parsed = {
+            trackingRef: det.trackingRef,
+            issueDescription: det.issueDescription,
+            area: det.area,
+            language: det.language,
+          };
+        }
+      }
+      if (!parsed) {
+        parsed = await withSpan(trace, "parse-status-query", () =>
+          parseStatusQuery(query)
+        );
+      }
     } catch {
       const refMatch = query.match(/CL-\d{4}-[A-Z]{3}-\d{5}/i);
       parsed = {
@@ -142,27 +162,39 @@ export async function POST(request: NextRequest) {
     }
 
     try {
-      const statusResponse = await withSpan(
-        trace,
-        "generate-status-response",
-        () =>
-          generateStatusResponse(parsed.language || "en", {
-            trackingRef: report.trackingRef,
-            status: report.status,
-            category: report.category,
-            locationText: report.locationText,
-            structuredDescription: report.structuredDescription,
-            createdAt: report.createdAt.toISOString(),
-            clusterReportCount: report.cluster?.reportCount,
-            lastStatusUpdate: report.statusUpdates[0]
-              ? {
-                  status: report.statusUpdates[0].status,
-                  note: report.statusUpdates[0].note,
-                  createdAt: report.statusUpdates[0].createdAt.toISOString(),
-                }
-              : null,
-          })
-      );
+      let renderedText: string | null = null;
+      if (isDeterministicStatusEnabled()) {
+        renderedText = await renderStatusResponseViaRust({
+          language: parsed.language || "en",
+          trackingRef: report.trackingRef,
+          status: report.status,
+          category: report.category,
+          locationText: report.locationText,
+          clusterReportCount: report.cluster?.reportCount,
+          lastStatusNote: report.statusUpdates[0]?.note ?? null,
+        });
+      }
+
+      const statusResponse = renderedText
+        ? { response: renderedText }
+        : await withSpan(trace, "generate-status-response", () =>
+            generateStatusResponse(parsed.language || "en", {
+              trackingRef: report.trackingRef,
+              status: report.status,
+              category: report.category,
+              locationText: report.locationText,
+              structuredDescription: report.structuredDescription,
+              createdAt: report.createdAt.toISOString(),
+              clusterReportCount: report.cluster?.reportCount,
+              lastStatusUpdate: report.statusUpdates[0]
+                ? {
+                    status: report.statusUpdates[0].status,
+                    note: report.statusUpdates[0].note,
+                    createdAt: report.statusUpdates[0].createdAt.toISOString(),
+                  }
+                : null,
+            })
+          );
       await flushLangfuse();
 
       const safeReport = serializeReportForOfficer({

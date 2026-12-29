@@ -1,17 +1,20 @@
 pub mod auth;
 pub mod boundaries;
 pub mod geo;
+pub mod intake_rules;
 pub mod math;
 pub mod media;
+pub mod ml;
 pub mod privacy;
 pub mod priority;
 pub mod ratelimit;
 pub mod sla;
+pub mod status;
 
 use std::sync::Arc;
 
 use axum::{
-    extract::DefaultBodyLimit,
+    extract::{DefaultBodyLimit, State},
     middleware,
     routing::{get, post},
     Json, Router,
@@ -22,33 +25,43 @@ use tower_http::limit::RequestBodyLimitLayer;
 use crate::auth::bearer_auth_middleware;
 use crate::boundaries::{boundaries_fetch_handler, BoundaryCache};
 use crate::geo::cluster_match_handler;
+use crate::intake_rules::intake_rules_handler;
 use crate::media::sanitize_handler;
+use crate::ml::{ml_category_handler, ml_sla_handler, MlEngine};
 use crate::privacy::scrub_handler;
 use crate::priority::priority_batch_handler;
 use crate::ratelimit::{ratelimit_handler, BoundedRateLimiter};
 use crate::sla::sla_batch_handler;
+use crate::status::{status_parse_handler, status_render_handler};
 
 pub struct AppState {
     pub internal_secret: String,
     pub rate_limiter: BoundedRateLimiter,
     pub boundary_cache: BoundaryCache,
+    pub ml_engine: MlEngine,
 }
 
 impl AppState {
     pub fn new(internal_secret: String) -> Arc<Self> {
+        Self::new_with_ml(internal_secret, MlEngine::init_from_env())
+    }
+
+    pub fn new_with_ml(internal_secret: String, ml_engine: MlEngine) -> Arc<Self> {
         Arc::new(Self {
             internal_secret,
             rate_limiter: BoundedRateLimiter::new(ratelimit::DEFAULT_MAX_KEYS),
             boundary_cache: BoundaryCache::new(),
+            ml_engine,
         })
     }
 }
 
-async fn healthz_handler() -> Json<serde_json::Value> {
+async fn healthz_handler(State(state): State<Arc<AppState>>) -> Json<serde_json::Value> {
     Json(json!({
         "status": "ok",
         "service": "civitas-rust-core",
         "version": env!("CARGO_PKG_VERSION"),
+        "ml": state.ml_engine.health_json(),
     }))
 }
 
@@ -81,6 +94,26 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route(
             "/boundaries/fetch",
             post(boundaries_fetch_handler).layer(DefaultBodyLimit::max(16 * 1024)),
+        )
+        .route(
+            "/status/parse",
+            post(status_parse_handler).layer(DefaultBodyLimit::max(64 * 1024)),
+        )
+        .route(
+            "/status/render",
+            post(status_render_handler).layer(DefaultBodyLimit::max(64 * 1024)),
+        )
+        .route(
+            "/intake/rules",
+            post(intake_rules_handler).layer(DefaultBodyLimit::max(128 * 1024)),
+        )
+        .route(
+            "/ml/category",
+            post(ml_category_handler).layer(DefaultBodyLimit::max(64 * 1024)),
+        )
+        .route(
+            "/ml/sla",
+            post(ml_sla_handler).layer(DefaultBodyLimit::max(2 * 1024 * 1024)),
         )
         .layer(RequestBodyLimitLayer::new(12 * 1024 * 1024))
         .route_layer(middleware::from_fn_with_state(

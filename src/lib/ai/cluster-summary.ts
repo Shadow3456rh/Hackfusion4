@@ -1,5 +1,6 @@
 import { generateJson } from "./llm";
 import { ClusterSummarySchema, type ClusterSummaryResult } from "./schemas";
+import { isDeterministicClusterSummaryEnabled } from "@/lib/rust/ml";
 
 const CLUSTER_SUMMARY_PROMPT = `You generate concise summaries for incident clusters in Civitas Lens, a civic reporting system.
 
@@ -53,6 +54,10 @@ export async function generateClusterSummary(
   }>
 ): Promise<ClusterSummaryResult> {
   if (reports.length <= 1) {
+    return buildFallbackClusterSummary(reports);
+  }
+
+  if (isDeterministicClusterSummaryEnabled() && reports.length < 5) {
     return buildFallbackClusterSummary(reports);
   }
 

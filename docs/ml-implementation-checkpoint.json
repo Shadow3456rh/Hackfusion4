@@ -1,0 +1,80 @@
+{
+  "checkpointVersion": "1.0.0",
+  "generatedAt": "2026-12-29T18:13:30Z",
+  "project": "civitas-lens",
+  "gitBranch": "main",
+  "baseCommit": "80094cd",
+  "status": "completed_and_verified",
+  "runtime": {
+    "appUrl": "http://localhost:3001",
+    "portBinding": "3001:3000",
+    "rustCoreImage": "hackfusion4-rust-core:latest",
+    "rustCoreImageSize": "563MB",
+    "rustCoreInternalPort": 4100,
+    "rustCoreHostExposed": false,
+    "mlEngine": "pyo3-numpy-pickle-free",
+    "pythonRuntime": "python3.11 (numpy + scipy only, zero pickle/joblib/PyTorch)"
+  },
+  "models": {
+    "category": {
+      "version": "category-tfidf-logreg-v1.0.0",
+      "dataOrigin": "SYNTHETIC_DEMO_BASELINE",
+      "recommendedMode": "shadow",
+      "approvedForLiveRouting": false,
+      "cv5GroupKFold": {
+        "accuracy": 1.0,
+        "macroF1": 1.0,
+        "weightedF1": 1.0,
+        "top3Accuracy": 1.0,
+        "ece": 0.0,
+        "sensitiveRecall": 1.0
+      }
+    },
+    "sla": {
+      "version": "sla-logreg-platt-v1.0.0",
+      "dataOrigin": "SYNTHETIC_DEMO_BASELINE",
+      "recommendedMode": "shadow",
+      "approvedForLiveRouting": false,
+      "temporalHoldout": {
+        "heuristicBaseline": { "prAuc": 0.6829, "rocAuc": 0.5557, "brier": 0.2341, "ece": 0.0752 },
+        "logregPlattCalibrated": { "prAuc": 0.7318, "rocAuc": 0.5921, "brier": 0.2235, "ece": 0.0803 },
+        "histGradientBoosting": { "prAuc": 0.7273, "rocAuc": 0.5816, "brier": 0.2416, "ece": 0.1865 }
+      }
+    }
+  },
+  "featureFlags": {
+    "ML_DETERMINISTIC_STATUS_ENABLED": { "envExampleDefault": false, "devCompose": true },
+    "ML_DETERMINISTIC_CLUSTER_SUMMARY_ENABLED": { "envExampleDefault": false, "devCompose": true },
+    "ML_FOLLOWUP_FSM_ENABLED": { "envExampleDefault": false, "devCompose": true },
+    "ML_MEDIA_QUALITY_PRECHECK_ENABLED": { "envExampleDefault": false, "devCompose": true },
+    "ML_CATEGORY_MODE": { "envExampleDefault": "off", "devCompose": "shadow" },
+    "ML_SLA_MODE": { "envExampleDefault": "off", "devCompose": "shadow" }
+  },
+  "verification": {
+    "cargoTest": { "status": "pass", "passed": 21, "failed": 0 },
+    "cargoClippy": { "status": "pass", "flags": "--all-targets -- -D warnings" },
+    "dockerBuildPyo3Ml": { "status": "pass", "imageSize": "563MB" },
+    "rustCoreHealth": "healthy (ml.status=ready, SHA-256 verified)",
+    "civitasLensHttp": 200,
+    "tsc": { "status": "pass", "errors": 0 },
+    "lint": { "status": "pass", "warnings": 0, "errors": 0 },
+    "mlShadowAndFallbackTest": {
+      "status": "pass",
+      "concurrency20MlPlusRlMs": 10,
+      "rateLimitMs": 10
+    },
+    "rustParityTest": { "status": "pass" },
+    "regressionSuites": {
+      "geoCluster": "pass",
+      "priorityAndLabels": "pass",
+      "supabaseS3": "pass",
+      "authValidation": "pass",
+      "authCallback": "pass"
+    }
+  },
+  "rollback": {
+    "instantToggle": "Set affected ML_* flag to false/off (or RUST_CORE_ENABLED=false) and restart civitas-lens",
+    "requiresDbMigration": false,
+    "requiresAuthChange": false
+  }
+}

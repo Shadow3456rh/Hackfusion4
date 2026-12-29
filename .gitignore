@@ -33,3 +33,6 @@ Thumbs.db
 
 # Rust build artifacts
 services/rust-core/target/
+services/rust-core/.venv-train/
+services/rust-core/py_ml/**/__pycache__/
+*.pyc

@@ -18,6 +18,12 @@ import {
   SLA_HIGH_RISK_THRESHOLD,
 } from "./predictor";
 import { isRustCoreEnabled, rustPostJson } from "@/lib/rust/client";
+import {
+  getSlaMlMode,
+  predictSlaBatchViaRust,
+  runSlaShadowComparison,
+  type RustSlaMlItem,
+} from "@/lib/rust/ml";
 import { dispatchLiveCitizenEmail } from "@/lib/notifications/citizenEmail";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -199,10 +205,81 @@ export async function runSlaMonitoringSweep(options?: {
     }
   }
 
+  const slaMlMode = getSlaMlMode();
+  const slaMlItems: RustSlaMlItem[] =
+    slaMlMode === "off" || preparedInputs.length === 0
+      ? []
+      : preparedInputs.map(({ report, benchmark, slaDays, deptBacklog }) => {
+          const safeSlaDays = slaDays > 0 ? slaDays : 7;
+          const windowMs = safeSlaDays * DAY_MS;
+          const remainingMs = report.slaDueAt
+            ? report.slaDueAt.getTime() - now.getTime()
+            : windowMs - (now.getTime() - report.createdAt.getTime());
+          const elapsedRatio =
+            remainingMs <= 0
+              ? 1
+              : Math.max(
+                  1 - Math.min(Math.max(remainingMs / windowMs, 0), 1),
+                  Math.min(
+                    Math.max(
+                      (now.getTime() - report.createdAt.getTime()) / windowMs,
+                      0
+                    ),
+                    1
+                  )
+                );
+          const p90 = benchmark?.p90_resolution_days ?? null;
+          return {
+            reportId: report.id,
+            elapsedRatio,
+            p90Ratio: p90 !== null ? p90 / safeSlaDays : 0.7,
+            backlogNorm: Math.min(1, Math.max(0, deptBacklog / 20)),
+            reopenScore: Math.min(
+              1,
+              report.disputeCount * 0.5 + (report.status === "REOPENED" ? 0.5 : 0)
+            ),
+            slaDays: safeSlaDays,
+            isSensitive: Boolean(report.categoryMaster?.sensitive),
+            isHighOrCritical: report.severity >= 4,
+            catBreachRate: benchmark?.predicted_breach_rate ?? 0.5,
+          };
+        });
+
+  const activeMlProbsById = new Map<string, number>();
+  if (slaMlMode === "active" && slaMlItems.length > 0) {
+    const mlRes = await predictSlaBatchViaRust(slaMlItems);
+    if (mlRes?.results?.length === slaMlItems.length) {
+      for (const r of mlRes.results) {
+        activeMlProbsById.set(r.reportId, r.breachProbability);
+      }
+    }
+  } else if (slaMlMode === "shadow" && slaMlItems.length > 0) {
+    const detScores = new Map<string, number>();
+    for (const { report, benchmark, slaDays, deptBacklog } of preparedInputs) {
+      const p =
+        predictionsByReportId.get(report.id) ??
+        predictBreachRisk({
+          status: report.status,
+          createdAt: report.createdAt,
+          slaDueAt: report.slaDueAt,
+          slaDays,
+          disputeCount: report.disputeCount,
+          departmentBacklogCount: deptBacklog,
+          benchmark,
+          now,
+        });
+      detScores.set(report.id, p.breachRisk);
+    }
+    runSlaShadowComparison({
+      items: slaMlItems,
+      deterministicScoresById: detScores,
+    });
+  }
+
   for (const { report, benchmark, slaDays, deptBacklog, locKey, recurrenceCount, isChronic } of preparedInputs) {
     if (isChronic) chronicRecurrences += 1;
 
-    const prediction =
+    const basePrediction =
       predictionsByReportId.get(report.id) ??
       predictBreachRisk({
         status: report.status,
@@ -214,6 +291,15 @@ export async function runSlaMonitoringSweep(options?: {
         benchmark,
         now,
       });
+
+    const mlProb = activeMlProbsById.get(report.id);
+    const prediction =
+      typeof mlProb === "number" && basePrediction.breachRiskBand !== "BREACHED"
+        ? {
+            ...basePrediction,
+            breachRisk: Math.round(Math.max(basePrediction.breachRisk, mlProb) * 1000) / 1000,
+          }
+        : basePrediction;
 
     await prisma.report.update({
       where: { id: report.id },

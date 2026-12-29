@@ -12,6 +12,10 @@ path = "src/lib.rs"
 name = "civitas-rust-core"
 path = "src/main.rs"
 
+[features]
+default = []
+pyo3-ml = ["dep:pyo3", "dep:numpy", "dep:ndarray"]
+
 [dependencies]
 axum = "0.8"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "time"] }
@@ -32,6 +36,9 @@ rayon = "1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip"] }
 lru = "0.12"
 parking_lot = "0.12"
+pyo3 = { version = "0.24", optional = true }
+numpy = { version = "0.24", optional = true }
+ndarray = { version = "0.16", optional = true }
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
