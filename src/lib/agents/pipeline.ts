@@ -11,6 +11,7 @@ import { runRagAgent } from "./rag";
 import { runPolicyAgent } from "./policy";
 import { runDecisionAgent } from "./decision";
 import { runActionAgent } from "./action";
+import { resolveActiveEffectivePolicy } from "@/lib/policy/engine";
 import {
   analyzeComplaintImages,
   buildUnableToVerifyRecord,
@@ -175,6 +176,13 @@ export async function runGrievancePipeline(input: RunPipelineInput) {
     },
   });
 
+  const effectiveLocalPolicy = intake.category_id
+    ? await resolveActiveEffectivePolicy(
+        intake.category_id,
+        intake.location.taluka || intake.location.locationText
+      ).catch(() => null)
+    : null;
+
   const policy = await withSpan(
     trace,
     "Policy",
@@ -185,6 +193,10 @@ export async function runGrievancePipeline(input: RunPipelineInput) {
         ragSupportsResolution: rag.supportsResolution,
         ragWarningCount: rag.warningCases.length,
         escalationFlag: intake.emotion.escalationFlag,
+        localRuleRequireReview: Boolean(
+          effectiveLocalPolicy?.matchedLocalRule &&
+            effectiveLocalPolicy.requiresHumanReview
+        ),
       }),
     {
       category_id: intake.category_id,
@@ -212,6 +224,14 @@ export async function runGrievancePipeline(input: RunPipelineInput) {
         rag,
         policy,
         category: intake.resolvedCategory,
+        effectiveOverride: effectiveLocalPolicy?.matchedLocalRule
+          ? {
+              departmentId: effectiveLocalPolicy.departmentId,
+              defaultAssignee: effectiveLocalPolicy.defaultAssignee,
+              slaDays: effectiveLocalPolicy.slaDays,
+              matchedLocalRule: true,
+            }
+          : null,
       }),
     { policyDecision: policy.policyDecision, ruleId: policy.ruleId }
   );

@@ -78,6 +78,8 @@ interface AssignedReport {
   status: string;
   departmentId: string | null;
   departmentName: string | null;
+  evidenceMode?: string;
+  escalationHours?: string;
   slaDueAt: string | null;
   assignmentDeadline: string | null;
   assignmentRemarks: string | null;
@@ -822,6 +824,18 @@ export default function OfficerPortalPage() {
 
                 {actionType !== "REQUEST_INFO" && (
                   <div className="space-y-2">
+                    {actionType === "SUBMIT_COMPLETION" &&
+                      selected.evidenceMode &&
+                      selected.evidenceMode !== "default" && (
+                        <div className="rounded-xl border border-[#087F83]/25 bg-[#EAF8F5] px-3 py-2 text-[11px] font-medium text-[#087F83]">
+                          Policy evidence mode:{" "}
+                          <span className="font-bold">
+                            {selected.evidenceMode === "before_after"
+                              ? "Before & After Photo Required"
+                              : "Officer Work Note Required (photo optional)"}
+                          </span>
+                        </div>
+                      )}
                     <div className="flex flex-wrap items-center gap-2">
                       <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-gray-300 bg-white text-xs font-medium cursor-pointer hover:bg-[#EAF3FF]">
                         <Upload className="w-3.5 h-3.5 text-[#087F83]" />

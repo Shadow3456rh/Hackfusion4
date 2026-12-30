@@ -24,6 +24,7 @@ export interface PolicyAgentInput {
   ragSupportsResolution?: boolean;
   ragWarningCount?: number;
   escalationFlag?: boolean;
+  localRuleRequireReview?: boolean;
 }
 
 export interface PolicyAgentOutput {
@@ -66,6 +67,7 @@ export function runPolicyAgent(input: PolicyAgentInput): PolicyAgentOutput {
     ragSupportsResolution = false,
     ragWarningCount = 0,
     escalationFlag = false,
+    localRuleRequireReview = false,
   } = input;
   const policyNote = category?.policy_note ?? null;
   const warningSuffix =
@@ -129,6 +131,21 @@ export function runPolicyAgent(input: PolicyAgentInput): PolicyAgentOutput {
   // (c) Identity hiding flag recorded
   if (identityHidden) {
     appliedRules.push("RULE_IDENTITY_HIDING");
+  }
+
+  // Local taluka rule require_review=True enforces human review (false never weakens master rules)
+  if (localRuleRequireReview) {
+    appliedRules.push("RULE_MANUAL_FALLBACK");
+    return {
+      policyDecision: "HUMAN_REVIEW",
+      ruleId: "RULE_MANUAL_FALLBACK",
+      appliedRules,
+      identityHidden,
+      confidence,
+      threshold,
+      policyNote,
+      reasoning: `RULE_MANUAL_FALLBACK: Active local taluka rule for ${category.category_id} requires human review.${noteSuffix}`,
+    };
   }
 
   // (d) Auto-resolution allowed + confidence >= threshold + RAG evidence supports resolution

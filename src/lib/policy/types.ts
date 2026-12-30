@@ -14,6 +14,7 @@ export interface PolicyValidationRules {
   maxLength?: number;
   min?: number;
   max?: number;
+  integerOnly?: boolean;
   options?: string[];
   pattern?: string;
 }
@@ -53,11 +54,47 @@ export interface PolicySnapshotCategoryRule {
   identityHiding: boolean;
   autoResolutionAllowed: boolean;
   policyNote: string | null;
+  defaultPriority?: string;
+  requiredFields?: string[];
+  evidenceMode?: string;
+  escalationHours?: string;
+}
+
+export interface PolicyLocalRuleInput {
+  categoryId: string;
+  taluka: string;
+  departmentId: string;
+  slaDays: number;
+  requireReview: boolean;
+}
+
+export interface PolicyDepartmentSnapshot {
+  departmentId: string;
+  departmentName: string;
+  serviceScope: string;
+  jurisdictionType: string;
+  jurisdictionMapping: string;
+  contactEmailDemo: string;
+  contactChannel: string;
+  mockWebhookId: string;
+  isRealContact: boolean;
+  notes: string | null;
+}
+
+export interface PolicyCsvValidationError {
+  code: string;
+  file: string;
+  row: number;
+  field: string;
+  message: string;
 }
 
 export interface PolicySnapshot {
   categoryRules: PolicySnapshotCategoryRule[];
   schemaFields: PolicySchemaFieldInput[];
+  localRules?: PolicyLocalRuleInput[];
+  departments?: PolicyDepartmentSnapshot[];
+  sourceBundleVersion?: string;
 }
 
 export interface PolicyPublishProposal {

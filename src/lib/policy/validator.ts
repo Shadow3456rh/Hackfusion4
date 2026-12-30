@@ -518,12 +518,44 @@ export function validateDynamicFieldValue(
   }
 
   if (field.fieldType === "number") {
+    if (rules.integerOnly) {
+      if (typeof rawValue === "boolean") {
+        return {
+          valid: false,
+          normalized: null,
+          error: `"${field.fieldLabel}" must be a whole integer number.`,
+        };
+      }
+      if (typeof rawValue === "string") {
+        const trimmed = rawValue.trim();
+        if (!/^-?\d+$/.test(trimmed)) {
+          return {
+            valid: false,
+            normalized: null,
+            error: `"${field.fieldLabel}" must be a whole integer number.`,
+          };
+        }
+      } else if (typeof rawValue !== "number" || !Number.isInteger(rawValue)) {
+        return {
+          valid: false,
+          normalized: null,
+          error: `"${field.fieldLabel}" must be a whole integer number.`,
+        };
+      }
+    }
     const num = typeof rawValue === "number" ? rawValue : Number(String(rawValue).trim());
     if (!Number.isFinite(num)) {
       return {
         valid: false,
         normalized: null,
         error: `"${field.fieldLabel}" must be a valid number.`,
+      };
+    }
+    if (rules.integerOnly && !Number.isInteger(num)) {
+      return {
+        valid: false,
+        normalized: null,
+        error: `"${field.fieldLabel}" must be a whole integer number.`,
       };
     }
     if (typeof rules.min === "number" && num < rules.min) {

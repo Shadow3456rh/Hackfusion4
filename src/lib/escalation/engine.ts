@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db/prisma";
 import { getEffectiveNow } from "@/lib/clock/sim-clock";
 import { getEscalationLevelLabel } from "@/lib/auth/roles";
 import { emitOverviewChange } from "@/lib/realtime/overview-bus";
+import { parseEscalationHours } from "@/lib/policy/csv-bundle";
 
 const HOUR_MS = 3_600_000;
 
@@ -24,7 +25,6 @@ export interface EscalateOnceParams {
  */
 export async function escalateGrievanceOnce(params: EscalateOnceParams) {
   const now = params.now ?? (await getEffectiveNow());
-  const nextDeadlineHours = params.nextDeadlineHours ?? 24;
 
   try {
     const outcome = await prisma.$transaction(async (tx) => {
@@ -37,6 +37,9 @@ export async function escalateGrievanceOnce(params: EscalateOnceParams) {
 
       const report = await tx.report.findUnique({
         where: { id: params.reportId },
+        include: {
+          categoryMaster: { select: { escalation_hours: true } },
+        },
       });
       if (!report) {
         return { escalated: false as const, duplicate: false, reason: "Report not found" };
@@ -68,6 +71,14 @@ export async function escalateGrievanceOnce(params: EscalateOnceParams) {
 
       const toLevel = fromLevel + 1;
       const humanIntervention = toLevel >= 4;
+      const escWindows = parseEscalationHours(report.categoryMaster?.escalation_hours);
+      const policyWindowHours =
+        toLevel === 2
+          ? escWindows.supervisorHours
+          : toLevel === 3
+            ? escWindows.seniorHours
+            : 24;
+      const nextDeadlineHours = params.nextDeadlineHours ?? policyWindowHours;
       const previousDeadline = report.slaDueAt;
       const newDeadline = humanIntervention
         ? previousDeadline

@@ -9,6 +9,12 @@ export interface DecisionAgentInput {
   rag: RagAgentOutput;
   policy: PolicyAgentOutput;
   category: Category | null;
+  effectiveOverride?: {
+    departmentId: string;
+    defaultAssignee: string;
+    slaDays: number;
+    matchedLocalRule: boolean;
+  } | null;
 }
 
 export interface DecisionAgentOutput {
@@ -27,26 +33,35 @@ export interface DecisionAgentOutput {
 export function runDecisionAgent(
   input: DecisionAgentInput
 ): DecisionAgentOutput {
-  const { intake, policy, category } = input;
+  const { intake, policy, category, effectiveOverride } = input;
   const targetStatus =
     policy.policyDecision === "HUMAN_REVIEW" || intake.needsManualReview
       ? "UNDER_REVIEW"
       : "RECEIVED";
 
-  const slaDueAt = category ? computeSlaDueAt(category.sla_days) : null;
+  const effectiveSlaDays = effectiveOverride?.slaDays ?? category?.sla_days ?? null;
+  const departmentId =
+    effectiveOverride?.departmentId ?? category?.responsible_department_id ?? null;
+  const assigneeId =
+    effectiveOverride?.defaultAssignee ?? category?.default_assignee ?? null;
+
+  const slaDueAt = effectiveSlaDays !== null ? computeSlaDueAt(effectiveSlaDays) : null;
   const breachRisk = computeBreachRisk(slaDueAt, targetStatus);
+  const localNote = effectiveOverride?.matchedLocalRule
+    ? " [local_rule override applied]"
+    : "";
 
   return {
     policyDecision: policy.policyDecision,
     policyReason: policy.ruleId,
     targetStatus,
-    departmentId: category?.responsible_department_id ?? null,
-    assigneeId: category?.default_assignee ?? null,
+    departmentId,
+    assigneeId,
     slaDueAt,
     breachRisk,
     identityHidden: policy.identityHidden,
     needsManualReview:
       policy.policyDecision === "HUMAN_REVIEW" || intake.needsManualReview,
-    reasoning: `Decision=${policy.policyDecision} via ${policy.ruleId}; targetStatus=${targetStatus}; department=${category?.responsible_department_id ?? "UNASSIGNED"}. ${policy.reasoning}`,
+    reasoning: `Decision=${policy.policyDecision} via ${policy.ruleId}; targetStatus=${targetStatus}; department=${departmentId ?? "UNASSIGNED"}${localNote}. ${policy.reasoning}`,
   };
 }

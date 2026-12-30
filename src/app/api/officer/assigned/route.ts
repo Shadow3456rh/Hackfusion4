@@ -62,6 +62,9 @@ export async function GET(request: NextRequest) {
         orderBy: [{ assignmentDeadline: "asc" }, { createdAt: "desc" }],
         include: {
           department: { select: { department_id: true, department_name: true } },
+          categoryMaster: {
+            select: { evidence_mode: true, escalation_hours: true },
+          },
           statusUpdates: { orderBy: { createdAt: "desc" }, take: 20 },
           workOrders: {
             where: isAdmin ? undefined : { assignedOfficerId: user.id },
@@ -123,6 +126,8 @@ export async function GET(request: NextRequest) {
             photoUrls: parseStringArray(r.photoUrls),
             emotionTags: parseStringArray(r.emotionTags),
             departmentName: r.department?.department_name ?? r.departmentId,
+            evidenceMode: r.categoryMaster?.evidence_mode ?? "default",
+            escalationHours: r.categoryMaster?.escalation_hours ?? "24|12",
             assignmentDeadline: r.assignmentDeadline?.toISOString() ?? null,
             assignmentRemarks: r.assignmentRemarks ?? null,
             workOrders: r.workOrders,
@@ -171,7 +176,11 @@ export async function PATCH(request: NextRequest) {
     const { reportId, action, status, remarks, evidenceUrl } = parsed.data;
     const report = await prisma.report.findFirst({
       where: { OR: [{ id: reportId }, { trackingRef: reportId }] },
-      include: { workOrders: true },
+      include: {
+        workOrders: true,
+        categoryMaster: { select: { evidence_mode: true } },
+        repairVerifications: { select: { id: true }, take: 1 },
+      },
     });
     if (!report) {
       return NextResponse.json({ success: false, error: "Report not found" }, { status: 404 });
@@ -206,6 +215,35 @@ export async function PATCH(request: NextRequest) {
         },
         { status: 409 }
       );
+    }
+
+    // V3+ policy evidence_mode enforcement on completion submission
+    if (action === "SUBMIT_COMPLETION") {
+      const evidenceMode = (report.categoryMaster?.evidence_mode || "default").toLowerCase();
+      if (
+        evidenceMode === "before_after" &&
+        !evidenceUrl &&
+        report.repairVerifications.length === 0
+      ) {
+        return NextResponse.json(
+          {
+            success: false,
+            error:
+              "Active policy requires before-and-after photo evidence (evidence_mode=before_after). Please attach an after-repair photo before submitting completion.",
+          },
+          { status: 400 }
+        );
+      }
+      if (evidenceMode === "officer_note" && remarks.trim().length < 10) {
+        return NextResponse.json(
+          {
+            success: false,
+            error:
+              "Active policy requires a descriptive officer work note (evidence_mode=officer_note, at least 10 characters).",
+          },
+          { status: 400 }
+        );
+      }
     }
 
     const now = new Date();

@@ -20,9 +20,11 @@ import {
   Clock,
   FilePlus2,
   Lock,
+  Upload,
 } from "lucide-react";
+import { PolicyCsvImportTab } from "./PolicyCsvImportTab";
 
-type SubTab = "overview" | "rules" | "schema" | "versions" | "audit";
+type SubTab = "overview" | "rules" | "schema" | "import" | "versions" | "audit";
 type FieldType = "text" | "number" | "date" | "dropdown" | "location" | "boolean";
 
 interface CategoryRow {
@@ -626,6 +628,11 @@ export function PolicyManagementPanel({
               icon: FilePlus2,
             },
             {
+              id: "import",
+              label: "Import CSV Bundle",
+              icon: Upload,
+            },
+            {
               id: "versions",
               label: `Version History (${overview.versions.length})`,
               icon: History,
@@ -1022,6 +1029,16 @@ export function PolicyManagementPanel({
             </button>
           </div>
         </div>
+      )}
+
+      {/* CSV BUNDLE IMPORT */}
+      {subTab === "import" && (
+        <PolicyCsvImportTab
+          activeVersionTag={overview.activeVersion.versionTag}
+          onActivated={async () => {
+            await loadData();
+          }}
+        />
       )}
 
       {/* VERSION HISTORY */}

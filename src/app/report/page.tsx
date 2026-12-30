@@ -220,6 +220,7 @@ export default function ReportIssuePage() {
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const extractAbortRef = useRef<AbortController | null>(null);
 
   // Auth & preference initialization
   const restoreDraftRecord = useCallback((draft: OfflineDraftRecord) => {
@@ -232,13 +233,22 @@ export default function ReportIssuePage() {
     setExtractionModel(draft.extractionModel ?? null);
     setPhotos(Array.isArray(draft.photos) ? draft.photos : []);
     setLocation(draft.location ?? null);
+    const hasReport = Boolean(draft.reportData);
     if (draft.reportData) {
       setReportData(draft.reportData as unknown as ReportData);
     }
     if (draft.customFields) {
       setCustomFields(draft.customFields);
     }
-    setStage((draft.stage >= 1 && draft.stage <= 5 ? draft.stage : 1) as Stage);
+    let safeStage = draft.stage >= 1 && draft.stage <= 5 ? draft.stage : 1;
+    // Never restore onto transient Stage 2 (Analyze spinner) or past Stage 2 without extracted data
+    if (safeStage === 2) {
+      safeStage = hasReport ? 3 : 1;
+    } else if (safeStage >= 3 && !hasReport) {
+      safeStage = 1;
+    }
+    setIsProcessingAI(false);
+    setStage(safeStage as Stage);
     setSavedDraft(null);
   }, []);
 
@@ -394,7 +404,7 @@ export default function ReportIssuePage() {
     const snapshot: OfflineDraftRecord = {
       userId: currentUserId,
       updatedAt: new Date().toISOString(),
-      stage,
+      stage: stage === 2 ? (reportData ? 3 : 1) : stage,
       initialInput,
       followUpInput,
       messages,
@@ -641,15 +651,26 @@ export default function ReportIssuePage() {
     setIsProcessingAI(true);
 
     try {
-      const extractRes = await fetch("/api/extract", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          transcript: rawText,
-          lat: location?.lat,
-          lng: location?.lng,
-        }),
-      });
+      extractAbortRef.current?.abort();
+      const extractController = new AbortController();
+      extractAbortRef.current = extractController;
+      const extractTimeout = setTimeout(() => extractController.abort(), 35000);
+
+      let extractRes: Response;
+      try {
+        extractRes = await fetch("/api/extract", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            transcript: rawText,
+            lat: location?.lat,
+            lng: location?.lng,
+          }),
+          signal: extractController.signal,
+        });
+      } finally {
+        clearTimeout(extractTimeout);
+      }
 
       const extractJson = await extractRes.json();
       if (!extractRes.ok || !extractJson.success) {
@@ -732,9 +753,14 @@ export default function ReportIssuePage() {
 
       setStage(4);
     } catch (err) {
-      setStatusError(err instanceof Error ? err.message : "Something went wrong.");
+      if (err instanceof Error && err.name === "AbortError") {
+        setStatusError("Analysis timed out or was cancelled. Please try again.");
+      } else {
+        setStatusError(err instanceof Error ? err.message : "Something went wrong.");
+      }
       setStage(1);
     } finally {
+      extractAbortRef.current = null;
       setIsProcessingAI(false);
     }
   };
@@ -1571,6 +1597,21 @@ export default function ReportIssuePage() {
                   size="lg"
                   label="Understanding category, location, urgency & preserving emotion..."
                 />
+              </div>
+
+              <div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    extractAbortRef.current?.abort();
+                    extractAbortRef.current = null;
+                    setIsProcessingAI(false);
+                    setStage(1);
+                  }}
+                  className="btn-secondary text-sm px-4 py-2"
+                >
+                  ← Back to Edit
+                </button>
               </div>
             </section>
           )}

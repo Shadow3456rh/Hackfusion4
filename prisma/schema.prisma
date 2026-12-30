@@ -184,6 +184,9 @@ model Category {
   default_priority          String
   auto_resolution_allowed   Boolean @default(true)
   policy_note               String?
+  required_fields           String?
+  evidence_mode             String  @default("default")
+  escalation_hours          String  @default("24|12")
 
   department           Department            @relation(fields: [responsible_department_id], references: [department_id])
   reports              Report[]
@@ -376,12 +379,29 @@ model PolicyVersion {
   activatedAt        DateTime?
 
   schemaFields        PolicySchemaField[]
+  localRules          PolicyLocalRule[]
   policyApplications  GrievancePolicyApplication[]
   missingInfoRequests MissingInfoRequest[]
   auditLogs           PolicyAuditLog[]
 
   @@index([status])
   @@index([publishedAt])
+}
+
+model PolicyLocalRule {
+  id              String   @id @default(cuid())
+  policyVersionId String
+  categoryId      String
+  taluka          String
+  departmentId    String
+  slaDays         Int
+  requireReview   Boolean  @default(false)
+  createdAt       DateTime @default(now())
+
+  policyVersion PolicyVersion @relation(fields: [policyVersionId], references: [id], onDelete: Cascade)
+
+  @@unique([policyVersionId, categoryId, taluka])
+  @@index([policyVersionId, categoryId])
 }
 
 model PolicySchemaField {
