@@ -4,6 +4,7 @@ import { generateTrackingRef } from "@/lib/utils/tracking";
 import { writeAuditBatch } from "@/lib/audit/audit";
 import { clusterReport } from "@/lib/geo/cluster";
 import {
+  scrubIdentityFromText,
   serializeReportForOfficer,
   type RawIdentityInput,
 } from "@/lib/privacy/identity";
@@ -44,6 +45,7 @@ export interface ActionAgentInput {
   userId?: string | null;
   skipClustering?: boolean;
   deferClustering?: boolean;
+  citizenRequestedAnonymity?: boolean;
 }
 
 export async function runActionAgent(input: ActionAgentInput) {
@@ -62,6 +64,7 @@ export async function runActionAgent(input: ActionAgentInput) {
     userId = null,
     skipClustering = false,
     deferClustering = false,
+    citizenRequestedAnonymity = false,
   } = input;
 
   const [benchmarks, deptBacklogCount, recurrence, prefetchedCategory, activePolicy] = await Promise.all([
@@ -125,6 +128,26 @@ export async function runActionAgent(input: ActionAgentInput) {
     escalation: Awaited<ReturnType<typeof raiseEscalationTool>> | null;
   };
 
+  const shouldScrubRaw = Boolean(decision.identityHidden || citizenRequestedAnonymity);
+  const safeOriginalText = shouldScrubRaw
+    ? scrubIdentityFromText(intake.originalText, prefetchedIdentity) || intake.originalText
+    : intake.originalText;
+  const safeTranslatedText = shouldScrubRaw
+    ? scrubIdentityFromText(intake.translatedText, prefetchedIdentity)
+    : intake.translatedText;
+  const safeSummary = shouldScrubRaw
+    ? scrubIdentityFromText(intake.summary, prefetchedIdentity)
+    : intake.summary;
+  const safeDescription = shouldScrubRaw
+    ? scrubIdentityFromText(intake.description, prefetchedIdentity) || intake.description
+    : intake.description;
+  const safeLocationText = shouldScrubRaw
+    ? scrubIdentityFromText(intake.location.locationText, prefetchedIdentity)
+    : intake.location.locationText;
+  const safeAddress = shouldScrubRaw
+    ? scrubIdentityFromText(intake.location.address, prefetchedIdentity)
+    : intake.location.address;
+
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       persisted = await prisma.$transaction(
@@ -133,23 +156,29 @@ export async function runActionAgent(input: ActionAgentInput) {
             data: {
               ...(userId ? { userId } : {}),
               trackingRef: currentTrackingRef,
-              originalText: intake.originalText,
+              originalText: safeOriginalText,
               originalLanguage: intake.originalLanguage,
-              translatedText: intake.translatedText,
+              translatedText: safeTranslatedText,
               category: intake.category,
               categoryId: intake.category_id,
               departmentId: decision.departmentId,
               assigneeId: decision.assigneeId,
               subcategory: intake.subcategory,
-              summary: intake.summary,
-              structuredDescription: intake.description,
-              structuredDescriptionHi: intake.structuredDescriptionHi,
-              structuredDescriptionMr: intake.structuredDescriptionMr,
-              citizenVoiceSummary: intake.emotion.citizenVoiceSummary,
-              locationText: intake.location.locationText,
+              summary: safeSummary,
+              structuredDescription: safeDescription,
+              structuredDescriptionHi: shouldScrubRaw
+                ? scrubIdentityFromText(intake.structuredDescriptionHi, prefetchedIdentity)
+                : intake.structuredDescriptionHi,
+              structuredDescriptionMr: shouldScrubRaw
+                ? scrubIdentityFromText(intake.structuredDescriptionMr, prefetchedIdentity)
+                : intake.structuredDescriptionMr,
+              citizenVoiceSummary: shouldScrubRaw
+                ? scrubIdentityFromText(intake.emotion.citizenVoiceSummary, prefetchedIdentity)
+                : intake.emotion.citizenVoiceSummary,
+              locationText: safeLocationText,
               lat: intake.location.coordinates.lat,
               lng: intake.location.coordinates.lng,
-              address: intake.location.address,
+              address: safeAddress,
               durationText: intake.urgency.durationText,
               severity: intake.urgency.severity,
               urgencyReason: intake.urgency.urgencyReason,
@@ -288,7 +317,9 @@ export async function runActionAgent(input: ActionAgentInput) {
             actor: "AI_SYSTEM" as const,
             model: intake.model,
             confidence: intake.confidence,
-            reasoning: stage.reasoning,
+            reasoning: shouldScrubRaw
+              ? scrubIdentityFromText(stage.reasoning, prefetchedIdentity) || stage.reasoning
+              : stage.reasoning,
             action: stage.action,
             grievanceId: report.id,
             metadata: {
@@ -296,6 +327,7 @@ export async function runActionAgent(input: ActionAgentInput) {
               policyDecision: decision.policyDecision,
               policyReason: decision.policyReason,
               identityHidden: decision.identityHidden,
+              ...(citizenRequestedAnonymity ? { citizenRequestedAnonymity: true } : {}),
             },
           }));
 

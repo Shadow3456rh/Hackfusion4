@@ -48,6 +48,7 @@ const ReportSubmitSchema = z.object({
   needsManualReview: z.boolean().default(false),
   photoUrls: z.array(z.string()).default([]),
   customFields: z.record(z.unknown()).optional().default({}),
+  keepAnonymous: z.boolean().optional().default(false),
   idempotencyKey: z.string().trim().min(8).max(128).optional(),
 });
 
@@ -106,6 +107,7 @@ export async function POST(request: NextRequest) {
       traceId: data.traceId ?? null,
       citizenIdentity: resolvedCitizenIdentity,
       userId: currentUser.id,
+      keepAnonymous: Boolean(data.keepAnonymous),
       deferPostCommit: true,
       preExtracted: hasPreExtracted
         ? {

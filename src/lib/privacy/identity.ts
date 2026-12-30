@@ -94,6 +94,20 @@ export function scrubIdentityFromText(
     );
   }
 
+  // Also scrub incidental emails, Indian/international phone numbers, and Aadhaar-like sequences
+  result = result.replace(
+    /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g,
+    (match) => maskFieldValue(match, "email") || "[REDACTED_EMAIL]"
+  );
+  result = result.replace(
+    /(?:\+?\d[\d\s\-]{8,14}\d)/g,
+    (match) => {
+      const digits = match.replace(/\D/g, "");
+      if (digits.length < 10 || digits.length > 13) return match;
+      return maskFieldValue(digits, "phone") || "[REDACTED_PHONE]";
+    }
+  );
+
   return result;
 }
 

@@ -52,6 +52,7 @@ import {
   AUTH_MENU_KEYBOARD,
   AUTH_RETRY_KEYBOARD,
   buildCategoryPickerKeyboard,
+  buildConfirmKeyboard,
   buildFeedbackRatingKeyboard,
   buildLocationKeyboard,
   buildPhotoUploadKeyboard,
@@ -240,7 +241,7 @@ async function showReview(
   session.state = "AWAITING_CONFIRM";
   updateTelegramSession(session);
   await tgSendMessage(chatId, formatReviewSummary(session.draft), {
-    reply_markup: CONFIRM_KEYBOARD,
+    reply_markup: buildConfirmKeyboard(session.draft.keepAnonymous),
   });
 }
 
@@ -712,6 +713,7 @@ async function handleConfirmSubmit(
         phone: citizen.phone,
       },
       userId: citizen.userId,
+      keepAnonymous: Boolean(session.draft.keepAnonymous),
       deferPostCommit: true,
       preExtracted: {
         language: detectedLang,
@@ -789,7 +791,7 @@ async function handleConfirmSubmit(
       chatId,
       statusMsg.message_id,
       "<b>✕ SUBMISSION FAILED</b>\n\nYour details are safely saved.\n\n<b>Tap Confirm &amp; Submit Report below to retry:</b>",
-      { reply_markup: CONFIRM_KEYBOARD }
+      { reply_markup: buildConfirmKeyboard(session.draft.keepAnonymous) }
     );
   }
 }
@@ -1782,6 +1784,19 @@ async function handleCallback(
       return;
     }
     await tgAnswerCallbackQuery(cb.id, "Opening Review");
+    await showReview(chatId, session);
+    return;
+  }
+
+  if (data === "cb:toggle_anon") {
+    session.draft.keepAnonymous = !session.draft.keepAnonymous;
+    updateTelegramSession(session);
+    await tgAnswerCallbackQuery(
+      cb.id,
+      session.draft.keepAnonymous
+        ? "Anonymous Mode ON (PII masked)"
+        : "Anonymous Mode OFF"
+    );
     await showReview(chatId, session);
     return;
   }

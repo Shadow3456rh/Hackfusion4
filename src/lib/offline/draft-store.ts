@@ -23,6 +23,7 @@ export interface OfflineDraftRecord {
   reportData: Record<string, unknown> | null;
   customFields: Record<string, string | boolean>;
   language?: string;
+  keepAnonymous?: boolean;
 }
 
 export interface PendingSubmissionRecord {

@@ -6,6 +6,7 @@ import { rollbackPolicyVersion } from "@/lib/policy/engine";
 const RollbackSchema = z.object({
   targetVersionTag: z.string().trim().min(2),
   reason: z.string().trim().min(3, "Please provide a reason for rolling back."),
+  categoryId: z.string().trim().min(1).optional(),
   idempotencyKey: z.string().trim().optional(),
 });
 

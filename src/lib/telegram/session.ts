@@ -30,6 +30,7 @@ export interface TelegramDraft {
   reportData: (Partial<ExtractionResult> & { needsManualReview?: boolean }) | null;
   location: { lat?: number; lng?: number; address?: string } | null;
   photos: string[];
+  keepAnonymous: boolean;
   categoryChoices?: string[];
 }
 
@@ -90,6 +91,7 @@ export function createEmptyDraft(): TelegramDraft {
     reportData: null,
     location: null,
     photos: [],
+    keepAnonymous: false,
   };
 }
 

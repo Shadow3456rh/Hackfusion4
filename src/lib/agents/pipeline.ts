@@ -51,6 +51,7 @@ export interface RunPipelineInput {
   };
   skipClustering?: boolean;
   deferPostCommit?: boolean;
+  keepAnonymous?: boolean;
 }
 
 export async function runGrievancePipeline(input: RunPipelineInput) {
@@ -228,6 +229,7 @@ export async function runGrievancePipeline(input: RunPipelineInput) {
           effectiveLocalPolicy?.matchedLocalRule &&
             effectiveLocalPolicy.requiresHumanReview
         ),
+        citizenRequestedAnonymity: Boolean(input.keepAnonymous),
       }),
     {
       category_id: intake.category_id,
@@ -312,6 +314,7 @@ export async function runGrievancePipeline(input: RunPipelineInput) {
         userId: input.userId,
         skipClustering: input.skipClustering,
         deferClustering: Boolean(input.deferPostCommit),
+        citizenRequestedAnonymity: Boolean(input.keepAnonymous),
       }),
     { trackingRef, targetStatus: decision.targetStatus }
   );

@@ -25,6 +25,7 @@ export interface PolicyAgentInput {
   ragWarningCount?: number;
   escalationFlag?: boolean;
   localRuleRequireReview?: boolean;
+  citizenRequestedAnonymity?: boolean;
 }
 
 export interface PolicyAgentOutput {
@@ -77,23 +78,27 @@ export function runPolicyAgent(input: PolicyAgentInput): PolicyAgentOutput {
   const noteSuffix =
     (policyNote ? ` Policy note: ${policyNote}` : "") + warningSuffix;
 
-  // Rule (c) flag applies across all branches whenever category.identity_hiding is true
-  const identityHidden = Boolean(category?.identity_hiding);
+  // Rule (c) flag applies across all branches whenever category.identity_hiding OR citizen requested anonymity
+  const identityHidden = Boolean(
+    category?.identity_hiding || input.citizenRequestedAnonymity
+  );
   const appliedRules: PolicyRuleId[] = [];
 
   // (a) Category not found or confidence < threshold
   if (!category) {
     appliedRules.push("RULE_UNKNOWN_CATEGORY");
+    if (identityHidden) appliedRules.push("RULE_IDENTITY_HIDING");
     return {
       policyDecision: "HUMAN_REVIEW",
       ruleId: "RULE_UNKNOWN_CATEGORY",
       appliedRules,
-      identityHidden: false,
+      identityHidden,
       confidence,
       threshold,
       policyNote: null,
-      reasoning:
-        "RULE_UNKNOWN_CATEGORY: Category not found in category master catalog; routed to HUMAN_REVIEW.",
+      reasoning: identityHidden
+        ? "RULE_UNKNOWN_CATEGORY: Category not found in category master catalog; routed to HUMAN_REVIEW. RULE_IDENTITY_HIDING: Citizen anonymity requested."
+        : "RULE_UNKNOWN_CATEGORY: Category not found in category master catalog; routed to HUMAN_REVIEW.",
     };
   }
 

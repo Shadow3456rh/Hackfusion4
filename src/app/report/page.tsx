@@ -162,6 +162,7 @@ export default function ReportIssuePage() {
   const [pendingQueue, setPendingQueue] = useState<PendingSubmissionRecord[]>([]);
   const [isOffline, setIsOffline] = useState(false);
   const [syncingQueue, setSyncingQueue] = useState(false);
+  const [keepAnonymous, setKeepAnonymous] = useState(false);
   const submissionKeyRef = useRef<string | null>(null);
 
   const [editDraft, setEditDraft] = useState({
@@ -240,6 +241,7 @@ export default function ReportIssuePage() {
     if (draft.customFields) {
       setCustomFields(draft.customFields);
     }
+    setKeepAnonymous(Boolean(draft.keepAnonymous));
     let safeStage = draft.stage >= 1 && draft.stage <= 5 ? draft.stage : 1;
     // Never restore onto transient Stage 2 (Analyze spinner) or past Stage 2 without extracted data
     if (safeStage === 2) {
@@ -418,6 +420,7 @@ export default function ReportIssuePage() {
         : null,
       reportData: reportData as unknown as Record<string, unknown> | null,
       customFields,
+      keepAnonymous,
     };
     latestDraftRef.current = snapshot;
     const timer = setTimeout(() => {
@@ -438,6 +441,7 @@ export default function ReportIssuePage() {
     location,
     reportData,
     customFields,
+    keepAnonymous,
   ]);
 
   useEffect(() => {
@@ -1067,6 +1071,7 @@ export default function ReportIssuePage() {
       needsManualReview: reportData.needsManualReview ?? false,
       photoUrls: photos,
       customFields,
+      keepAnonymous,
     };
 
     try {
@@ -1195,6 +1200,7 @@ export default function ReportIssuePage() {
     submissionKeyRef.current = null;
     setCopiedRef(false);
     setIsEditingPreview(false);
+    setKeepAnonymous(false);
     setStatusError(null);
     setStage(1);
   };
@@ -2448,6 +2454,39 @@ export default function ReportIssuePage() {
                   )}
                 </div>
               )}
+
+              {/* Keep Me Anonymous Option */}
+              <div
+                className={`rounded-2xl border p-4 transition-colors ${
+                  keepAnonymous
+                    ? "border-purple-300 bg-purple-50/70"
+                    : "border-gray-200 bg-gray-50/70"
+                }`}
+              >
+                <label className="flex items-start gap-3 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={keepAnonymous}
+                    onChange={(e) => setKeepAnonymous(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 rounded border-gray-300 text-purple-700 focus:ring-purple-500"
+                  />
+                  <div className="space-y-0.5">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-sm font-semibold text-gray-900">
+                        Keep Me Anonymous
+                      </span>
+                      {keepAnonymous && (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-200/80 text-purple-900">
+                          Anonymous Mode Enabled
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-gray-600 leading-relaxed">
+                      Mask my name, email, and phone number so no officer, admin, superadmin, or audit log can view my personal details.
+                    </p>
+                  </div>
+                </label>
+              </div>
 
               {isSubmitting ? (
                 <div className="pt-6 pb-2 border-t border-gray-100 flex flex-col items-center justify-center">

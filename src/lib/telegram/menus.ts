@@ -154,13 +154,27 @@ export function buildPhotoUploadKeyboard(photoCount: number): InlineKeyboardMark
   return { inline_keyboard: rows };
 }
 
-export const CONFIRM_KEYBOARD: InlineKeyboardMarkup = {
-  inline_keyboard: [
-    [{ text: "✓ Confirm & Submit Report", callback_data: "cb:confirm_submit" }],
-    [{ text: "▸ Edit Fields / Upload Section", callback_data: "cb:edit_menu" }],
-    [{ text: "✕ Cancel", callback_data: "cb:cancel" }],
-  ],
-};
+export function buildConfirmKeyboard(
+  keepAnonymous: boolean
+): InlineKeyboardMarkup {
+  return {
+    inline_keyboard: [
+      [
+        {
+          text: keepAnonymous
+            ? "✓ Keep Me Anonymous: ON"
+            : "○ Keep Me Anonymous: OFF",
+          callback_data: "cb:toggle_anon",
+        },
+      ],
+      [{ text: "✓ Confirm & Submit Report", callback_data: "cb:confirm_submit" }],
+      [{ text: "▸ Edit Fields / Upload Section", callback_data: "cb:edit_menu" }],
+      [{ text: "✕ Cancel", callback_data: "cb:cancel" }],
+    ],
+  };
+}
+
+export const CONFIRM_KEYBOARD: InlineKeyboardMarkup = buildConfirmKeyboard(false);
 
 export const EDIT_FIELDS_KEYBOARD: InlineKeyboardMarkup = {
   inline_keyboard: [
@@ -483,7 +497,7 @@ export function formatReviewSummary(draft: TelegramDraft): string {
     DIVIDER,
     "<b>STEP 5 — REVIEW YOUR REPORT</b>",
     "",
-    `<blockquote><b>Category:</b> ${escapeTelegramHtml(category)}\n<b>Priority:</b> ${getPriorityLabel(rd.severity ?? 3)}\n<b>Location:</b> ${escapeTelegramHtml(loc)}\n<b>Duration:</b> ${escapeTelegramHtml(rd.durationText || "Not specified")}\n<b>Evidence Photos:</b> <b>${draft.photos.length} uploaded</b></blockquote>`,
+    `<blockquote><b>Category:</b> ${escapeTelegramHtml(category)}\n<b>Priority:</b> ${getPriorityLabel(rd.severity ?? 3)}\n<b>Location:</b> ${escapeTelegramHtml(loc)}\n<b>Duration:</b> ${escapeTelegramHtml(rd.durationText || "Not specified")}\n<b>Evidence Photos:</b> <b>${draft.photos.length} uploaded</b>\n<b>Keep Me Anonymous:</b> <b>${draft.keepAnonymous ? "ON (PII masked everywhere)" : "OFF"}</b></blockquote>`,
     "",
     `<b>Description:</b>\n${escapeTelegramHtml(desc.slice(0, 700))}`,
     "",

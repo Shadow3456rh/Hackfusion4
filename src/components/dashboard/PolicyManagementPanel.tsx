@@ -221,10 +221,12 @@ export function PolicyManagementPanel({
   const [preview, setPreview] = useState<ValidationPreview | null>(null);
   const [showPublishModal, setShowPublishModal] = useState(false);
 
-  // Rollback modal state
+  // Rollback / Category-specific version switch modal state
   const [rollbackTarget, setRollbackTarget] = useState<string | null>(null);
+  const [rollbackCategoryId, setRollbackCategoryId] = useState<string | null>(null);
   const [rollbackReason, setRollbackReason] = useState("");
   const [rollingBack, setRollingBack] = useState(false);
+  const [selectedVersionCategory, setSelectedVersionCategory] = useState<string>("ALL");
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -307,6 +309,76 @@ export function PolicyManagementPanel({
         .sort((a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0)),
     [draftFields, selectedSchemaCat]
   );
+
+  // Derive category-specific policy versions from diffJson:
+  // ONLY categories that actually have versioned changes (V2+) appear here.
+  const categoryVersionMeta = useMemo(() => {
+    const versionsAsc = [...(overview?.versions || [])].sort(
+      (a, b) => a.versionNumber - b.versionNumber
+    );
+    const catNameById = new Map(
+      (overview?.categories || []).map((c) => [c.category_id, c.category])
+    );
+    const catSubById = new Map(
+      (overview?.categories || []).map((c) => [c.category_id, c.subcategory])
+    );
+    const baseline = versionsAsc[0] ?? null;
+
+    const touchedVersionTagsByCat = new Map<string, string[]>();
+    const touchedCategoriesByVersion = new Map<string, string[]>();
+
+    for (const v of versionsAsc) {
+      const catIds = new Set<string>();
+      for (const cc of v.diffJson?.categoryChanges || []) {
+        if (cc.categoryId && cc.categoryId !== "*") catIds.add(cc.categoryId);
+      }
+      for (const fc of v.diffJson?.fieldChanges || []) {
+        if (fc.categoryId && fc.categoryId !== "*") catIds.add(fc.categoryId);
+      }
+      const sortedIds = Array.from(catIds).sort();
+      touchedCategoriesByVersion.set(v.id, sortedIds);
+      for (const cid of sortedIds) {
+        const list = touchedVersionTagsByCat.get(cid) ?? [];
+        if (baseline && !list.includes(baseline.versionTag)) {
+          list.push(baseline.versionTag);
+        }
+        if (!list.includes(v.versionTag)) {
+          list.push(v.versionTag);
+        }
+        touchedVersionTagsByCat.set(cid, list);
+      }
+    }
+
+    const versionedCategories = Array.from(touchedVersionTagsByCat.entries())
+      .map(([categoryId, versionTags]) => ({
+        categoryId,
+        categoryName: catNameById.get(categoryId) || categoryId,
+        subcategory: catSubById.get(categoryId) || "",
+        versionTags,
+        latestVersionTag: versionTags[versionTags.length - 1] || baseline?.versionTag || "V1",
+      }))
+      .sort((a, b) => a.categoryId.localeCompare(b.categoryId));
+
+    const versionedByCatId = new Map(
+      versionedCategories.map((vc) => [vc.categoryId, vc])
+    );
+
+    return {
+      baselineTag: baseline?.versionTag || "V1",
+      versionedCategories,
+      versionedByCatId,
+      touchedCategoriesByVersion,
+    };
+  }, [overview]);
+
+  const displayedVersions = useMemo(() => {
+    const allVersions = overview?.versions || [];
+    if (selectedVersionCategory === "ALL") return allVersions;
+    const meta = categoryVersionMeta.versionedByCatId.get(selectedVersionCategory);
+    if (!meta) return [];
+    const allowed = new Set(meta.versionTags);
+    return allVersions.filter((v) => allowed.has(v.versionTag));
+  }, [overview, selectedVersionCategory, categoryVersionMeta]);
 
   const buildProposalPayload = () => {
     const categoryRules = (overview?.categories || []).map((c) => {
@@ -410,18 +482,23 @@ export function PolicyManagementPanel({
         body: JSON.stringify({
           targetVersionTag: rollbackTarget,
           reason: rollbackReason.trim(),
+          ...(rollbackCategoryId ? { categoryId: rollbackCategoryId } : {}),
         }),
       });
       const json = await res.json();
       if (!res.ok || !json.success) {
-        setToast({ kind: "error", text: json.error || "Rollback failed." });
+        setToast({ kind: "error", text: json.error || "Version switch failed." });
         return;
       }
+      const switchedCat = rollbackCategoryId;
       setRollbackTarget(null);
+      setRollbackCategoryId(null);
       setRollbackReason("");
       setToast({
         kind: "success",
-        text: `Rolled back to ${rollbackTarget} as new immutable version ${json.data?.policyVersion?.versionTag}.`,
+        text: switchedCat
+          ? `Switched category ${switchedCat} to ${rollbackTarget} configuration (published as ${json.data?.policyVersion?.versionTag}).`
+          : `Rolled back to ${rollbackTarget} as new immutable version ${json.data?.policyVersion?.versionTag}.`,
       });
       await loadData();
       onPolicyChanged?.();
@@ -817,6 +894,21 @@ export function PolicyManagementPanel({
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-1.5 flex-wrap">
+                          {categoryVersionMeta.versionedByCatId.has(c.category_id) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedVersionCategory(c.category_id);
+                                setSubTab("versions");
+                              }}
+                              title="View category-specific policy versions"
+                              className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#102B4E]/10 text-[#102B4E] hover:bg-[#102B4E]/20 transition-colors"
+                            >
+                              {categoryVersionMeta.versionedByCatId
+                                .get(c.category_id)!
+                                .versionTags.join(" → ")}
+                            </button>
+                          )}
                           {c.sensitive && (
                             <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-100 text-red-700">
                               Sensitive
@@ -1043,64 +1135,199 @@ export function PolicyManagementPanel({
 
       {/* VERSION HISTORY */}
       {subTab === "versions" && (
-        <div className="bg-white rounded-2xl border border-[#102B4E]/10 p-5 shadow-sm space-y-3">
-          <h2 className="text-base font-bold text-[#102B4E]">
-            Immutable Policy Version History
-          </h2>
+        <div className="bg-white rounded-2xl border border-[#102B4E]/10 p-5 shadow-sm space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-bold text-[#102B4E]">
+                Category-Specific Policy Versions (V1–{overview.activeVersion.versionTag})
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Only categories with custom policy updates appear as filter pills below. Switch a single category between its versions without affecting other categories.
+              </p>
+            </div>
+          </div>
+
+          {/* Category filter pills */}
+          <div className="flex items-center gap-2 flex-wrap pt-1">
+            <button
+              type="button"
+              onClick={() => setSelectedVersionCategory("ALL")}
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors ${
+                selectedVersionCategory === "ALL"
+                  ? "bg-[#102B4E] text-white border-[#102B4E]"
+                  : "bg-[#F5F8FC] text-[#102B4E] border-[#102B4E]/15 hover:bg-[#EAF3FF]"
+              }`}
+            >
+              All Versions ({overview.versions.length})
+            </button>
+            {categoryVersionMeta.versionedCategories.map((vc) => {
+              const active = selectedVersionCategory === vc.categoryId;
+              return (
+                <button
+                  key={vc.categoryId}
+                  type="button"
+                  onClick={() => setSelectedVersionCategory(vc.categoryId)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-colors ${
+                    active
+                      ? "bg-[#087F83] text-white border-[#087F83]"
+                      : "bg-[#EAF3FF]/60 text-[#102B4E] border-[#102B4E]/15 hover:bg-[#EAF3FF]"
+                  }`}
+                >
+                  <span className="font-mono font-bold">{vc.categoryId}</span>
+                  {" · "}
+                  {vc.categoryName}
+                  <span className={`ml-1.5 font-mono text-[10px] px-1.5 py-0.5 rounded ${active ? "bg-white/20 text-white" : "bg-white text-[#087F83]"}`}>
+                    {vc.versionTags.join(", ")}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
           <div className="space-y-3">
-            {overview.versions.map((v) => (
-              <div
-                key={v.id}
-                className={`rounded-xl border p-4 ${
-                  v.status === "ACTIVE"
-                    ? "border-[#119B78]/40 bg-[#119B78]/5"
-                    : "border-slate-200 bg-[#F5F8FC]"
-                }`}
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-mono font-bold text-base text-[#102B4E]">
-                      {v.versionTag}
-                    </span>
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                        v.status === "ACTIVE"
-                          ? "bg-[#119B78]/20 text-[#0a634c]"
-                          : "bg-slate-200 text-slate-600"
-                      }`}
-                    >
-                      {v.status}
-                    </span>
-                    <span className="text-xs text-slate-500">
-                      by {v.publishedByEmail || "system"} · {formatDateTime(v.publishedAt)}
-                    </span>
+            {displayedVersions.map((v) => {
+              const touchedCats = categoryVersionMeta.touchedCategoriesByVersion.get(v.id) || [];
+              const catChanges = selectedVersionCategory === "ALL"
+                ? v.diffJson?.categoryChanges || []
+                : (v.diffJson?.categoryChanges || []).filter(
+                    (c) => c.categoryId === selectedVersionCategory
+                  );
+              const fieldChanges = selectedVersionCategory === "ALL"
+                ? v.diffJson?.fieldChanges || []
+                : (v.diffJson?.fieldChanges || []).filter(
+                    (f) => f.categoryId === selectedVersionCategory
+                  );
+
+              const isScoped = selectedVersionCategory !== "ALL";
+              const selectedMeta = isScoped
+                ? categoryVersionMeta.versionedByCatId.get(selectedVersionCategory)
+                : null;
+              const isCurrentForCategory = isScoped
+                ? selectedMeta?.latestVersionTag === v.versionTag
+                : v.status === "ACTIVE";
+
+              return (
+                <div
+                  key={v.id}
+                  className={`rounded-xl border p-4 ${
+                    isCurrentForCategory
+                      ? "border-[#119B78]/40 bg-[#119B78]/5"
+                      : "border-slate-200 bg-[#F5F8FC]"
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-mono font-bold text-base text-[#102B4E]">
+                        {v.versionTag}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          isCurrentForCategory
+                            ? "bg-[#119B78]/20 text-[#0a634c]"
+                            : "bg-slate-200 text-slate-600"
+                        }`}
+                      >
+                        {isScoped
+                          ? isCurrentForCategory
+                            ? `LATEST FOR ${selectedVersionCategory}`
+                            : "HISTORICAL"
+                          : v.status}
+                      </span>
+                      {!isScoped &&
+                        touchedCats.map((cid) => (
+                          <button
+                            key={cid}
+                            type="button"
+                            onClick={() => setSelectedVersionCategory(cid)}
+                            className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#EAF3FF] text-[#087F83] border border-[#087F83]/20 hover:bg-[#087F83] hover:text-white transition-colors"
+                          >
+                            {cid}
+                          </button>
+                        ))}
+                      <span className="text-xs text-slate-500">
+                        by {v.publishedByEmail || "system"} · {formatDateTime(v.publishedAt)}
+                      </span>
+                    </div>
+
+                    {isScoped ? (
+                      <button
+                        onClick={() => {
+                          setRollbackCategoryId(selectedVersionCategory);
+                          setRollbackTarget(v.versionTag);
+                          setRollbackReason("");
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#087F83]/40 text-[#087F83] bg-white hover:bg-[#EAF3FF] text-xs font-semibold"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        Switch {selectedVersionCategory} to {v.versionTag}
+                      </button>
+                    ) : (
+                      v.status !== "ACTIVE" && (
+                        <button
+                          onClick={() => {
+                            setRollbackCategoryId(null);
+                            setRollbackTarget(v.versionTag);
+                            setRollbackReason("");
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#F28A35]/50 text-[#9a4e10] bg-white hover:bg-[#F28A35]/10 text-xs font-semibold"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" /> Rollback All to {v.versionTag}
+                        </button>
+                      )
+                    )}
                   </div>
-                  {v.status !== "ACTIVE" && (
-                    <button
-                      onClick={() => {
-                        setRollbackTarget(v.versionTag);
-                        setRollbackReason("");
-                      }}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#F28A35]/50 text-[#9a4e10] bg-white hover:bg-[#F28A35]/10 text-xs font-semibold"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" /> Rollback to {v.versionTag}
-                    </button>
+
+                  <p className="text-sm text-slate-700 mt-2">
+                    {isScoped && v.versionTag === categoryVersionMeta.baselineTag
+                      ? `Baseline ${v.versionTag} policy configuration for ${selectedVersionCategory} (${selectedMeta?.categoryName || selectedVersionCategory}).`
+                      : v.summary}
+                  </p>
+
+                  {(catChanges.length > 0 || fieldChanges.length > 0) && (
+                    <div className="mt-2.5 rounded-lg bg-white border border-slate-200/80 p-3 space-y-1.5 text-xs">
+                      {catChanges.map((cc, i) => (
+                        <div key={`cc-${i}`} className="text-[#102B4E]">
+                          <span className="font-mono font-bold text-[#087F83]">{cc.categoryId}</span>
+                          {cc.departmentChanged && (
+                            <span className="ml-2">
+                              Dept: {cc.departmentChanged.fromName} → <strong>{cc.departmentChanged.toName}</strong>
+                            </span>
+                          )}
+                          {cc.slaDaysChanged && (
+                            <span className="ml-2">
+                              SLA: {cc.slaDaysChanged.from}d → <strong>{cc.slaDaysChanged.to}d</strong>
+                            </span>
+                          )}
+                        </div>
+                      ))}
+                      {fieldChanges.map((fc, i) => (
+                        <div key={`fc-${i}`} className="text-slate-700">
+                          <span className="font-mono font-bold text-[#087F83]">{fc.categoryId}</span>
+                          <span className="ml-2 px-1.5 py-0.5 rounded bg-slate-100 font-mono text-[10px] font-semibold">
+                            {fc.changeType}
+                          </span>
+                          <span className="ml-1.5">
+                            field <strong>{fc.fieldLabel}</strong> (<code>{fc.fieldName}</code>)
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {v.changeReason && (
+                    <p className="text-xs text-slate-500 mt-1.5">Reason: {v.changeReason}</p>
+                  )}
+                  {v.migrationStatsJson && (
+                    <div className="flex flex-wrap gap-3 mt-2.5 text-[11px] text-[#102B4E]/80 font-medium">
+                      <span>Open Evaluated: {v.migrationStatsJson.openEvaluated ?? 0}</span>
+                      <span>Reassigned: {v.migrationStatsJson.reassignedCount ?? 0}</span>
+                      <span>SLA Recalculated: {v.migrationStatsJson.slaRecalculatedCount ?? 0}</span>
+                      <span>Missing Info Sent: {v.migrationStatsJson.missingInfoRequestsCreated ?? 0}</span>
+                    </div>
                   )}
                 </div>
-                <p className="text-sm text-slate-700 mt-2">{v.summary}</p>
-                {v.changeReason && (
-                  <p className="text-xs text-slate-500 mt-1">Reason: {v.changeReason}</p>
-                )}
-                {v.migrationStatsJson && (
-                  <div className="flex flex-wrap gap-3 mt-3 text-[11px] text-[#102B4E]/80 font-medium">
-                    <span>Open Evaluated: {v.migrationStatsJson.openEvaluated ?? 0}</span>
-                    <span>Reassigned: {v.migrationStatsJson.reassignedCount ?? 0}</span>
-                    <span>SLA Recalculated: {v.migrationStatsJson.slaRecalculatedCount ?? 0}</span>
-                    <span>Missing Info Sent: {v.migrationStatsJson.missingInfoRequestsCreated ?? 0}</span>
-                  </div>
-                )}
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
@@ -1209,10 +1436,20 @@ export function PolicyManagementPanel({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
           <div className="bg-white rounded-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto p-4 sm:p-6 shadow-xl space-y-4">
             <h3 className="text-lg font-bold text-[#102B4E]">
-              Rollback to {rollbackTarget}?
+              {rollbackCategoryId
+                ? `Switch ${rollbackCategoryId} to ${rollbackTarget}?`
+                : `Rollback to ${rollbackTarget}?`}
             </h3>
             <p className="text-sm text-slate-600">
-              Creates a new immutable version ({overview.activeVersion.nextExpectedVersionTag}) restoring the configuration from <strong>{rollbackTarget}</strong>. Historical versions remain untouched.
+              {rollbackCategoryId ? (
+                <>
+                  Creates a new immutable version ({overview.activeVersion.nextExpectedVersionTag}) restoring <strong>only {rollbackCategoryId}</strong> to its <strong>{rollbackTarget}</strong> rules &amp; custom fields. All other categories remain unchanged.
+                </>
+              ) : (
+                <>
+                  Creates a new immutable version ({overview.activeVersion.nextExpectedVersionTag}) restoring the configuration from <strong>{rollbackTarget}</strong>. Historical versions remain untouched.
+                </>
+              )}
             </p>
             <div>
               <label className="block text-xs font-semibold text-[#102B4E] mb-1">
@@ -1228,7 +1465,10 @@ export function PolicyManagementPanel({
             </div>
             <div className="flex justify-end gap-2">
               <button
-                onClick={() => setRollbackTarget(null)}
+                onClick={() => {
+                  setRollbackTarget(null);
+                  setRollbackCategoryId(null);
+                }}
                 className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700"
               >
                 Cancel

@@ -1193,7 +1193,12 @@ export async function publishPolicyVersion(
 }
 
 export async function rollbackPolicyVersion(
-  params: { targetVersionTag: string; reason: string; idempotencyKey?: string },
+  params: {
+    targetVersionTag: string;
+    reason: string;
+    categoryId?: string;
+    idempotencyKey?: string;
+  },
   actor: PolicyActorContext
 ) {
   const active = await ensureActivePolicyVersion();
@@ -1216,7 +1221,7 @@ export async function rollbackPolicyVersion(
       activeVersionTag: active.versionTag,
     };
   }
-  if (target.id === active.id) {
+  if (!params.categoryId && target.id === active.id) {
     return {
       ok: false as const,
       statusCode: 400 as const,
@@ -1232,7 +1237,66 @@ export async function rollbackPolicyVersion(
   }
 
   const targetSnapshot = target.snapshotJson as unknown as PolicySnapshot;
+  const activeSnapshot = active.snapshotJson as unknown as PolicySnapshot;
   const nextTag = `V${active.versionNumber + 1}`;
+
+  if (params.categoryId) {
+    const catId = params.categoryId.trim();
+    const targetRule = targetSnapshot.categoryRules.find(
+      (r) => r.categoryId === catId
+    );
+    if (!targetRule) {
+      return {
+        ok: false as const,
+        statusCode: 404 as const,
+        errors: [
+          {
+            code: "CATEGORY_NOT_IN_VERSION",
+            field: "categoryId",
+            message: `Category "${catId}" was not found in version ${target.versionTag}.`,
+          },
+        ],
+        activeVersionTag: active.versionTag,
+      };
+    }
+
+    const mergedRules = activeSnapshot.categoryRules.map((r) =>
+      r.categoryId === catId ? targetRule : r
+    );
+    if (!mergedRules.some((r) => r.categoryId === catId)) {
+      mergedRules.push(targetRule);
+    }
+
+    const preservedFields = (activeSnapshot.schemaFields ?? []).filter(
+      (f) => f.categoryId !== catId
+    );
+    const targetCatFields = (targetSnapshot.schemaFields ?? []).filter(
+      (f) => f.categoryId === catId
+    );
+    const mergedFields = [...preservedFields, ...targetCatFields];
+
+    return publishPolicyVersion(
+      {
+        targetVersionTag: nextTag,
+        idempotencyKey: params.idempotencyKey,
+        summary: `Switched category ${catId} (${targetRule.category}) to ${target.versionTag} configuration (published as ${nextTag}).`,
+        changeReason: params.reason,
+        categoryRules: mergedRules.map((r) => ({
+          categoryId: r.categoryId,
+          departmentId: r.departmentId,
+          slaDays: r.slaDays,
+          defaultAssignee: r.defaultAssignee,
+          sensitive: r.sensitive,
+          identityHiding: r.identityHiding,
+          autoResolutionAllowed: r.autoResolutionAllowed,
+          policyNote: r.policyNote,
+        })),
+        schemaFields: mergedFields,
+      },
+      actor,
+      { isRollbackFromTag: target.versionTag }
+    );
+  }
 
   return publishPolicyVersion(
     {
