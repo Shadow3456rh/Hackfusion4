@@ -50,6 +50,7 @@ export interface RunPipelineInput {
     ragDisabled?: boolean;
   };
   skipClustering?: boolean;
+  deferPostCommit?: boolean;
 }
 
 export async function runGrievancePipeline(input: RunPipelineInput) {
@@ -102,45 +103,75 @@ export async function runGrievancePipeline(input: RunPipelineInput) {
       ? withSpan(
           trace,
           "ImageVerification",
-          () =>
-            Promise.race([
-              analyzeComplaintImages({
-                photoUrls: input.photoUrls!,
-                complaintText: intake.originalText,
-                structuredDescription: intake.description,
-                category: intake.category,
-                subcategory: intake.subcategory,
-                locationText: intake.location.locationText,
-                trace,
-              }),
-              new Promise<ImageAnalysisRecord>((resolve) =>
-                setTimeout(
-                  () =>
-                    resolve(
-                      buildUnableToVerifyRecord(
-                        input.photoUrls!,
-                        "Automated image verification timed out; manual officer visual review is required.",
-                        "timeout-fallback"
-                      )
-                    ),
-                  6_500
-                )
-              ),
-            ]),
+          async () => {
+            let imgTimer: ReturnType<typeof setTimeout> | undefined;
+            try {
+              return await Promise.race([
+                analyzeComplaintImages({
+                  photoUrls: input.photoUrls!,
+                  complaintText: intake.originalText,
+                  structuredDescription: intake.description,
+                  category: intake.category,
+                  subcategory: intake.subcategory,
+                  locationText: intake.location.locationText,
+                  trace,
+                }),
+                new Promise<ImageAnalysisRecord>((resolve) => {
+                  imgTimer = setTimeout(
+                    () =>
+                      resolve(
+                        buildUnableToVerifyRecord(
+                          input.photoUrls!,
+                          "Automated image verification timed out; manual officer visual review is required.",
+                          "timeout-fallback"
+                        )
+                      ),
+                    5_000
+                  );
+                }),
+              ]);
+            } finally {
+              if (imgTimer) clearTimeout(imgTimer);
+            }
+          },
           { photoCount: input.photoUrls.length, category: intake.category }
         )
       : Promise.resolve(null),
     withSpan(
       trace,
       "RAG",
-      async () =>
-        runRagAgent({
-          categoryId: intake.category_id,
-          category: intake.category,
-          taluka: intake.location.taluka,
-          description: intake.description,
-          ragOverride: input.ragOverride,
-        }),
+      async () => {
+        let ragTimer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          return await Promise.race([
+            runRagAgent({
+              categoryId: intake.category_id,
+              category: intake.category,
+              taluka: intake.location.taluka,
+              description: intake.description,
+              ragOverride: input.ragOverride,
+            }),
+            new Promise<Awaited<ReturnType<typeof runRagAgent>>>((resolve) => {
+              ragTimer = setTimeout(
+                () =>
+                  resolve({
+                    supportsResolution: false,
+                    matchedCount: 0,
+                    cases: [],
+                    warningCases: [],
+                    embeddingModel: "timeout-fallback",
+                    embeddingDim: 768,
+                    summary:
+                      "RAG lookup timed out; proceeded without historical matches.",
+                  }),
+                4_500
+              );
+            }),
+          ]);
+        } finally {
+          if (ragTimer) clearTimeout(ragTimer);
+        }
+      },
       { category_id: intake.category_id, taluka: intake.location.taluka }
     ),
   ]);
@@ -280,6 +311,7 @@ export async function runGrievancePipeline(input: RunPipelineInput) {
         citizenIdentity: input.citizenIdentity,
         userId: input.userId,
         skipClustering: input.skipClustering,
+        deferClustering: Boolean(input.deferPostCommit),
       }),
     { trackingRef, targetStatus: decision.targetStatus }
   );
@@ -292,41 +324,80 @@ export async function runGrievancePipeline(input: RunPipelineInput) {
     },
   });
 
-  const langfuse = await flushLangfuse();
+  const runPostCommitTasks = async () => {
+    const tasks: Array<Promise<unknown>> = [];
 
-  if (securityCheck.injectionDetected || !authzCheck.allowed) {
-    await recordSecurityEvent({
-      reportId: action.report.id,
-      actorUserId: input.userId ?? null,
-      eventType: securityCheck.injectionDetected
-        ? "PROMPT_INJECTION_DETECTED"
-        : "UNAUTHORIZED_ACTION_BLOCKED",
-      severity:
-        securityCheck.severity === "NONE" ? "MEDIUM" : securityCheck.severity,
-      blockedAction:
-        securityCheck.blockedActions.join(", ") || rawDecision.policyDecision,
-      sanitizedNote: securityCheck.injectionDetected
-        ? `Prompt injection patterns neutralized (${securityCheck.matchedPatterns.join(", ")}); genuine complaint preserved and routed safely.`
-        : authzCheck.reason,
-      metadata: {
-        riskScore: securityCheck.riskScore,
-        matchedPatterns: securityCheck.matchedPatterns,
-        engine: securityCheck.engine,
-      },
-    });
+    if (input.deferPostCommit && !input.skipClustering && !action.idempotentReplay) {
+      tasks.push(action.runClustering());
+    }
+
+    if (securityCheck.injectionDetected || !authzCheck.allowed) {
+      tasks.push(
+        recordSecurityEvent({
+          reportId: action.report.id,
+          actorUserId: input.userId ?? null,
+          eventType: securityCheck.injectionDetected
+            ? "PROMPT_INJECTION_DETECTED"
+            : "UNAUTHORIZED_ACTION_BLOCKED",
+          severity:
+            securityCheck.severity === "NONE" ? "MEDIUM" : securityCheck.severity,
+          blockedAction:
+            securityCheck.blockedActions.join(", ") || rawDecision.policyDecision,
+          sanitizedNote: securityCheck.injectionDetected
+            ? `Prompt injection patterns neutralized (${securityCheck.matchedPatterns.join(", ")}); genuine complaint preserved and routed safely.`
+            : authzCheck.reason,
+          metadata: {
+            riskScore: securityCheck.riskScore,
+            matchedPatterns: securityCheck.matchedPatterns,
+            engine: securityCheck.engine,
+          },
+        })
+      );
+    }
+
+    if (!action.idempotentReplay) {
+      tasks.push(
+        settleEmailWithTimeout(
+          dispatchLiveCitizenEmail({
+            reportId: action.report.id,
+            notificationId: action.notification?.id ?? null,
+            status: decision.targetStatus,
+            note: action.notification?.body ?? null,
+            isNewSubmission: true,
+          }),
+          4_000
+        )
+      );
+    }
+
+    const [langfuseResult] = await Promise.allSettled([
+      flushLangfuse(),
+      ...tasks,
+    ]);
+    return langfuseResult.status === "fulfilled"
+      ? langfuseResult.value
+      : { flushed: false, enabled: true };
+  };
+
+  if (input.deferPostCommit) {
+    return {
+      id: action.report.id,
+      trackingRef: action.report.trackingRef,
+      traceId: trace.traceId,
+      spans,
+      intake,
+      imageAnalysis,
+      rag,
+      policy,
+      decision,
+      action,
+      langfuse: { flushed: false, enabled: true },
+      idempotentReplay: Boolean(action.idempotentReplay),
+      runPostCommitTasks,
+    };
   }
 
-  // Bounded await after DB commit so serverless runtimes (Netlify) don't freeze SMTP mid-flight while preventing 504s
-  await settleEmailWithTimeout(
-    dispatchLiveCitizenEmail({
-      reportId: action.report.id,
-      notificationId: action.notification?.id ?? null,
-      status: decision.targetStatus,
-      note: action.notification?.body ?? null,
-      isNewSubmission: true,
-    }),
-    4_000
-  );
+  const langfuse = await runPostCommitTasks();
 
   return {
     id: action.report.id,
@@ -340,5 +411,7 @@ export async function runGrievancePipeline(input: RunPipelineInput) {
     decision,
     action,
     langfuse,
+    idempotentReplay: Boolean(action.idempotentReplay),
+    runPostCommitTasks,
   };
 }

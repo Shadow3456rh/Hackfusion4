@@ -1,4 +1,6 @@
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/prisma";
+import { generateTrackingRef } from "@/lib/utils/tracking";
 import { writeAuditBatch } from "@/lib/audit/audit";
 import { clusterReport } from "@/lib/geo/cluster";
 import {
@@ -41,6 +43,7 @@ export interface ActionAgentInput {
   citizenIdentity?: RawIdentityInput | null;
   userId?: string | null;
   skipClustering?: boolean;
+  deferClustering?: boolean;
 }
 
 export async function runActionAgent(input: ActionAgentInput) {
@@ -58,6 +61,7 @@ export async function runActionAgent(input: ActionAgentInput) {
     citizenIdentity,
     userId = null,
     skipClustering = false,
+    deferClustering = false,
   } = input;
 
   const [benchmarks, deptBacklogCount, recurrence, prefetchedCategory, activePolicy] = await Promise.all([
@@ -110,325 +114,381 @@ export async function runActionAgent(input: ActionAgentInput) {
     benchmark: matchedBenchmark,
   });
 
-  const persisted = await prisma.$transaction(
-    async (tx) => {
-      const report = await tx.report.create({
-        data: {
-          ...(userId ? { userId } : {}),
-          trackingRef,
-          originalText: intake.originalText,
-          originalLanguage: intake.originalLanguage,
-          translatedText: intake.translatedText,
-          category: intake.category,
-          categoryId: intake.category_id,
-          departmentId: decision.departmentId,
-          assigneeId: decision.assigneeId,
-          subcategory: intake.subcategory,
-          summary: intake.summary,
-          structuredDescription: intake.description,
-          structuredDescriptionHi: intake.structuredDescriptionHi,
-          structuredDescriptionMr: intake.structuredDescriptionMr,
-          citizenVoiceSummary: intake.emotion.citizenVoiceSummary,
-          locationText: intake.location.locationText,
-          lat: intake.location.coordinates.lat,
-          lng: intake.location.coordinates.lng,
-          address: intake.location.address,
-          durationText: intake.urgency.durationText,
-          severity: intake.urgency.severity,
-          urgencyReason: intake.urgency.urgencyReason,
-          sentiment: intake.emotion.sentiment,
-          emotionTags: JSON.stringify(intake.emotion.emotionTags),
-          emotionIntensity: intake.emotion.emotionIntensity,
-          abusiveLanguage: intake.emotion.abusiveLanguage,
-          escalationFlag: intake.emotion.escalationFlag,
-          toneRewriteNote: intake.emotion.toneRewriteNote,
-          safetyRisk: intake.urgency.safetyRisk,
-          needsManualReview:
-            decision.needsManualReview ||
-            imageAnalysis?.overallMatch === "MISMATCH",
-          status:
-            imageAnalysis?.overallMatch === "MISMATCH" &&
-            decision.targetStatus === "RECEIVED"
-              ? "UNDER_REVIEW"
-              : decision.targetStatus,
-          policyDecision:
-            imageAnalysis?.overallMatch === "MISMATCH"
-              ? "HUMAN_REVIEW"
-              : decision.policyDecision,
-          policyReason:
-            imageAnalysis?.overallMatch === "MISMATCH"
-              ? `${decision.policyReason}; IMAGE_MISMATCH_FLAGGED`
-              : decision.policyReason,
-          confidence: intake.confidence,
-          slaDueAt: decision.slaDueAt,
-          breachRisk: initialPrediction.breachRiskBand,
-          breachRiskScore: initialPrediction.breachRisk,
-          chronicRecurrence: recurrence.isChronic,
-          lastSlaCheckedAt: new Date(),
-          identityHidden: decision.identityHidden,
-          traceId,
-          ragEvidence: JSON.stringify(rag.cases),
-          photoUrls: JSON.stringify(photoUrls),
-          imageAnalysis: imageAnalysis ? JSON.stringify(imageAnalysis) : null,
-          appliedPolicyVersionTag: activePolicy?.versionTag ?? null,
-          appliedPolicyVersionId: activePolicy?.id ?? null,
-          customFieldsJson: JSON.parse(JSON.stringify(customFields ?? {})),
-          ...(idempotencyKey ? { idempotencyKey } : {}),
-        },
-        include: {
-          categoryMaster: true,
-          department: true,
-        },
-      });
+  type NotificationList = Awaited<ReturnType<typeof sendNotificationTool>>["notifications"];
+  let currentTrackingRef = trackingRef;
+  let persisted!: {
+    reportId: string;
+    auditLogs: Awaited<ReturnType<typeof writeAuditBatch>>;
+    notifications: NotificationList;
+    notification: NotificationList[number] | null;
+    webhookEvent: Awaited<ReturnType<typeof sendWebhookTool>>;
+    escalation: Awaited<ReturnType<typeof raiseEscalationTool>> | null;
+  };
 
-      const stageAudits = [
-        {
-          action: "STAGE_INTAKE",
-          reasoning: `Extracted category=${intake.category_id || intake.category}, taluka=${intake.location.taluka || "unspecified"}, missing=${intake.missing_details.join(",") || "none"}`,
-        },
-        {
-          action: "STAGE_RAG",
-          reasoning: `${rag.summary} [cases=${rag.cases.map((c) => `${c.grievance_id}:${c.similarity.toFixed(3)}`).join(",") || "none"}]`,
-        },
-        {
-          action: "STAGE_POLICY",
-          reasoning: policy.reasoning,
-        },
-        {
-          action: "STAGE_DECISION",
-          reasoning: decision.reasoning,
-        },
-        {
-          action: "STAGE_ACTION",
-          reasoning: `Persisted report ${trackingRef} with status=${decision.targetStatus}, policyDecision=${decision.policyDecision}, identityHidden=${decision.identityHidden}`,
-        },
-        ...(imageAnalysis
-          ? [
-              {
-                action: "STAGE_IMAGE_VERIFICATION",
-                reasoning: `Image check=${imageAnalysis.overallMatch} (confidence=${imageAnalysis.confidence.toFixed(2)}, model=${imageAnalysis.model}): ${imageAnalysis.verificationSummary}`,
-              },
-            ]
-          : []),
-      ];
-
-      const parallelOps: Promise<unknown>[] = [
-        tx.statusUpdate.create({
-          data: {
-            reportId: report.id,
-            status: decision.targetStatus,
-            actor: "AI_SYSTEM",
-            note: "Thank you for your report",
-          },
-        }),
-      ];
-
-      if (prefetchedIdentity) {
-        parallelOps.push(
-          tx.citizenIdentity.create({
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      persisted = await prisma.$transaction(
+        async (tx) => {
+          const report = await tx.report.create({
             data: {
-              reportId: report.id,
-              name: prefetchedIdentity.name,
-              phone: prefetchedIdentity.phone,
-              email: prefetchedIdentity.email,
+              ...(userId ? { userId } : {}),
+              trackingRef: currentTrackingRef,
+              originalText: intake.originalText,
+              originalLanguage: intake.originalLanguage,
+              translatedText: intake.translatedText,
+              category: intake.category,
+              categoryId: intake.category_id,
+              departmentId: decision.departmentId,
+              assigneeId: decision.assigneeId,
+              subcategory: intake.subcategory,
+              summary: intake.summary,
+              structuredDescription: intake.description,
+              structuredDescriptionHi: intake.structuredDescriptionHi,
+              structuredDescriptionMr: intake.structuredDescriptionMr,
+              citizenVoiceSummary: intake.emotion.citizenVoiceSummary,
+              locationText: intake.location.locationText,
+              lat: intake.location.coordinates.lat,
+              lng: intake.location.coordinates.lng,
+              address: intake.location.address,
+              durationText: intake.urgency.durationText,
+              severity: intake.urgency.severity,
+              urgencyReason: intake.urgency.urgencyReason,
+              sentiment: intake.emotion.sentiment,
+              emotionTags: JSON.stringify(intake.emotion.emotionTags),
+              emotionIntensity: intake.emotion.emotionIntensity,
+              abusiveLanguage: intake.emotion.abusiveLanguage,
+              escalationFlag: intake.emotion.escalationFlag,
+              toneRewriteNote: intake.emotion.toneRewriteNote,
+              safetyRisk: intake.urgency.safetyRisk,
+              needsManualReview:
+                decision.needsManualReview ||
+                imageAnalysis?.overallMatch === "MISMATCH",
+              status:
+                imageAnalysis?.overallMatch === "MISMATCH" &&
+                decision.targetStatus === "RECEIVED"
+                  ? "UNDER_REVIEW"
+                  : decision.targetStatus,
+              policyDecision:
+                imageAnalysis?.overallMatch === "MISMATCH"
+                  ? "HUMAN_REVIEW"
+                  : decision.policyDecision,
+              policyReason:
+                imageAnalysis?.overallMatch === "MISMATCH"
+                  ? `${decision.policyReason}; IMAGE_MISMATCH_FLAGGED`
+                  : decision.policyReason,
+              confidence: intake.confidence,
+              slaDueAt: decision.slaDueAt,
+              breachRisk: initialPrediction.breachRiskBand,
+              breachRiskScore: initialPrediction.breachRisk,
+              chronicRecurrence: recurrence.isChronic,
+              lastSlaCheckedAt: new Date(),
+              identityHidden: decision.identityHidden,
+              traceId,
+              ragEvidence: JSON.stringify(rag.cases),
+              photoUrls: JSON.stringify(photoUrls),
+              imageAnalysis: imageAnalysis ? JSON.stringify(imageAnalysis) : null,
+              appliedPolicyVersionTag: activePolicy?.versionTag ?? null,
+              appliedPolicyVersionId: activePolicy?.id ?? null,
+              customFieldsJson: JSON.parse(JSON.stringify(customFields ?? {})),
+              ...(idempotencyKey ? { idempotencyKey } : {}),
             },
-          })
-        );
-      }
+            include: {
+              categoryMaster: true,
+              department: true,
+            },
+          });
 
-      // Check active policy mandatory schema fields for new grievance
-      if (activePolicy && intake.category_id) {
-        const reqFields = activePolicy.schemaFields.filter(
-          (f) =>
-            f.active &&
-            f.required &&
-            (f.categoryId === "*" ||
-              f.categoryId.toLowerCase() === intake.category_id!.toLowerCase())
-        );
-        const deptName = prefetchedCategory?.responsible_department || "assigned department";
-        for (const f of reqFields) {
-          if (!isFieldValuePresent(customFields?.[f.fieldName])) {
+          const stageAudits = [
+            {
+              action: "STAGE_INTAKE",
+              reasoning: `Extracted category=${intake.category_id || intake.category}, taluka=${intake.location.taluka || "unspecified"}, missing=${intake.missing_details.join(",") || "none"}`,
+            },
+            {
+              action: "STAGE_RAG",
+              reasoning: `${rag.summary} [cases=${rag.cases.map((c) => `${c.grievance_id}:${c.similarity.toFixed(3)}`).join(",") || "none"}]`,
+            },
+            {
+              action: "STAGE_POLICY",
+              reasoning: policy.reasoning,
+            },
+            {
+              action: "STAGE_DECISION",
+              reasoning: decision.reasoning,
+            },
+            {
+              action: "STAGE_ACTION",
+              reasoning: `Persisted report ${currentTrackingRef} with status=${decision.targetStatus}, policyDecision=${decision.policyDecision}, identityHidden=${decision.identityHidden}`,
+            },
+            ...(imageAnalysis
+              ? [
+                  {
+                    action: "STAGE_IMAGE_VERIFICATION",
+                    reasoning: `Image check=${imageAnalysis.overallMatch} (confidence=${imageAnalysis.confidence.toFixed(2)}, model=${imageAnalysis.model}): ${imageAnalysis.verificationSummary}`,
+                  },
+                ]
+              : []),
+          ];
+
+          const parallelOps: Promise<unknown>[] = [
+            tx.statusUpdate.create({
+              data: {
+                reportId: report.id,
+                status: decision.targetStatus,
+                actor: "AI_SYSTEM",
+                note: "Thank you for your report",
+              },
+            }),
+          ];
+
+          if (prefetchedIdentity) {
             parallelOps.push(
-              tx.missingInfoRequest.create({
+              tx.citizenIdentity.create({
                 data: {
                   reportId: report.id,
-                  policyVersionId: activePolicy.id,
-                  fieldName: f.fieldName,
-                  fieldLabel: f.fieldLabel,
-                  fieldType: f.fieldType,
-                  validationRules: JSON.parse(JSON.stringify(f.validationRules ?? {})),
-                  helpText: f.helpText ?? null,
-                  promptMessage: `Your complaint is active. Please provide "${f.fieldLabel}" to help the ${deptName} team resolve the issue.`,
-                  status: "PENDING",
+                  name: prefetchedIdentity.name,
+                  phone: prefetchedIdentity.phone,
+                  email: prefetchedIdentity.email,
                 },
               })
             );
           }
-        }
-      }
 
-      const auditInputs = stageAudits.map((stage) => ({
-        actor: "AI_SYSTEM" as const,
-        model: intake.model,
-        confidence: intake.confidence,
-        reasoning: stage.reasoning,
-        action: stage.action,
-        grievanceId: report.id,
-        metadata: {
-          traceId,
-          policyDecision: decision.policyDecision,
-          policyReason: decision.policyReason,
-          identityHidden: decision.identityHidden,
-        },
-      }));
+          // Check active policy mandatory schema fields for new grievance
+          if (activePolicy && intake.category_id) {
+            const reqFields = activePolicy.schemaFields.filter(
+              (f) =>
+                f.active &&
+                f.required &&
+                (f.categoryId === "*" ||
+                  f.categoryId.toLowerCase() === intake.category_id!.toLowerCase())
+            );
+            const deptName = prefetchedCategory?.responsible_department || "assigned department";
+            for (const f of reqFields) {
+              if (!isFieldValuePresent(customFields?.[f.fieldName])) {
+                parallelOps.push(
+                  tx.missingInfoRequest.create({
+                    data: {
+                      reportId: report.id,
+                      policyVersionId: activePolicy.id,
+                      fieldName: f.fieldName,
+                      fieldLabel: f.fieldLabel,
+                      fieldType: f.fieldType,
+                      validationRules: JSON.parse(JSON.stringify(f.validationRules ?? {})),
+                      helpText: f.helpText ?? null,
+                      promptMessage: `Your complaint is active. Please provide "${f.fieldLabel}" to help the ${deptName} team resolve the issue.`,
+                      status: "PENDING",
+                    },
+                  })
+                );
+              }
+            }
+          }
 
-      const [, stageAuditLogs] = await Promise.all([
-        Promise.all(parallelOps),
-        writeAuditBatch(auditInputs, tx),
-      ]);
+          const auditInputs = stageAudits.map((stage) => ({
+            actor: "AI_SYSTEM" as const,
+            model: intake.model,
+            confidence: intake.confidence,
+            reasoning: stage.reasoning,
+            action: stage.action,
+            grievanceId: report.id,
+            metadata: {
+              traceId,
+              policyDecision: decision.policyDecision,
+              policyReason: decision.policyReason,
+              identityHidden: decision.identityHidden,
+            },
+          }));
 
-      const resolvedDeptId = prefetchedCategory?.responsible_department_id ?? null;
-      const resolvedAssigneeId = prefetchedCategory?.default_assignee ?? null;
-      const canSkipAssignmentUpdate =
-        prefetchedCategory !== null &&
-        resolvedDeptId === report.departmentId &&
-        resolvedAssigneeId === report.assigneeId;
+          const [, stageAuditLogs] = await Promise.all([
+            Promise.all(parallelOps),
+            writeAuditBatch(auditInputs, tx),
+          ]);
 
-      // Tool 1: assign_department (resolves responsible dept + assignee + jurisdiction check)
-      const assignment = await assignDepartmentTool({
-        reportId: report.id,
-        trackingRef,
-        categoryId: intake.category_id,
-        taluka: intake.location.taluka,
-        locationText: intake.location.locationText,
-        prefetchedCategory: prefetchedCategory ?? undefined,
-        skipReportUpdate: canSkipAssignmentUpdate,
-        actor: "AI_SYSTEM",
-        model: intake.model,
-        confidence: intake.confidence,
-        tx,
-      });
+          const resolvedDeptId = prefetchedCategory?.responsible_department_id ?? null;
+          const resolvedAssigneeId = prefetchedCategory?.default_assignee ?? null;
+          const canSkipAssignmentUpdate =
+            prefetchedCategory !== null &&
+            resolvedDeptId === report.departmentId &&
+            resolvedAssigneeId === report.assigneeId;
 
-      // Tool 2: send_webhook (fires work-order webhook on routed/submitted grievance)
-      const webhookResult = await sendWebhookTool({
-        reportId: report.id,
-        trackingRef,
-        departmentId: assignment.departmentId,
-        mockWebhookId: assignment.mockWebhookId,
-        isRealContact: assignment.isRealContact,
-        prefetchedIdentity,
-        eventType: "WORK_ORDER_ROUTED",
-        categoryId: report.categoryId,
-        category: report.category,
-        subcategory: report.subcategory,
-        locationText: report.locationText,
-        severity: report.severity,
-        policyDecision: report.policyDecision,
-        policyReason: report.policyReason,
-        identityHidden: decision.identityHidden,
-        extra: {
-          assigneeId: assignment.assigneeId,
-          jurisdictionMatched: assignment.jurisdictionMatched,
-        },
-        actor: "AI_SYSTEM",
-        model: intake.model,
-        confidence: intake.confidence,
-        tx,
-      });
+          // Tool 1: assign_department (resolves responsible dept + assignee + jurisdiction check)
+          const assignment = await assignDepartmentTool({
+            reportId: report.id,
+            trackingRef: currentTrackingRef,
+            categoryId: intake.category_id,
+            taluka: intake.location.taluka,
+            locationText: intake.location.locationText,
+            prefetchedCategory: prefetchedCategory ?? undefined,
+            skipReportUpdate: canSkipAssignmentUpdate,
+            actor: "AI_SYSTEM",
+            model: intake.model,
+            confidence: intake.confidence,
+            tx,
+          });
 
-      // Tool 3: send_notification (simulated email + WhatsApp outbox, never real contacts)
-      const notificationResult = await sendNotificationTool({
-        reportId: report.id,
-        trackingRef,
-        status: decision.targetStatus,
-        category: report.category,
-        note: assignment.departmentName
-          ? `Assigned to ${assignment.departmentName}`
-          : "Queued for officer review",
-        departmentId: assignment.departmentId,
-        deptIsRealContact: assignment.isRealContact,
-        prefetchedIdentity,
-        identityHidden: decision.identityHidden,
-        channels: ["MOCK_EMAIL", "MOCK_WHATSAPP"],
-        actor: "AI_SYSTEM",
-        model: intake.model,
-        confidence: intake.confidence,
-        tx,
-      });
-
-      // Tool 4: raise_escalation (when intake safety/abuse or predicted pre-breach/chronic recurrence fires)
-      let escalationResult = null;
-      if (
-        intake.emotion.escalationFlag ||
-        initialPrediction.shouldEscalateBeforeDeadline ||
-        recurrence.isChronic
-      ) {
-        const escalationReasons: string[] = [];
-        if (intake.emotion.escalationFlag) {
-          escalationReasons.push(
-            intake.urgency.urgencyReason ||
-              "Intake urgency/safety escalation triggered"
-          );
-        }
-        if (initialPrediction.shouldEscalateBeforeDeadline) {
-          escalationReasons.push(
-            `Predictive SLA breachRisk=${initialPrediction.breachRisk} (${initialPrediction.breachRiskBand}) [AI-generated, unverified]`
-          );
-        }
-        if (recurrence.isChronic) {
-          escalationReasons.push(
-            `Chronic recurrence (${recurrence.recentCount} reports in '${recurrence.localityKey}' within 30d)`
-          );
-        }
-
-        escalationResult = await raiseEscalationTool({
-          reportId: report.id,
-          reason: escalationReasons.join("; "),
-          severity: report.severity,
-          level:
-            initialPrediction.breachRisk >= 0.85
-              ? "DEPARTMENT_HEAD"
-              : "SUPERVISOR",
-          prefetchedReport: {
-            id: report.id,
-            trackingRef: report.trackingRef,
-            clusterId: report.clusterId,
+          // Tool 2: send_webhook (fires work-order webhook on routed/submitted grievance)
+          const webhookResult = await sendWebhookTool({
+            reportId: report.id,
+            trackingRef: currentTrackingRef,
+            departmentId: assignment.departmentId,
+            mockWebhookId: assignment.mockWebhookId,
+            isRealContact: assignment.isRealContact,
+            prefetchedIdentity,
+            eventType: "WORK_ORDER_ROUTED",
             categoryId: report.categoryId,
             category: report.category,
             subcategory: report.subcategory,
-            departmentId: assignment.departmentId,
             locationText: report.locationText,
             severity: report.severity,
             policyDecision: report.policyDecision,
             policyReason: report.policyReason,
-            identityHidden: report.identityHidden,
-          },
-          prefetchedDepartment: assignment.departmentId
-            ? {
-                department_id: assignment.departmentId,
-                mock_webhook_id: assignment.mockWebhookId,
-                is_real_contact: assignment.isRealContact,
-              }
-            : null,
-          prefetchedIdentity,
-          actor: "AI_SYSTEM",
-          model: intake.model,
-          confidence: intake.confidence,
-          tx,
-        });
-      }
+            identityHidden: decision.identityHidden,
+            extra: {
+              assigneeId: assignment.assigneeId,
+              jurisdictionMatched: assignment.jurisdictionMatched,
+            },
+            actor: "AI_SYSTEM",
+            model: intake.model,
+            confidence: intake.confidence,
+            tx,
+          });
 
-      return {
-        reportId: report.id,
-        auditLogs: [...stageAuditLogs],
-        notifications: notificationResult.notifications,
-        notification: notificationResult.notifications[0] ?? null,
-        webhookEvent: webhookResult,
-        escalation: escalationResult,
-      };
-    },
-    { timeout: 90000, maxWait: 15000 }
-  );
+          // Tool 3: send_notification (simulated email + WhatsApp outbox, never real contacts)
+          const notificationResult = await sendNotificationTool({
+            reportId: report.id,
+            trackingRef: currentTrackingRef,
+            status: decision.targetStatus,
+            category: report.category,
+            note: assignment.departmentName
+              ? `Assigned to ${assignment.departmentName}`
+              : "Queued for officer review",
+            departmentId: assignment.departmentId,
+            deptIsRealContact: assignment.isRealContact,
+            prefetchedIdentity,
+            identityHidden: decision.identityHidden,
+            channels: ["MOCK_EMAIL", "MOCK_WHATSAPP"],
+            actor: "AI_SYSTEM",
+            model: intake.model,
+            confidence: intake.confidence,
+            tx,
+          });
+
+          // Tool 4: raise_escalation (when intake safety/abuse or predicted pre-breach/chronic recurrence fires)
+          let escalationResult = null;
+          if (
+            intake.emotion.escalationFlag ||
+            initialPrediction.shouldEscalateBeforeDeadline ||
+            recurrence.isChronic
+          ) {
+            const escalationReasons: string[] = [];
+            if (intake.emotion.escalationFlag) {
+              escalationReasons.push(
+                intake.urgency.urgencyReason ||
+                  "Intake urgency/safety escalation triggered"
+              );
+            }
+            if (initialPrediction.shouldEscalateBeforeDeadline) {
+              escalationReasons.push(
+                `Predictive SLA breachRisk=${initialPrediction.breachRisk} (${initialPrediction.breachRiskBand}) [AI-generated, unverified]`
+              );
+            }
+            if (recurrence.isChronic) {
+              escalationReasons.push(
+                `Chronic recurrence (${recurrence.recentCount} reports in '${recurrence.localityKey}' within 30d)`
+              );
+            }
+
+            escalationResult = await raiseEscalationTool({
+              reportId: report.id,
+              reason: escalationReasons.join("; "),
+              severity: report.severity,
+              level:
+                initialPrediction.breachRisk >= 0.85
+                  ? "DEPARTMENT_HEAD"
+                  : "SUPERVISOR",
+              prefetchedReport: {
+                id: report.id,
+                trackingRef: report.trackingRef,
+                clusterId: report.clusterId,
+                categoryId: report.categoryId,
+                category: report.category,
+                subcategory: report.subcategory,
+                departmentId: assignment.departmentId,
+                locationText: report.locationText,
+                severity: report.severity,
+                policyDecision: report.policyDecision,
+                policyReason: report.policyReason,
+                identityHidden: report.identityHidden,
+              },
+              prefetchedDepartment: assignment.departmentId
+                ? {
+                    department_id: assignment.departmentId,
+                    mock_webhook_id: assignment.mockWebhookId,
+                    is_real_contact: assignment.isRealContact,
+                  }
+                : null,
+              prefetchedIdentity,
+              actor: "AI_SYSTEM",
+              model: intake.model,
+              confidence: intake.confidence,
+              tx,
+            });
+          }
+
+          return {
+            reportId: report.id,
+            auditLogs: [...stageAuditLogs],
+            notifications: notificationResult.notifications,
+            notification: notificationResult.notifications[0] ?? null,
+            webhookEvent: webhookResult,
+            escalation: escalationResult,
+          };
+        },
+        { timeout: 90000, maxWait: 15000 }
+      );
+      break;
+    } catch (err) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+        const target = Array.isArray(err.meta?.target)
+          ? err.meta.target.join(",")
+          : String(err.meta?.target ?? "");
+        if (target.includes("idempotencyKey") && idempotencyKey) {
+          const existing = await prisma.report.findUnique({
+            where: { idempotencyKey },
+            include: {
+              categoryMaster: true,
+              department: true,
+              auditLogs: { orderBy: { timestamp: "desc" } },
+            },
+          });
+          if (existing) {
+            return {
+              report: serializeReportForOfficer({
+                ...existing,
+                citizenIdentity: citizenIdentity ?? null,
+              }),
+              auditLogs: existing.auditLogs,
+              notifications: [] as NotificationList,
+              notification: null,
+              webhookEvent: null,
+              escalation: null,
+              idempotentReplay: true,
+              runClustering: async () => {},
+            };
+          }
+        }
+        if (target.includes("trackingRef") && attempt < 2) {
+          const nextRef = await generateTrackingRef(attempt + 1);
+          currentTrackingRef =
+            attempt === 1
+              ? `${nextRef}-${Math.random().toString(36).slice(2, 5).toUpperCase()}`
+              : nextRef;
+          continue;
+        }
+      }
+      throw err;
+    }
+  }
 
   const updatedReport = await prisma.report.findUniqueOrThrow({
     where: { id: persisted.reportId },
@@ -439,7 +499,8 @@ export async function runActionAgent(input: ActionAgentInput) {
     },
   });
 
-  if (!skipClustering) {
+  const runClustering = async () => {
+    if (skipClustering) return;
     let clusterTimer: ReturnType<typeof setTimeout> | undefined;
     try {
       await Promise.race([
@@ -472,6 +533,10 @@ export async function runActionAgent(input: ActionAgentInput) {
     } finally {
       if (clusterTimer) clearTimeout(clusterTimer);
     }
+  };
+
+  if (!skipClustering && !deferClustering) {
+    await runClustering();
   }
 
   return {
@@ -484,5 +549,7 @@ export async function runActionAgent(input: ActionAgentInput) {
     notification: persisted.notification,
     webhookEvent: persisted.webhookEvent,
     escalation: persisted.escalation,
+    idempotentReplay: false,
+    runClustering,
   };
 }

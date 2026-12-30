@@ -82,7 +82,7 @@ export async function POST(request: NextRequest) {
         data: {
           ...result.action.report,
           auditLogId: result.action.auditLogs[0]?.id ?? null,
-          notificationId: result.action.notification.id,
+          notificationId: result.action.notification?.id ?? null,
           webhookEventId: result.action.webhookEvent?.id ?? null,
           traceId: result.traceId,
           spans: result.spans,

@@ -1,4 +1,5 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/prisma";
 import { runGrievancePipeline } from "@/lib/agents/pipeline";
 import { computeBreachRisk } from "@/lib/grievances/policy";
@@ -51,10 +52,12 @@ const ReportSubmitSchema = z.object({
 });
 
 export async function POST(request: NextRequest) {
+  let parsedIdempotencyKey: string | null = null;
   try {
     const currentUser = await requireUser();
     const body = await request.json();
     const data = ReportSubmitSchema.parse(body);
+    parsedIdempotencyKey = data.idempotencyKey ?? null;
 
     // Extension 05: Idempotent submission replay protection
     if (data.idempotencyKey) {
@@ -103,6 +106,7 @@ export async function POST(request: NextRequest) {
       traceId: data.traceId ?? null,
       citizenIdentity: resolvedCitizenIdentity,
       userId: currentUser.id,
+      deferPostCommit: true,
       preExtracted: hasPreExtracted
         ? {
             language: data.originalLanguage,
@@ -139,8 +143,20 @@ export async function POST(request: NextRequest) {
 
     emitOverviewChange("REPORT_CREATED", result.id);
 
+    after(async () => {
+      try {
+        await result.runPostCommitTasks();
+        if (!result.idempotentReplay) {
+          emitOverviewChange("REPORT_UPDATED", result.id);
+        }
+      } catch (err) {
+        console.warn("[Report API] Post-commit background task failed:", err);
+      }
+    });
+
     return NextResponse.json({
       success: true,
+      ...(result.idempotentReplay ? { idempotentReplay: true } : {}),
       data: {
         id: result.id,
         trackingRef: result.trackingRef,
@@ -161,6 +177,30 @@ export async function POST(request: NextRequest) {
         { success: false, error: error.errors },
         { status: 400 }
       );
+    }
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2002" &&
+      parsedIdempotencyKey
+    ) {
+      const existing = await prisma.report.findUnique({
+        where: { idempotencyKey: parsedIdempotencyKey },
+      });
+      if (existing) {
+        return NextResponse.json({
+          success: true,
+          idempotentReplay: true,
+          data: {
+            id: existing.id,
+            trackingRef: existing.trackingRef,
+            traceId: existing.traceId,
+            policyDecision: existing.policyDecision,
+            policyReason: existing.policyReason,
+            confidence: existing.confidence,
+            identityHidden: existing.identityHidden,
+          },
+        });
+      }
     }
     console.error("[Report API] Error:", error);
     return NextResponse.json(

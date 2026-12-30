@@ -1072,29 +1072,53 @@ export default function ReportIssuePage() {
     try {
       let res: Response | null = null;
       let json: { success?: boolean; error?: string; data?: { trackingRef: string } } | null = null;
+      let lastFetchError: unknown = null;
 
-      // Perform 1 automatic idempotent retry on transient 504/non-JSON gateway errors
+      // Perform up to 2 automatic idempotent retries on transient errors/network hiccups
       // (safe against duplicates because payload.idempotencyKey is DB-unique)
-      for (let attempt = 0; attempt < 2; attempt++) {
-        res = await fetch("/api/report", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-        });
-        const rawText = await res.text();
+      const retryDelays = [700, 1500];
+      for (let attempt = 0; attempt < 3; attempt++) {
         try {
-          json = JSON.parse(rawText);
-        } catch {
+          lastFetchError = null;
+          res = await fetch("/api/report", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+          const rawText = await res.text();
+          try {
+            json = JSON.parse(rawText);
+          } catch {
+            json = null;
+          }
+          if (res.ok && json?.success && json.data?.trackingRef) {
+            break;
+          }
+          const isTransient =
+            res.status === 500 ||
+            res.status === 502 ||
+            res.status === 503 ||
+            res.status === 504 ||
+            (!json && !res.ok);
+          if (!isTransient || attempt === 2) {
+            break;
+          }
+        } catch (fetchErr) {
+          lastFetchError = fetchErr;
+          res = null;
           json = null;
+          if (typeof navigator !== "undefined" && !navigator.onLine) {
+            throw fetchErr;
+          }
+          if (attempt === 2) {
+            throw fetchErr;
+          }
         }
-        if (res.ok && json?.success && json.data?.trackingRef) {
-          break;
-        }
-        const isTransientGateway = res.status === 504 || (!json && !res.ok);
-        if (!isTransientGateway || attempt === 1) {
-          break;
-        }
-        await new Promise((resolve) => setTimeout(resolve, 300));
+        await new Promise((resolve) => setTimeout(resolve, retryDelays[attempt] ?? 1000));
+      }
+
+      if (lastFetchError) {
+        throw lastFetchError;
       }
 
       if (!res || !res.ok || !json?.success || !json.data?.trackingRef) {
@@ -1168,6 +1192,7 @@ export default function ReportIssuePage() {
     setTrackingRef(null);
     setTraceId(null);
     setExtractionModel(null);
+    submissionKeyRef.current = null;
     setCopiedRef(false);
     setIsEditingPreview(false);
     setStatusError(null);
