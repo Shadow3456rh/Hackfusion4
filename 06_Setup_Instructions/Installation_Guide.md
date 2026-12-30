@@ -1,6 +1,6 @@
-# Installation & Setup Guide — Civitas Lens (Team Nightreign)
+# Installation & Setup Guide — Civitas Lens (Team NIGHTREIGN)
 
-This guide covers running **Civitas Lens** using **Docker Compose (recommended)** or **local development**, seeding the database and demo accounts, connecting the optional Telegram citizen bot, and running verification checks.
+This guide covers running **Civitas Lens** using **Docker Compose (recommended, directly from the repo root)** or **local development**, seeding the database and demo accounts, connecting the optional Telegram citizen bot, and running verification checks.
 
 ---
 
@@ -19,17 +19,17 @@ See [`Requirements.txt`](Requirements.txt) for exact package versions.
 ## Option A: Run with Docker Compose (Recommended)
 
 ### 1. Configure Environment Variables
-Copy `.env.example` to `.env` inside `Nightreign/01_Source_Code/Other_Files/` and fill in your credentials (see [`Environment_Configuration.md`](Environment_Configuration.md)):
+Copy `.env.example` to `.env` at the **repository root** and fill in your credentials (see [`Environment_Configuration.md`](Environment_Configuration.md)):
 
 ```bash
-cp Nightreign/01_Source_Code/Other_Files/.env.example Nightreign/01_Source_Code/Other_Files/.env
+cp 01_Source_Code/Other_Files/.env.example .env
 ```
 
 > **Security:** Never commit `.env` to Git. It is excluded by `.gitignore`.
 
 ### 2. Development Mode (Hot Reload + Rust Core + ML Shadow Mode)
 ```bash
-docker compose -f Nightreign/01_Source_Code/Other_Files/docker-compose.dev.yml up --build
+docker compose -f docker-compose.dev.yml up --build
 ```
 - Next.js Web App: `http://localhost:3000`
 - Rust Core + PyO3 ML (internal): `http://rust-core:4100/healthz`
@@ -38,14 +38,14 @@ docker compose -f Nightreign/01_Source_Code/Other_Files/docker-compose.dev.yml u
 
 ### 3. Production Mode (Standalone Next.js + Local Postgres + Rust Core)
 ```bash
-docker compose -f Nightreign/01_Source_Code/Other_Files/docker-compose.yml up --build
+docker compose up --build
 ```
-- Automatically runs `prisma db push` and seeds initial data if the DB is empty via `docker-entrypoint.sh`.
+- Automatically runs `prisma db push` and seeds initial data if the DB is empty via `01_Source_Code/Frontend/docker-entrypoint.sh`.
 
 ### 4. Validate Docker Compose Configs Without Starting
 ```bash
-docker compose -f Nightreign/01_Source_Code/Other_Files/docker-compose.yml config --quiet
-docker compose -f Nightreign/01_Source_Code/Other_Files/docker-compose.dev.yml config --quiet
+docker compose -f docker-compose.yml config --quiet
+docker compose -f docker-compose.dev.yml config --quiet
 ```
 
 ---
@@ -53,13 +53,13 @@ docker compose -f Nightreign/01_Source_Code/Other_Files/docker-compose.dev.yml c
 ## Option B: Local Setup (Without Docker)
 
 ### 1. Configure Supabase SQL (First-Time Only)
-Run the SQL setup files from `Nightreign/01_Source_Code/Database/supabase/` in your Supabase SQL Editor to create `public.profiles`, signup triggers, and RLS policies.
+Run the SQL setup files from `01_Source_Code/Database/supabase/` in your Supabase SQL Editor to create `public.profiles`, signup triggers, and RLS policies.
 
 ### 2. Install Frontend Dependencies & Sync Prisma
 ```bash
-cd Nightreign/01_Source_Code/Frontend
-cp ../Other_Files/.env.example .env
-# Fill in required values in .env
+cd 01_Source_Code/Frontend
+cp ../Other_Files/.env.example .env.local
+# Fill in required values in .env.local
 
 npm ci
 npx prisma generate
@@ -85,39 +85,37 @@ Open `http://localhost:3000`.
 cd ../Backend
 RUST_CORE_PORT=4100 RUST_INTERNAL_SECRET=dev-rust-internal-secret-change-in-prod cargo run --release
 ```
-Set `RUST_CORE_ENABLED=true` and `RUST_CORE_URL=http://localhost:4100` in `Frontend/.env`.
+Set `RUST_CORE_ENABLED=true` and `RUST_CORE_URL=http://localhost:4100` in `01_Source_Code/Frontend/.env.local`.
 
 ---
 
 ## Optional Addons
 
 ### Citizen Telegram Bot (`@civitaslens_bot`)
-Set `TELEGRAM_BOT_TOKEN` in `.env`, then run from `Nightreign/01_Source_Code/Frontend/` (or inside the running `civitas-lens` container):
+Set `TELEGRAM_BOT_TOKEN` in `.env`, then run inside the running `civitas-lens` container (or from `01_Source_Code/Frontend/`):
 ```bash
 # Long polling (local development)
-NODE_OPTIONS="--conditions=react-server" npx tsx scripts/telegram-poll.ts
+docker compose -f docker-compose.dev.yml exec -T -e NODE_OPTIONS="--conditions=react-server" civitas-lens npx tsx scripts/telegram-poll.ts
 
 # Webhook mode (production HTTPS URL)
 NODE_OPTIONS="--conditions=react-server" npx tsx scripts/telegram-set-webhook.ts
 ```
 
 ### Official Policy Bundles (`V2`, `V3`, `V4`)
-The official CSV policy bundles are stored in `Nightreign/01_Source_Code/Other_Files/HackFusion_Policy_Updates 2/`. They can be imported through the **Superadmin Dashboard → Policy & Configuration** UI (do **not** import `policy_cases.csv` — it is test data only).
+The official CSV policy bundles are stored in `01_Source_Code/Other_Files/HackFusion_Policy_Updates 2/`. They can be imported through the **Superadmin Dashboard → Policy & Configuration** UI (do **not** import `policy_cases.csv` — it is test data only).
 
 ---
 
 ## Verification & Testing
 
 ```bash
-cd Nightreign/01_Source_Code/Frontend
+# TypeScript check inside Docker
+docker compose -f docker-compose.dev.yml exec -T civitas-lens npx tsc --noEmit
 
-# TypeScript static check
+# Or locally from 01_Source_Code/Frontend/
+cd 01_Source_Code/Frontend
 npx tsc --noEmit
-
-# Production build check
 npm run build
-
-# Run a sample test suite (requires .env for DB/auth integration suites)
 npx tsx tests/geo-cluster.test.ts
 npx tsx tests/policy-csv-bundle.test.ts
 NODE_OPTIONS="--conditions=react-server" npx tsx tests/telegram-bot.test.ts

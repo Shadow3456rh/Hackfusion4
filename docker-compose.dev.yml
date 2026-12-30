@@ -1,7 +1,7 @@
 services:
   rust-core:
     build:
-      context: ../Backend
+      context: ./01_Source_Code/Backend
       dockerfile: Dockerfile
     environment:
       - RUST_CORE_PORT=4100
@@ -21,18 +21,16 @@ services:
 
   civitas-lens:
     build:
-      context: ../Frontend
+      context: .
       dockerfile: Dockerfile.dev
     ports:
       - "3000:3000"
     env_file:
-      - path: ./.env.example
+      - path: ./01_Source_Code/Other_Files/.env.example
         required: true
       - path: ./.env
         required: false
-      - path: ../Frontend/.env
-        required: false
-      - path: ../Frontend/.env.local
+      - path: ./01_Source_Code/Frontend/.env.local
         required: false
     environment:
       - NODE_ENV=development
@@ -50,7 +48,7 @@ services:
       - ML_CATEGORY_MODE=shadow
       - ML_SLA_MODE=shadow
     volumes:
-      - ../Frontend:/app
+      - ./01_Source_Code/Frontend:/app
       - /app/node_modules
       - /app/.next
       - civitas-uploads:/app/public/uploads

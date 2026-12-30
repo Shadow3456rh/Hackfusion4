@@ -17,7 +17,7 @@ services:
 
   rust-core:
     build:
-      context: ../Backend
+      context: ./01_Source_Code/Backend
       dockerfile: Dockerfile
     environment:
       - RUST_CORE_PORT=4100
@@ -32,12 +32,12 @@ services:
 
   civitas-lens:
     build:
-      context: ../Frontend
+      context: .
       dockerfile: Dockerfile
     ports:
       - "3000:3000"
     env_file:
-      - path: ./.env.example
+      - path: ./01_Source_Code/Other_Files/.env.example
         required: true
       - path: ./.env
         required: false

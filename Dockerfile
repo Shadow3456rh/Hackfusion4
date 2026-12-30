@@ -1,8 +1,8 @@
 # ── Stage 1: Install dependencies ──
 FROM node:20-alpine AS deps
 WORKDIR /app
-COPY package.json package-lock.json* ./
-COPY prisma ./prisma/
+COPY 01_Source_Code/Frontend/package.json 01_Source_Code/Frontend/package-lock.json* ./
+COPY 01_Source_Code/Frontend/prisma ./prisma/
 RUN npm ci
 
 # ── Stage 2: Build the app ──
@@ -10,12 +10,12 @@ FROM node:20-alpine AS builder
 WORKDIR /app
 ENV DATABASE_URL="postgresql://dummy:dummy@localhost:5432/dummy"
 COPY --from=deps /app/node_modules ./node_modules
-COPY . .
+COPY 01_Source_Code/Frontend/ .
 
 # Generate Prisma client
 RUN npx prisma generate
 
-# Pre-compile seed script to JS so the runner doesn't need tsx
+# Pre-check tsx availability for seed execution
 RUN npx tsx --tsconfig tsconfig.json -e "console.log('tsx ok')" 2>/dev/null || true
 
 # Build Next.js (standalone output)
@@ -48,7 +48,7 @@ COPY --from=builder /app/node_modules/tsx ./node_modules/tsx
 COPY --from=builder /app/node_modules/esbuild ./node_modules/esbuild
 
 # Entrypoint script
-COPY docker-entrypoint.sh ./docker-entrypoint.sh
+COPY 01_Source_Code/Frontend/docker-entrypoint.sh ./docker-entrypoint.sh
 RUN chmod +x ./docker-entrypoint.sh
 
 # Create uploads dir
