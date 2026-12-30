@@ -712,10 +712,23 @@ export default function OfficerPortalPage() {
               )}
 
               {/* Progress / Evidence / Clarification Form */}
+              {(() => {
+                const allWosBlocked =
+                  selected.workOrders.length > 0 &&
+                  selected.workOrders.every((w) => w.status === "BLOCKED");
+                const submitBlocked = allWosBlocked && actionType !== "REQUEST_INFO";
+                return (
               <form onSubmit={handleSubmitUpdate} className="rounded-2xl border border-[#087F83]/25 bg-[#F5F8FC] p-4 space-y-3">
                 <div className="text-xs font-bold uppercase tracking-wider text-[#087F83]">
                   Submit Field Update
                 </div>
+
+                {allWosBlocked && (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 flex items-center gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                    Your assigned work order is currently BLOCKED waiting on prerequisite department tasks. You will be notified once it unlocks.
+                  </div>
+                )}
 
                 {modalFeedback && (
                   <div
@@ -831,7 +844,7 @@ export default function OfficerPortalPage() {
                 <div className="flex justify-end">
                   <button
                     type="submit"
-                    disabled={submitting}
+                    disabled={submitting || submitBlocked}
                     className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-[#102B4E] text-white text-sm font-semibold hover:bg-[#102B4E]/90 disabled:opacity-60"
                   >
                     {submitting ? (
@@ -849,6 +862,8 @@ export default function OfficerPortalPage() {
                   </button>
                 </div>
               </form>
+                );
+              })()}
 
               {/* Activity Timeline */}
               {selected.statusUpdates.length > 0 && (

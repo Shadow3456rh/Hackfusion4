@@ -44,6 +44,13 @@ interface WorkOrderRow {
   transfers: TransferRow[];
 }
 
+interface OfficerOption {
+  id: string;
+  fullName: string | null;
+  email: string | null;
+  departmentId: string | null;
+}
+
 export function WorkOrdersSection({
   reportId,
   onChanged,
@@ -55,11 +62,13 @@ export function WorkOrdersSection({
   const [departments, setDepartments] = useState<
     Array<{ department_id: string; department_name: string }>
   >([]);
+  const [officers, setOfficers] = useState<OfficerOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [departmentId, setDepartmentId] = useState("D001");
+  const [assignedOfficerId, setAssignedOfficerId] = useState("");
   const [required, setRequired] = useState(true);
   const [dependsOnIds, setDependsOnIds] = useState<string[]>([]);
   const [feedback, setFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(null);
@@ -79,6 +88,7 @@ export function WorkOrdersSection({
       if (woRes.ok && woJson.success) setItems(woJson.data || []);
       if (deptRes.ok && deptJson.success) {
         setDepartments(deptJson.data.departments || []);
+        setOfficers(deptJson.data.officers || []);
       }
     } finally {
       setLoading(false);
@@ -98,6 +108,7 @@ export function WorkOrdersSection({
       body: JSON.stringify({
         reportId,
         departmentId,
+        assignedOfficerId: assignedOfficerId || null,
         title,
         description,
         required,
@@ -111,11 +122,37 @@ export function WorkOrdersSection({
     }
     setTitle("");
     setDescription("");
+    setAssignedOfficerId("");
     setDependsOnIds([]);
     setShowCreate(false);
     setFeedback({ type: "ok", text: "Work order created." });
     await load();
     onChanged?.();
+  };
+
+  const handleAssignOfficer = async (workOrderId: string, nextOfficerId: string) => {
+    setBusyId(workOrderId);
+    setFeedback(null);
+    try {
+      const res = await fetch(`/api/work-orders/${encodeURIComponent(workOrderId)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ assignedOfficerId: nextOfficerId || null }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        setFeedback({ type: "err", text: json.error || "Failed to assign officer." });
+        return;
+      }
+      setFeedback({
+        type: "ok",
+        text: nextOfficerId ? "Officer assigned to work order." : "Officer unassigned from work order.",
+      });
+      await load();
+      onChanged?.();
+    } finally {
+      setBusyId(null);
+    }
   };
 
   const handleComplete = async (id: string) => {
@@ -236,6 +273,19 @@ export function WorkOrdersSection({
             placeholder="Brief scope of work..."
             className="w-full rounded-lg border border-gray-200 bg-white px-2.5 py-1.5"
           />
+          <select
+            value={assignedOfficerId}
+            onChange={(e) => setAssignedOfficerId(e.target.value)}
+            className="w-full rounded-lg border border-gray-200 bg-white px-2.5 py-1.5"
+          >
+            <option value="">Assign officer (optional)</option>
+            {officers.map((off) => (
+              <option key={off.id} value={off.id}>
+                {off.fullName || off.email || off.id}
+                {off.departmentId ? ` (${off.departmentId})` : ""}
+              </option>
+            ))}
+          </select>
           {items.length > 0 && (
             <div className="space-y-1">
               <div className="text-[11px] font-semibold text-gray-600">Depends on (prerequisites):</div>
@@ -282,6 +332,9 @@ export function WorkOrdersSection({
             const blockedDeps = wo.dependencies.filter(
               (d) => d.dependsOnWorkOrder.status !== "COMPLETED"
             );
+            const assignedOfficer = wo.assignedOfficerId
+              ? officers.find((o) => o.id === wo.assignedOfficerId)
+              : null;
             return (
               <div key={wo.id} className="rounded-xl border border-gray-200 p-3 space-y-2 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -303,6 +356,36 @@ export function WorkOrdersSection({
                   >
                     {wo.status}
                   </span>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-gray-600">
+                  <span>
+                    Officer:{" "}
+                    <strong className={assignedOfficer ? "text-[#102B4E]" : "text-gray-400"}>
+                      {assignedOfficer
+                        ? assignedOfficer.fullName || assignedOfficer.email
+                        : wo.assignedOfficerId
+                          ? "Assigned"
+                          : "Unassigned"}
+                    </strong>
+                  </span>
+                  {wo.status !== "COMPLETED" && (
+                    <select
+                      disabled={busy}
+                      value={wo.assignedOfficerId || ""}
+                      onChange={(e) => void handleAssignOfficer(wo.id, e.target.value)}
+                      className="rounded-lg border border-gray-200 bg-white px-2 py-1 text-[11px] disabled:opacity-50"
+                      aria-label={`Assign officer to ${wo.title}`}
+                    >
+                      <option value="">Unassigned</option>
+                      {officers.map((off) => (
+                        <option key={off.id} value={off.id}>
+                          {off.fullName || off.email || off.id}
+                          {off.departmentId ? ` (${off.departmentId})` : ""}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </div>
 
                 {blockedDeps.length > 0 && (

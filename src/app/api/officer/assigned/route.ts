@@ -178,14 +178,33 @@ export async function PATCH(request: NextRequest) {
     }
 
     // Strict active assignment verification (prevents unauthorized updates or post-revocation writes)
+    const officerWos = report.workOrders.filter((wo) => wo.assignedOfficerId === user.id);
     const isAssigned =
       isAdminRole(user.role) ||
       report.assignedOfficerId === user.id ||
-      report.workOrders.some((wo) => wo.assignedOfficerId === user.id);
+      officerWos.length > 0;
     if (!isAssigned) {
       return NextResponse.json(
         { success: false, error: "Forbidden: this report is not assigned to you." },
         { status: 403 }
+      );
+    }
+
+    // Prevent officers whose assigned work order(s) are still BLOCKED from acting prematurely
+    if (
+      !isAdminRole(user.role) &&
+      report.assignedOfficerId !== user.id &&
+      officerWos.length > 0 &&
+      officerWos.every((wo) => wo.status === "BLOCKED") &&
+      action !== "REQUEST_INFO"
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          error:
+            "Your assigned work order is currently BLOCKED until prerequisite department tasks are completed.",
+        },
+        { status: 409 }
       );
     }
 
@@ -242,10 +261,14 @@ export async function PATCH(request: NextRequest) {
         },
       });
 
-      // Mark meaningful progress on officer's active work orders (used by Ext 03 loop detector)
+      // Mark meaningful progress on officer's active non-blocked work orders (used by Ext 03 loop detector)
       if (action === "UPDATE_PROGRESS" || action === "SUBMIT_COMPLETION") {
         await tx.workOrder.updateMany({
-          where: { reportId: report.id, assignedOfficerId: user.id },
+          where: {
+            reportId: report.id,
+            assignedOfficerId: user.id,
+            status: { not: "BLOCKED" },
+          },
           data: {
             meaningfulProgress: true,
             progressNote: remarks,

@@ -5,6 +5,8 @@ import { authErrorResponse, requireOfficer } from "@/lib/auth/session";
 import { isAdminRole } from "@/lib/auth/roles";
 import { recomputeAndSyncWorkOrderStates } from "@/lib/workflow/work-orders";
 import { emitOverviewChange } from "@/lib/realtime/overview-bus";
+import { dispatchLiveOfficerEmail } from "@/lib/notifications/officerEmail";
+import { settleEmailWithTimeout } from "@/lib/notifications/smtp";
 
 const UpdateWorkOrderSchema = z.object({
   status: z.enum([
@@ -94,6 +96,16 @@ export async function PATCH(
       parsed.data.status === "AWAITING_VERIFICATION" ||
       parsed.data.status === "COMPLETED";
 
+    // Snapshot previously BLOCKED work orders with assigned officers before recomputing DAG
+    const previouslyBlocked = await prisma.workOrder.findMany({
+      where: {
+        reportId: wo.reportId,
+        status: "BLOCKED",
+        assignedOfficerId: { not: null },
+      },
+      select: { id: true, title: true, assignedOfficerId: true },
+    });
+
     const updated = await prisma.workOrder.update({
       where: { id },
       data: {
@@ -111,6 +123,52 @@ export async function PATCH(
     // Automatically unlock downstream dependent tasks when prerequisite finishes
     const dag = await recomputeAndSyncWorkOrderStates(wo.reportId);
     emitOverviewChange("WORK_ORDER_CHANGED", wo.reportId);
+
+    const emailTasks: Array<Promise<unknown>> = [];
+    if (
+      isAdmin &&
+      parsed.data.assignedOfficerId &&
+      parsed.data.assignedOfficerId !== wo.assignedOfficerId
+    ) {
+      const isBlocked = updated.status === "BLOCKED";
+      emailTasks.push(
+        dispatchLiveOfficerEmail({
+          reportId: wo.reportId,
+          officerUserId: parsed.data.assignedOfficerId,
+          status: updated.status,
+          subjectPrefix: `Work Order Assigned: ${updated.title}`,
+          note: isBlocked
+            ? `You have been assigned work order "${updated.title}" (${updated.departmentId}). It is currently BLOCKED on prerequisite tasks — you will be emailed once it unlocks.`
+            : `You have been assigned work order "${updated.title}" (${updated.departmentId}). Status: ${updated.status}. Open the Officer Portal to begin.`,
+        })
+      );
+    }
+
+    if (previouslyBlocked.length > 0) {
+      const nowReady = await prisma.workOrder.findMany({
+        where: {
+          id: { in: previouslyBlocked.map((b) => b.id) },
+          status: "READY",
+        },
+        select: { id: true, title: true, departmentId: true, assignedOfficerId: true },
+      });
+      for (const unlocked of nowReady) {
+        if (!unlocked.assignedOfficerId) continue;
+        emailTasks.push(
+          dispatchLiveOfficerEmail({
+            reportId: wo.reportId,
+            officerUserId: unlocked.assignedOfficerId,
+            status: "READY",
+            subjectPrefix: `Work Order Unlocked (READY): ${unlocked.title}`,
+            note: `Prerequisite department tasks have completed. Your assigned work order "${unlocked.title}" (${unlocked.departmentId}) is now READY in the Officer Portal.`,
+          })
+        );
+      }
+    }
+
+    if (emailTasks.length > 0) {
+      await settleEmailWithTimeout(Promise.allSettled(emailTasks), 6_000);
+    }
 
     return NextResponse.json({
       success: true,

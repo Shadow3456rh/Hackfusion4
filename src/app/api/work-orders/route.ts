@@ -4,6 +4,8 @@ import { prisma } from "@/lib/db/prisma";
 import { authErrorResponse, requireAdmin, requireUser } from "@/lib/auth/session";
 import { isAdminRole, isOfficerRole } from "@/lib/auth/roles";
 import { createWorkOrderWithDependencies } from "@/lib/workflow/work-orders";
+import { dispatchLiveOfficerEmail } from "@/lib/notifications/officerEmail";
+import { settleEmailWithTimeout } from "@/lib/notifications/smtp";
 
 const CreateWorkOrderSchema = z.object({
   reportId: z.string().min(1),
@@ -94,7 +96,7 @@ export async function POST(request: NextRequest) {
 
     const report = await prisma.report.findFirst({
       where: { OR: [{ id: parsed.data.reportId }, { trackingRef: parsed.data.reportId }] },
-      select: { id: true },
+      select: { id: true, trackingRef: true },
     });
     if (!report) {
       return NextResponse.json({ success: false, error: "Report not found" }, { status: 404 });
@@ -115,6 +117,47 @@ export async function POST(request: NextRequest) {
     if (!res.ok) {
       return NextResponse.json({ success: false, error: res.error }, { status: res.statusCode });
     }
+
+    if (res.workOrder.assignedOfficerId) {
+      const officerProfile = await prisma.profile
+        .findUnique({
+          where: { id: res.workOrder.assignedOfficerId },
+          select: { email: true },
+        })
+        .catch(() => null);
+      const isBlocked = res.workOrder.status === "BLOCKED";
+      const note = isBlocked
+        ? `You have been assigned work order "${res.workOrder.title}" (${res.workOrder.departmentId}) on case ${report.trackingRef}. It is currently BLOCKED waiting on prerequisite department tasks — you will be emailed automatically once it unlocks.`
+        : `You have been assigned work order "${res.workOrder.title}" (${res.workOrder.departmentId}) on case ${report.trackingRef}. Status: ${res.workOrder.status}. You can begin work in the Officer Portal.`;
+
+      await prisma.notification
+        .create({
+          data: {
+            reportId: report.id,
+            trackingRef: report.trackingRef,
+            channel: "IN_APP",
+            recipient: officerProfile?.email || res.workOrder.assignedOfficerId,
+            subject: `Work Order Assigned — ${res.workOrder.title}`,
+            body: note,
+            status: "SENT",
+            sentAt: new Date(),
+          },
+        })
+        .catch(() => {});
+
+      await settleEmailWithTimeout(
+        dispatchLiveOfficerEmail({
+          reportId: report.id,
+          officerUserId: res.workOrder.assignedOfficerId,
+          officerEmail: officerProfile?.email ?? null,
+          status: res.workOrder.status,
+          subjectPrefix: `Work Order Assigned: ${res.workOrder.title}`,
+          note,
+        }),
+        6_000
+      );
+    }
+
     return NextResponse.json({ success: true, data: res.workOrder }, { status: 201 });
   } catch (error) {
     const authRes = authErrorResponse(error);
