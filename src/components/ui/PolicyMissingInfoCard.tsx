@@ -32,7 +32,13 @@ export function PolicyMissingInfoCard({
   requests: MissingInfoRequestItem[];
   onSubmitted: () => void;
 }) {
-  const pending = requests.filter((r) => r.status === "PENDING");
+  const pendingMap = new Map<string, MissingInfoRequestItem>();
+  for (const r of requests) {
+    if (r.status === "PENDING") {
+      pendingMap.set(r.fieldName, r);
+    }
+  }
+  const pending = Array.from(pendingMap.values());
   const [values, setValues] = useState<Record<string, string | boolean>>(() => {
     const init: Record<string, string | boolean> = {};
     for (const req of pending) {

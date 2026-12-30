@@ -793,10 +793,13 @@ export async function publishPolicyVersion(
         versionTag: string;
       }> = [];
 
+      const evaluatedReportIds: string[] = [];
+
       for (const rep of openReports) {
         if (!rep.categoryId) continue;
         const rule = nextRuleByCat.get(rep.categoryId);
         if (!rule) continue;
+        evaluatedReportIds.push(rep.id);
 
         const prevDeptId = rep.departmentId;
         const prevSlaDueAt = rep.slaDueAt;
@@ -1029,6 +1032,16 @@ export async function publishPolicyVersion(
         await tx.grievancePolicyApplication.createMany({
           data: policyAppRows,
           skipDuplicates: true,
+        });
+      }
+      if (evaluatedReportIds.length > 0) {
+        await tx.missingInfoRequest.updateMany({
+          where: {
+            reportId: { in: evaluatedReportIds },
+            status: "PENDING",
+            policyVersionId: { not: createdVersion.id },
+          },
+          data: { status: "SUPERSEDED" },
         });
       }
       if (missingInfoRows.length > 0) {
@@ -1928,10 +1941,13 @@ export async function importPolicyCsvBundle(
         versionTag: string;
       }> = [];
 
+      const evaluatedReportIds: string[] = [];
+
       for (const rep of openReports) {
         if (!rep.categoryId) continue;
         const cat = bundleCatById.get(rep.categoryId);
         if (!cat) continue;
+        evaluatedReportIds.push(rep.id);
 
         const catLocalRules = localRulesByCat.get(rep.categoryId) ?? [];
         const matchedTaluka = extractTalukaFromText(
@@ -2196,6 +2212,16 @@ export async function importPolicyCsvBundle(
         await tx.grievancePolicyApplication.createMany({
           data: policyAppRows,
           skipDuplicates: true,
+        });
+      }
+      if (evaluatedReportIds.length > 0) {
+        await tx.missingInfoRequest.updateMany({
+          where: {
+            reportId: { in: evaluatedReportIds },
+            status: "PENDING",
+            policyVersionId: { not: createdVersion.id },
+          },
+          data: { status: "SUPERSEDED" },
         });
       }
       if (missingInfoRows.length > 0) {
