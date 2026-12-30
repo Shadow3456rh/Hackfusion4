@@ -52,6 +52,12 @@ export function WardBoundariesLayer({
 
     let cancelled = false;
 
+    const WARD_PANE = "wardBoundariesPane";
+    if (!map.getPane(WARD_PANE)) {
+      const pane = map.createPane(WARD_PANE);
+      pane.style.zIndex = "350"; // above tilePane (200), below overlayPane (400) & markerPane (600)
+    }
+
     const ensureStatesLayer = async (): Promise<boolean> => {
       if (statesLayerRef.current) return true;
       const cacheKey = "india:states";
@@ -69,12 +75,14 @@ export function WardBoundariesLayer({
       if (cancelled || !enabled) return false;
       if (!statesLayerRef.current) {
         statesLayerRef.current = L.geoJSON(data, {
+          pane: WARD_PANE,
           style: {
             color: "#334155",
             weight: 1.5,
             dashArray: "4 4",
             fillColor: "#0F766E",
             fillOpacity: 0.03,
+            className: "ward-boundary-path",
           },
           onEachFeature: (feature, fLayer) => {
             const label = extractBoundaryLabel(
@@ -114,12 +122,14 @@ export function WardBoundariesLayer({
       if (cancelled || !enabled) return false;
       if (!cityLayersRef.current.has(cityId)) {
         const layer = L.geoJSON(data, {
+          pane: WARD_PANE,
           style: {
             color: "#0F766E",
             weight: 2,
             dashArray: "5 4",
             fillColor: "#0F766E",
             fillOpacity: 0.07,
+            className: "ward-boundary-path",
           },
           onEachFeature: (feature, fLayer) => {
             const label = extractBoundaryLabel(

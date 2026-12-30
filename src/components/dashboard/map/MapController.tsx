@@ -53,9 +53,16 @@ export function MapController({
     },
     click: (e) => {
       if (!enableRoadClick) return;
-      // Avoid firing road lookup if user clicked an interactive marker/overlay
-      const target = e.originalEvent?.target as HTMLElement | null;
-      if (target && target.closest(".leaflet-interactive")) return;
+      // Avoid firing road lookup if user clicked an interactive marker/overlay,
+      // but allow clicks through ward/state boundary polygons so live traffic works.
+      const target = e.originalEvent?.target as Element | null;
+      const interactiveEl = target?.closest(".leaflet-interactive");
+      if (
+        interactiveEl &&
+        !interactiveEl.classList.contains("ward-boundary-path")
+      ) {
+        return;
+      }
       onRoadClick(e.latlng.lat, e.latlng.lng, map.getZoom());
     },
   });
