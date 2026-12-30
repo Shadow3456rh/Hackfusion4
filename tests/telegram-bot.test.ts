@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import {
   escapeTelegramHtml,
   sanitizeErrorText,
 } from "../src/lib/telegram/api";
 import {
   formatAuthWelcomeMessage,
+  formatHelpMessage,
   formatMyReportsView,
   formatPhotoUploadSection,
   formatProfileCard,
@@ -18,6 +21,9 @@ import {
   markUpdateProcessed,
   withChatLock,
 } from "../src/lib/telegram/session";
+
+// Disallow colorful pictographic emojis (simple symbols ✓ ✕ ▸ • ● ○ ★ ↻ ← → + ─ are allowed)
+const PICTOGRAPHIC_EMOJI_RE = /\p{Extended_Pictographic}/u;
 
 async function runTests() {
   // 1. HTML escaping
@@ -36,27 +42,46 @@ async function runTests() {
   if (prevToken === undefined) delete process.env.TELEGRAM_BOT_TOKEN;
   else process.env.TELEGRAM_BOT_TOKEN = prevToken;
 
-  // 3. Bold UI/UX sections & action prompts
-  const authMsg = formatAuthWelcomeMessage("Yash");
-  assert.match(authMsg, /<b>🏛️ CIVITAS LENS — CITIZEN PORTAL<\/b>/);
-  assert.match(authMsg, /<b>👉 TAP 🔐 LOGIN OR 🆕 SIGN UP/);
+  // 3. Branded assets exist
+  assert.ok(
+    fs.existsSync(path.resolve(process.cwd(), "public/images/telegram/civitas-bot-avatar.png")),
+    "Missing civitas-bot-avatar.png"
+  );
+  assert.ok(
+    fs.existsSync(path.resolve(process.cwd(), "public/images/telegram/civitas-bot-banner.png")),
+    "Missing civitas-bot-banner.png"
+  );
 
-  const mainMsg = formatWelcomeMessage({
+  // 4. Clean minimal-icon UI (zero colorful emojis) & bold input prompts
+  const authMsg = formatAuthWelcomeMessage("Yash");
+  assert.match(authMsg, /<b>CIVITAS LENS — CITIZEN PORTAL<\/b>/);
+  assert.match(authMsg, /<b>Select Login or Sign Up below to continue:<\/b>/);
+  assert.equal(PICTOGRAPHIC_EMOJI_RE.test(authMsg), false, "authMsg contains emoji");
+
+  const citizen = {
     userId: "00000000-0000-0000-0000-000000000001",
     fullName: "Yash",
     email: "yash@example.com",
     phone: "9876543210",
     phoneVerified: true,
-    role: "citizen",
-  });
-  assert.match(mainMsg, /<b>🏠 MAIN MENU — WELCOME, YASH!<\/b>/);
+    role: "citizen" as const,
+  };
+
+  const mainMsg = formatWelcomeMessage(citizen);
+  assert.match(mainMsg, /<b>CIVITAS LENS — MAIN MENU<\/b>/);
+  assert.equal(PICTOGRAPHIC_EMOJI_RE.test(mainMsg), false, "mainMsg contains emoji");
+
+  const helpMsg = formatHelpMessage(true);
+  assert.equal(PICTOGRAPHIC_EMOJI_RE.test(helpMsg), false, "helpMsg contains emoji");
 
   const uploadEmpty = formatPhotoUploadSection(0, 5);
-  assert.match(uploadEmpty, /<b>📷 STEP 4B: UPLOAD EVIDENCE PHOTO \(REQUIRED\)<\/b>/);
-  assert.match(uploadEmpty, /<b>👉 TAP THE 📎 PAPERCLIP ICON/);
+  assert.match(uploadEmpty, /<b>STEP 4B — UPLOAD EVIDENCE PHOTO \(REQUIRED\)<\/b>/);
+  assert.match(uploadEmpty, /<b>Upload 1 to 5 Photos now/);
+  assert.equal(PICTOGRAPHIC_EMOJI_RE.test(uploadEmpty), false, "uploadEmpty contains emoji");
 
   const uploadTwo = formatPhotoUploadSection(2, 5);
   assert.match(uploadTwo, /<b>2 \/ 5 UPLOADED<\/b>/);
+  assert.equal(PICTOGRAPHIC_EMOJI_RE.test(uploadTwo), false, "uploadTwo contains emoji");
 
   const draft = createEmptyDraft();
   draft.photos = ["https://example.com/a.jpg"];
@@ -68,8 +93,9 @@ async function runTests() {
     structuredDescription: "Deep pothole near bus stop.",
   };
   const review = formatReviewSummary(draft);
-  assert.match(review, /<b>📋 STEP 5: REVIEW YOUR REPORT<\/b>/);
+  assert.match(review, /<b>STEP 5 — REVIEW YOUR REPORT<\/b>/);
   assert.match(review, /<b>1 uploaded<\/b>/);
+  assert.equal(PICTOGRAPHIC_EMOJI_RE.test(review), false, "review contains emoji");
 
   const receipt = formatSubmittedReceipt({
     trackingRef: "CL-2026-NGP-00099",
@@ -77,8 +103,9 @@ async function runTests() {
     status: "RECEIVED",
     departmentName: "PWD Roads",
   });
-  assert.match(receipt, /<b>🎉 REPORT SUBMITTED SUCCESSFULLY!<\/b>/);
+  assert.match(receipt, /<b>✓ REPORT SUBMITTED SUCCESSFULLY<\/b>/);
   assert.match(receipt, /CL-2026-NGP-00099/);
+  assert.equal(PICTOGRAPHIC_EMOJI_RE.test(receipt), false, "receipt contains emoji");
 
   const statusCard = formatReportStatusCard({
     trackingRef: "CL-2026-NGP-00099",
@@ -96,8 +123,9 @@ async function runTests() {
       },
     ],
   });
-  assert.match(statusCard, /CONFIRM FIXED/);
+  assert.match(statusCard, /Tap Confirm Fixed, Reopen Issue/);
   assert.match(statusCard, /5-Step Progress Tracker:/);
+  assert.equal(PICTOGRAPHIC_EMOJI_RE.test(statusCard), false, "statusCard contains emoji");
 
   const myReports = formatMyReportsView({
     reports: [
@@ -113,27 +141,19 @@ async function runTests() {
     totalCount: 1,
     pageSize: 5,
   });
-  assert.match(myReports.text, /<b>📋 MY SUBMITTED REPORTS \(ALL\)<\/b>/);
+  assert.match(myReports.text, /<b>MY SUBMITTED REPORTS \(ALL\)<\/b>/);
+  assert.equal(PICTOGRAPHIC_EMOJI_RE.test(myReports.text), false, "myReports contains emoji");
 
-  const profile = formatProfileCard(
-    {
-      userId: "00000000-0000-0000-0000-000000000001",
-      fullName: "Yash",
-      email: "yash@example.com",
-      phone: "9876543210",
-      phoneVerified: true,
-      role: "citizen",
-    },
-    { total: 4, active: 2, resolved: 2 }
-  );
+  const profile = formatProfileCard(citizen, { total: 4, active: 2, resolved: 2 });
   assert.match(profile, /\*{6}3210/);
   assert.ok(!profile.includes("9876543210"), "Full phone number must be masked");
+  assert.equal(PICTOGRAPHIC_EMOJI_RE.test(profile), false, "profile contains emoji");
 
-  // 4. Update deduplication
+  // 5. Update deduplication
   assert.equal(markUpdateProcessed(999_001), false);
   assert.equal(markUpdateProcessed(999_001), true);
 
-  // 5. Per-chat lock ordering
+  // 6. Per-chat lock ordering
   const order: number[] = [];
   await Promise.all([
     withChatLock(777, async () => {
@@ -148,7 +168,7 @@ async function runTests() {
   ]);
   assert.deepEqual(order, [1, 2, 3, 4]);
 
-  // 6. Live webhook endpoint checks (optional when running inside Docker)
+  // 7. Live webhook endpoint checks
   const baseUrl = process.env.TEST_BASE_URL || "http://127.0.0.1:3000";
   const getRes = await fetch(`${baseUrl}/api/telegram/webhook`);
   assert.equal(getRes.status, 200);
@@ -172,7 +192,7 @@ async function runTests() {
   });
   assert.equal(spoofRes.status, 401);
 
-  console.log("ALL TELEGRAM BOT PRODUCTION TESTS PASSED");
+  console.log("ALL TELEGRAM BOT FINISHING-TOUCH TESTS PASSED");
 }
 
 runTests().catch((err) => {

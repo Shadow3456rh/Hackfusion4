@@ -8,20 +8,20 @@ import {
 import type { TelegramCitizenIdentity } from "./auth";
 import type { TelegramDraft } from "./session";
 
-export const DIVIDER = "━━━━━━━━━━━━━━━━━━━━";
+export const DIVIDER = "──────────────────────";
 
 export const MENU_LABELS = {
-  LOGIN: "🔐 Login",
-  SIGNUP: "🆕 Sign Up",
-  SUBMIT: "📝 Submit Report",
-  TRACK: "🔍 Track Report",
-  MY_REPORTS: "📋 My Reports",
-  PROFILE: "👤 My Profile",
-  HELP: "❓ Help",
-  LOGOUT: "🚪 Logout",
-  CANCEL: "❌ Cancel",
-  SKIP_PHONE: "⏭️ Skip Phone",
-  USE_DETECTED_LOCATION: "⏭️ Use Detected Location",
+  LOGIN: "▸ Login",
+  SIGNUP: "▸ Sign Up",
+  SUBMIT: "+ Submit Report",
+  TRACK: "▸ Track Report",
+  MY_REPORTS: "▸ My Reports",
+  PROFILE: "▸ My Profile",
+  HELP: "▸ Help",
+  LOGOUT: "✕ Logout",
+  CANCEL: "✕ Cancel",
+  SKIP_PHONE: "→ Skip Phone",
+  USE_DETECTED_LOCATION: "✓ Use Detected Location",
 } as const;
 
 export const AUTH_MENU_KEYBOARD: ReplyKeyboardMarkup = {
@@ -31,7 +31,7 @@ export const AUTH_MENU_KEYBOARD: ReplyKeyboardMarkup = {
   ],
   resize_keyboard: true,
   is_persistent: true,
-  input_field_placeholder: "Tap 🔐 Login or 🆕 Sign Up below…",
+  input_field_placeholder: "Tap Login or Sign Up below",
 };
 
 export const MAIN_MENU_KEYBOARD: ReplyKeyboardMarkup = {
@@ -42,17 +42,17 @@ export const MAIN_MENU_KEYBOARD: ReplyKeyboardMarkup = {
   ],
   resize_keyboard: true,
   is_persistent: true,
-  input_field_placeholder: "Tap a menu button or paste Tracking ID…",
+  input_field_placeholder: "Select a menu option or paste Tracking ID",
 };
 
 export const SIGNUP_PHONE_KEYBOARD: ReplyKeyboardMarkup = {
   keyboard: [
-    [{ text: "📱 Share Phone Number", request_contact: true }],
+    [{ text: "▸ Share Phone Number", request_contact: true }],
     [{ text: MENU_LABELS.SKIP_PHONE }, { text: MENU_LABELS.CANCEL }],
   ],
   resize_keyboard: true,
   one_time_keyboard: false,
-  input_field_placeholder: "Tap Share Phone, type number, or Skip…",
+  input_field_placeholder: "Share phone, type number, or tap Skip",
 };
 
 export function makeForceReply(placeholder: string): ForceReplyMarkup {
@@ -64,11 +64,11 @@ export function makeForceReply(placeholder: string): ForceReplyMarkup {
 }
 
 export function formatStepHeader(step: 1 | 2 | 3 | 4 | 5 | 6): string {
-  const labels = ["Speak", "Analyze", "Details", "Location & Upload", "Review", "Done"];
+  const labels = ["Describe", "Analyze", "Details", "Location & Upload", "Review", "Done"];
   const bar = labels
     .map((lbl, idx) => {
       const n = idx + 1;
-      if (n < step) return "✅";
+      if (n < step) return "✓";
       if (n === step) return `<b>[${n}. ${lbl}]</b>`;
       return `${n}`;
     })
@@ -80,7 +80,7 @@ export function buildLocationKeyboard(
   hasDetectedLocation: boolean
 ): ReplyKeyboardMarkup {
   const rows: ReplyKeyboardMarkup["keyboard"] = [
-    [{ text: "📍 Share GPS Location", request_location: true }],
+    [{ text: "▸ Share GPS Location", request_location: true }],
   ];
   if (hasDetectedLocation) {
     rows.push([
@@ -94,14 +94,14 @@ export function buildLocationKeyboard(
     keyboard: rows,
     resize_keyboard: true,
     one_time_keyboard: false,
-    input_field_placeholder: "Tap Share GPS Location or type landmark…",
+    input_field_placeholder: "Share GPS location or type landmark",
   };
 }
 
 export const FOLLOWUP_KEYBOARD: InlineKeyboardMarkup = {
   inline_keyboard: [
-    [{ text: "⏭️ Skip to Location & Upload", callback_data: "cb:skip_followup" }],
-    [{ text: "❌ Cancel Report", callback_data: "cb:cancel" }],
+    [{ text: "→ Skip to Location & Upload", callback_data: "cb:skip_followup" }],
+    [{ text: "✕ Cancel Report", callback_data: "cb:cancel" }],
   ],
 };
 
@@ -116,67 +116,67 @@ export function formatPhotoUploadSection(
     return [
       formatStepHeader(4),
       DIVIDER,
-      "<b>📷 STEP 4B: UPLOAD EVIDENCE PHOTO (REQUIRED)</b>",
+      "<b>STEP 4B — UPLOAD EVIDENCE PHOTO (REQUIRED)</b>",
       "",
       `<b>Upload Slots:</b> <code>[${filled}${empty}]</code> <b>0 / ${maxPhotos}</b>`,
       "",
-      "<blockquote><b>How to Upload:</b>\n• <b>Accepted:</b> Real camera photo or image file (<b>JPEG, PNG, WebP, GIF</b>)\n• <b>Required:</b> Minimum <b>1 photo</b> (maximum <b>5 photos</b>)\n• <b>Privacy:</b> Hidden GPS &amp; EXIF metadata is automatically removed</blockquote>",
+      "<blockquote>• <b>Accepted:</b> Camera photo or image file (<b>JPEG, PNG, WebP, GIF</b>)\n• <b>Required:</b> Minimum <b>1 photo</b> (maximum <b>5 photos</b>)\n• <b>Privacy:</b> Hidden GPS &amp; EXIF metadata is removed automatically</blockquote>",
       "",
-      "<b>👉 TAP THE 📎 PAPERCLIP ICON BELOW &amp; SEND 1–5 REAL PHOTOS</b>",
+      "<b>Upload 1 to 5 Photos now (tap the attachment icon to attach a photo or image file):</b>",
     ].join("\n");
   }
 
   return [
     formatStepHeader(4),
     DIVIDER,
-    "<b>📷 STEP 4B: UPLOAD EVIDENCE PHOTO SECTION</b>",
+    "<b>STEP 4B — UPLOAD EVIDENCE PHOTO SECTION</b>",
     "",
     `<b>Upload Slots:</b> <code>[${filled}${empty}]</code> <b>${photoCount} / ${maxPhotos} UPLOADED</b>`,
     "",
     photoCount < maxPhotos
-      ? "<b>👉 SEND ANOTHER PHOTO VIA 📎 PAPERCLIP, OR TAP ✅ DONE — REVIEW REPORT</b>"
-      : "<b>👉 ALL 5 SLOTS FULL — TAP ✅ DONE — REVIEW REPORT TO CONTINUE</b>",
+      ? "<b>Upload another Photo using the attachment icon, or tap Done — Review Report below:</b>"
+      : "<b>All 5 slots filled — tap Done — Review Report below to continue:</b>",
   ].join("\n");
 }
 
 export function buildPhotoUploadKeyboard(photoCount: number): InlineKeyboardMarkup {
   const rows: InlineKeyboardMarkup["inline_keyboard"] = [];
   if (photoCount > 0) {
-    rows.push([{ text: "✅ Done — Review Report", callback_data: "cb:photos_done" }]);
+    rows.push([{ text: "✓ Done — Review Report", callback_data: "cb:photos_done" }]);
     rows.push([
-      { text: "🗑️ Remove Last Photo", callback_data: "cb:remove_last_photo" },
-      { text: "⬅️ Change Location", callback_data: "cb:edit_location" },
+      { text: "✕ Remove Last Photo", callback_data: "cb:remove_last_photo" },
+      { text: "← Change Location", callback_data: "cb:edit_location" },
     ]);
   } else {
-    rows.push([{ text: "⬅️ Change Location", callback_data: "cb:edit_location" }]);
+    rows.push([{ text: "← Change Location", callback_data: "cb:edit_location" }]);
   }
-  rows.push([{ text: "❌ Cancel Report", callback_data: "cb:cancel" }]);
+  rows.push([{ text: "✕ Cancel Report", callback_data: "cb:cancel" }]);
   return { inline_keyboard: rows };
 }
 
 export const CONFIRM_KEYBOARD: InlineKeyboardMarkup = {
   inline_keyboard: [
-    [{ text: "✅ Confirm & Submit Report", callback_data: "cb:confirm_submit" }],
-    [{ text: "✏️ Edit Fields / Upload Section", callback_data: "cb:edit_menu" }],
-    [{ text: "❌ Cancel", callback_data: "cb:cancel" }],
+    [{ text: "✓ Confirm & Submit Report", callback_data: "cb:confirm_submit" }],
+    [{ text: "▸ Edit Fields / Upload Section", callback_data: "cb:edit_menu" }],
+    [{ text: "✕ Cancel", callback_data: "cb:cancel" }],
   ],
 };
 
 export const EDIT_FIELDS_KEYBOARD: InlineKeyboardMarkup = {
   inline_keyboard: [
     [
-      { text: "📂 Category", callback_data: "cb:edit_category" },
-      { text: "🚨 Priority", callback_data: "cb:edit_priority" },
+      { text: "▸ Category", callback_data: "cb:edit_category" },
+      { text: "▸ Priority", callback_data: "cb:edit_priority" },
     ],
     [
-      { text: "📝 Description", callback_data: "cb:edit_desc" },
-      { text: "📍 Location", callback_data: "cb:edit_location" },
+      { text: "▸ Description", callback_data: "cb:edit_desc" },
+      { text: "▸ Location", callback_data: "cb:edit_location" },
     ],
     [
-      { text: "⏱️ Duration", callback_data: "cb:edit_duration" },
-      { text: "📷 Upload Section", callback_data: "cb:add_photos" },
+      { text: "▸ Duration", callback_data: "cb:edit_duration" },
+      { text: "+ Upload Section", callback_data: "cb:add_photos" },
     ],
-    [{ text: "⬅️ Back to Review", callback_data: "cb:back_review" }],
+    [{ text: "← Back to Review", callback_data: "cb:back_review" }],
   ],
 };
 
@@ -199,21 +199,21 @@ export function buildCategoryPickerKeyboard(
     }
     rows.push(row);
   }
-  rows.push([{ text: "⬅️ Back to Edit Menu", callback_data: "cb:edit_menu" }]);
+  rows.push([{ text: "← Back to Edit Menu", callback_data: "cb:edit_menu" }]);
   return { inline_keyboard: rows };
 }
 
 export const PRIORITY_PICKER_KEYBOARD: InlineKeyboardMarkup = {
   inline_keyboard: [
     [
-      { text: "🟢 Low (2/5)", callback_data: "cb:set_prio:2" },
-      { text: "🟡 Medium (3/5)", callback_data: "cb:set_prio:3" },
+      { text: "○ Low (2/5)", callback_data: "cb:set_prio:2" },
+      { text: "● Medium (3/5)", callback_data: "cb:set_prio:3" },
     ],
     [
-      { text: "🟠 High (4/5)", callback_data: "cb:set_prio:4" },
-      { text: "🔴 Critical (5/5)", callback_data: "cb:set_prio:5" },
+      { text: "● High (4/5)", callback_data: "cb:set_prio:4" },
+      { text: "● Critical (5/5)", callback_data: "cb:set_prio:5" },
     ],
-    [{ text: "⬅️ Back to Edit Menu", callback_data: "cb:edit_menu" }],
+    [{ text: "← Back to Edit Menu", callback_data: "cb:edit_menu" }],
   ],
 };
 
@@ -227,19 +227,15 @@ export const DURATION_PICKER_KEYBOARD: InlineKeyboardMarkup = {
       { text: "1 week", callback_data: "cb:set_dur:1 week" },
       { text: "1+ month", callback_data: "cb:set_dur:Over 1 month" },
     ],
-    [{ text: "⬅️ Back to Edit Menu", callback_data: "cb:edit_menu" }],
+    [{ text: "← Back to Edit Menu", callback_data: "cb:edit_menu" }],
   ],
-};
-
-export const CANCEL_ONLY_KEYBOARD: InlineKeyboardMarkup = {
-  inline_keyboard: [[{ text: "❌ Cancel", callback_data: "cb:cancel" }]],
 };
 
 export const AUTH_RETRY_KEYBOARD: InlineKeyboardMarkup = {
   inline_keyboard: [
     [
-      { text: "🔐 Login Again", callback_data: "cb:login" },
-      { text: "🆕 Create Account", callback_data: "cb:signup" },
+      { text: "▸ Login Again", callback_data: "cb:login" },
+      { text: "▸ Create Account", callback_data: "cb:signup" },
     ],
   ],
 };
@@ -251,13 +247,13 @@ export function buildSubmittedKeyboard(
     inline_keyboard: [
       [
         {
-          text: "🔍 Track Live Status",
+          text: "▸ Track Live Status",
           callback_data: `cb:track:${trackingRef}`,
         },
       ],
       [
-        { text: "📝 Submit Another", callback_data: "cb:new_report" },
-        { text: "📋 My Reports", callback_data: "cb:myreports:all:0" },
+        { text: "+ Submit Another", callback_data: "cb:new_report" },
+        { text: "▸ My Reports", callback_data: "cb:myreports:all:0" },
       ],
     ],
   };
@@ -271,11 +267,11 @@ export function buildReportDetailKeyboard(
   const rows: InlineKeyboardMarkup["inline_keyboard"] = [
     [
       {
-        text: "🔄 Refresh Status",
+        text: "↻ Refresh Status",
         callback_data: `cb:track:${trackingRef}`,
       },
       {
-        text: "💬 Give Feedback",
+        text: "▸ Give Feedback",
         callback_data: `cb:fb_start:${trackingRef}`,
       },
     ],
@@ -284,11 +280,11 @@ export function buildReportDetailKeyboard(
   if (s === "RESOLVED") {
     rows.push([
       {
-        text: "✅ Confirm Fixed",
+        text: "✓ Confirm Fixed",
         callback_data: `cb:confirm_fix:${trackingRef}`,
       },
       {
-        text: "🔁 Reopen Issue",
+        text: "↻ Reopen Issue",
         callback_data: `cb:reopen_start:${trackingRef}`,
       },
     ]);
@@ -296,11 +292,11 @@ export function buildReportDetailKeyboard(
 
   rows.push([
     {
-      text: "📋 All My Reports",
+      text: "▸ All My Reports",
       callback_data: "cb:myreports:all:0",
     },
     {
-      text: "📝 Submit New",
+      text: "+ Submit New",
       callback_data: "cb:new_report",
     },
   ]);
@@ -314,17 +310,17 @@ export function buildFeedbackRatingKeyboard(
   return {
     inline_keyboard: [
       [
-        { text: "⭐ 5/5 Great", callback_data: `cb:fb_rate:${trackingRef}:5` },
-        { text: "⭐ 3/5 Okay", callback_data: `cb:fb_rate:${trackingRef}:3` },
-        { text: "⭐ 1/5 Poor", callback_data: `cb:fb_rate:${trackingRef}:1` },
+        { text: "★ 5/5 Great", callback_data: `cb:fb_rate:${trackingRef}:5` },
+        { text: "★ 3/5 Okay", callback_data: `cb:fb_rate:${trackingRef}:3` },
+        { text: "★ 1/5 Poor", callback_data: `cb:fb_rate:${trackingRef}:1` },
       ],
       [
         {
-          text: "✍️ Write Feedback Note",
+          text: "▸ Write Feedback Note",
           callback_data: `cb:fb_note:${trackingRef}`,
         },
       ],
-      [{ text: "⬅️ Back to Report", callback_data: `cb:track:${trackingRef}` }],
+      [{ text: "← Back to Report", callback_data: `cb:track:${trackingRef}` }],
     ],
   };
 }
@@ -332,30 +328,25 @@ export function buildFeedbackRatingKeyboard(
 export const PROFILE_KEYBOARD: InlineKeyboardMarkup = {
   inline_keyboard: [
     [
-      { text: "📝 Submit Report", callback_data: "cb:new_report" },
-      { text: "📋 My Reports", callback_data: "cb:myreports:all:0" },
+      { text: "+ Submit Report", callback_data: "cb:new_report" },
+      { text: "▸ My Reports", callback_data: "cb:myreports:all:0" },
     ],
-    [{ text: "🚪 Logout", callback_data: "cb:logout" }],
+    [{ text: "✕ Logout", callback_data: "cb:logout" }],
   ],
 };
 
 function getPriorityLabel(severity: number = 3): string {
-  if (severity >= 5) return "🔴 Critical (5/5)";
-  if (severity === 4) return "🟠 High (4/5)";
-  if (severity === 3) return "🟡 Medium (3/5)";
-  return "🟢 Low (2/5)";
+  if (severity >= 5) return "Critical (5/5)";
+  if (severity === 4) return "High (4/5)";
+  if (severity === 3) return "Medium (3/5)";
+  return "Low (2/5)";
 }
 
 function formatStatusBadge(status: string): string {
   const s = (status || "RECEIVED").toUpperCase();
-  if (s === "RESOLVED" || s === "CLOSED") return `✅ <b>${s.replace(/_/g, " ")}</b>`;
-  if (s === "IN_PROGRESS") return "🔧 <b>IN PROGRESS</b>";
-  if (s === "ACKNOWLEDGED") return "👤 <b>ASSIGNED</b>";
-  if (s === "UNDER_REVIEW") return "🔎 <b>UNDER REVIEW</b>";
-  if (s === "ESCALATED") return "🚨 <b>ESCALATED</b>";
-  if (s === "REOPENED") return "🔁 <b>REOPENED</b>";
-  if (s === "REJECTED") return "⛔ <b>REJECTED</b>";
-  return `📨 <b>${s.replace(/_/g, " ")}</b>`;
+  if (s === "RESOLVED" || s === "CLOSED") return `✓ <b>${s.replace(/_/g, " ")}</b>`;
+  if (s === "REJECTED") return "✕ <b>REJECTED</b>";
+  return `● <b>${s.replace(/_/g, " ")}</b>`;
 }
 
 function formatShortDate(date: Date | string | null | undefined): string {
@@ -387,7 +378,7 @@ const PROGRESS_STEPS = [
 function buildProgressTracker(status: string): string {
   const s = (status || "").toUpperCase();
   if (s === "REJECTED") {
-    return "<b>Progress:</b> ⛔ Case Closed (Rejected)";
+    return "<b>Progress:</b> ✕ Case Closed (Rejected)";
   }
   let stepIndex = 0;
   if (s === "UNDER_REVIEW") stepIndex = 1;
@@ -399,66 +390,72 @@ function buildProgressTracker(status: string): string {
   }
 
   const lines = PROGRESS_STEPS.map((label, idx) => {
-    if (idx < stepIndex) return `  ✅ <s>${label}</s>`;
-    if (idx === stepIndex) return `  🔵 <b>${label} (Current)</b>`;
-    return `  ⚪ ${label}`;
+    if (idx < stepIndex) return `  ✓ <s>${label}</s>`;
+    if (idx === stepIndex) return `  ● <b>${label} (Current)</b>`;
+    return `  ○ ${label}`;
   });
 
   return ["<b>5-Step Progress Tracker:</b>", ...lines].join("\n");
 }
 
 export function formatAuthWelcomeMessage(firstName?: string): string {
-  const greeting = firstName ? `Hello ${escapeTelegramHtml(firstName)}!` : "Hello!";
+  const greeting = firstName ? `Hello ${escapeTelegramHtml(firstName)}` : "Hello";
   return [
-    "<b>🏛️ CIVITAS LENS — CITIZEN PORTAL</b>",
+    "<b>CIVITAS LENS — CITIZEN PORTAL</b>",
     DIVIDER,
     `<b>${greeting}</b>`,
+    "Submit and track civic issues with the same 6-step flow as the Civitas Lens website.",
     "",
-    "Submit &amp; track civic issues directly on Telegram with the <b>exact same 6-step flow as the website</b>.",
+    "• Voice or Text Reporting (Marathi, Hindi, English, mixed)",
+    "• GPS Pin or Landmark Location",
+    "• Secure Photo Upload (EXIF/GPS auto-stripped)",
+    "• Live 5-Step Tracker &amp; Citizen Feedback",
     "",
-    "<blockquote><b>Available Features:</b>\n• <b>Voice or Text Reporting</b> (Marathi, Hindi, English, mixed)\n• <b>GPS Pin or Landmark Location</b>\n• <b>Secure Photo Upload</b> (EXIF/GPS auto-stripped)\n• <b>Live 5-Step Status Tracker &amp; Citizen Feedback</b></blockquote>",
-    "",
-    "<b>👉 TAP 🔐 LOGIN OR 🆕 SIGN UP BELOW TO GET STARTED</b>",
-    "<i>Note: Telegram is for citizens only. Officers &amp; Admins operate on the website.</i>",
+    "<b>Select Login or Sign Up below to continue:</b>",
+    "<i>Citizens only. Officers &amp; Admins operate on the website.</i>",
   ].join("\n");
 }
 
 export function formatWelcomeMessage(citizen: TelegramCitizenIdentity): string {
   return [
-    `<b>🏠 MAIN MENU — WELCOME, ${escapeTelegramHtml(citizen.fullName.toUpperCase())}!</b>`,
+    `<b>CIVITAS LENS — MAIN MENU</b>`,
     DIVIDER,
-    "<b>Status:</b> ✅ Signed in as <b>Citizen</b> (synced live with the website)",
+    `<b>Signed in:</b> ${escapeTelegramHtml(citizen.fullName)} (Citizen)`,
     "",
-    "<blockquote>• <b>📝 Submit Report</b> — 6-step issue filing with photo upload\n• <b>🔍 Track Report</b> — Live 5-step tracker &amp; feedback\n• <b>📋 My Reports</b> — Browse &amp; filter (All / Active / Resolved)\n• <b>👤 My Profile</b> — Account details &amp; live stats\n• <b>🚪 Logout</b> — Sign out securely</blockquote>",
+    "• <b>+ Submit Report</b> — 6-step filing with photo upload",
+    "• <b>▸ Track Report</b> — Live 5-step tracker &amp; feedback",
+    "• <b>▸ My Reports</b> — Browse &amp; filter (All / Active / Resolved)",
+    "• <b>▸ My Profile</b> — Account details &amp; report stats",
+    "• <b>✕ Logout</b> — Sign out securely",
     "",
-    "<b>👉 CHOOSE AN OPTION FROM THE MENU BELOW</b>",
+    "<b>Choose an option from the menu below:</b>",
   ].join("\n");
 }
 
 export function formatHelpMessage(isLoggedIn: boolean): string {
   return [
-    "<b>❓ HELP — HOW TO USE CIVITAS LENS BOT</b>",
+    "<b>CIVITAS LENS — HELP GUIDE</b>",
     DIVIDER,
-    "<b>1. ACCOUNT SECTION (CITIZEN ONLY)</b>",
-    "• <b>🔐 Login</b> — Sign in with your existing Civitas Lens email &amp; password.",
-    "• <b>🆕 Sign Up</b> — Create a new citizen account right in Telegram.",
-    "• <i>Password messages are auto-deleted immediately for privacy.</i>",
+    "<b>1. ACCOUNT (CITIZEN ONLY)</b>",
+    "• <b>Login:</b> Sign in with your registered email &amp; password.",
+    "• <b>Sign Up:</b> Create a new citizen account right here.",
+    "• <i>Password messages are auto-deleted immediately.</i>",
     "",
-    "<b>2. SUBMIT REPORT (SAME 6-STEP FLOW AS WEBSITE)</b>",
-    "• <b>Step 1 — Speak / Type:</b> Describe the issue via text or voice note.",
-    "• <b>Step 2 — AI Analyze:</b> Category, priority &amp; urgency detected automatically.",
-    "• <b>Step 3 — Details:</b> Answer a quick follow-up question (or Skip).",
-    "• <b>Step 4A — Location:</b> Share <b>GPS pin</b> or type a landmark.",
-    "• <b>Step 4B — Upload Photo:</b> Send <b>1–5 real photos</b> via <b>📎 Paperclip</b>.",
-    "• <b>Step 5 — Review &amp; Edit:</b> Edit any field before confirming.",
-    "• <b>Step 6 — Done:</b> Receive your official Tracking ID.",
+    "<b>2. REPORT FLOW (SAME 6 STEPS AS WEBSITE)</b>",
+    "• <b>Step 1 — Describe:</b> Type text or send a voice note.",
+    "• <b>Step 2 — Analyze:</b> AI detects category, priority &amp; urgency.",
+    "• <b>Step 3 — Details:</b> Answer quick follow-up (or Skip).",
+    "• <b>Step 4A — Location:</b> Share GPS pin or type landmark.",
+    "• <b>Step 4B — Upload Photo:</b> Attach 1–5 real photos.",
+    "• <b>Step 5 — Review:</b> Edit any field before submitting.",
+    "• <b>Step 6 — Done:</b> Save your official Tracking ID.",
     "",
-    "<b>3. TRACKING &amp; FEEDBACK SECTION</b>",
-    "• Tap <b>🔍 Track Report</b> or <b>📋 My Reports</b> to inspect progress.",
-    "• Tap <b>💬 Give Feedback</b> to rate (1–5 ⭐) or leave a note.",
-    "• When <b>RESOLVED</b>, tap <b>✅ Confirm Fixed</b> or <b>🔁 Reopen Issue</b>.",
+    "<b>3. TRACKING &amp; FEEDBACK</b>",
+    "• Tap <b>Track Report</b> or <b>My Reports</b> to check status.",
+    "• Tap <b>Give Feedback</b> to rate (1–5) or leave a note.",
+    "• When <b>RESOLVED</b>, tap <b>Confirm Fixed</b> or <b>Reopen Issue</b>.",
     "",
-    "<b>👉 QUICK COMMANDS:</b> " +
+    "<b>Commands:</b> " +
       (isLoggedIn
         ? "<code>/report</code> · <code>/track</code> · <code>/myreports</code> · <code>/profile</code> · <code>/logout</code> · <code>/cancel</code>"
         : "<code>/start</code> · <code>/login</code> · <code>/signup</code> · <code>/help</code> · <code>/cancel</code>"),
@@ -484,13 +481,13 @@ export function formatReviewSummary(draft: TelegramDraft): string {
   return [
     formatStepHeader(5),
     DIVIDER,
-    "<b>📋 STEP 5: REVIEW YOUR REPORT</b>",
+    "<b>STEP 5 — REVIEW YOUR REPORT</b>",
     "",
     `<blockquote><b>Category:</b> ${escapeTelegramHtml(category)}\n<b>Priority:</b> ${getPriorityLabel(rd.severity ?? 3)}\n<b>Location:</b> ${escapeTelegramHtml(loc)}\n<b>Duration:</b> ${escapeTelegramHtml(rd.durationText || "Not specified")}\n<b>Evidence Photos:</b> <b>${draft.photos.length} uploaded</b></blockquote>`,
     "",
-    `<b>Summary Description:</b>\n${escapeTelegramHtml(desc.slice(0, 700))}`,
+    `<b>Description:</b>\n${escapeTelegramHtml(desc.slice(0, 700))}`,
     "",
-    "<b>👉 TAP ✅ CONFIRM &amp; SUBMIT OR ✏️ EDIT FIELDS BELOW</b>",
+    "<b>Tap Confirm &amp; Submit Report, or tap Edit Fields / Upload Section below:</b>",
   ].join("\n");
 }
 
@@ -504,11 +501,11 @@ export function formatSubmittedReceipt(params: {
   return [
     formatStepHeader(6),
     DIVIDER,
-    "<b>🎉 REPORT SUBMITTED SUCCESSFULLY!</b>",
+    "<b>✓ REPORT SUBMITTED SUCCESSFULLY</b>",
     "",
     `<blockquote><b>Tracking ID:</b> <code>${escapeTelegramHtml(params.trackingRef)}</code>\n<b>Category:</b> ${escapeTelegramHtml(params.category)}\n<b>Status:</b> ${formatStatusBadge(params.status)}${params.departmentName ? `\n<b>Department:</b> ${escapeTelegramHtml(params.departmentName)}` : ""}${params.slaDueAt ? `\n<b>Target SLA Date:</b> ${formatShortDate(params.slaDueAt)}` : ""}</blockquote>`,
     "",
-    "<b>👉 SAVE YOUR TRACKING ID OR TAP 🔍 TRACK LIVE STATUS BELOW</b>",
+    "<b>Save your Tracking ID or tap Track Live Status below:</b>",
   ].join("\n");
 }
 
@@ -538,7 +535,7 @@ export function formatReportStatusCard(report: ReportStatusViewInput): string {
   const latestUpdates = (report.statusUpdates || []).slice(0, 4);
 
   const lines = [
-    `<b>📄 GRIEVANCE STATUS TRACKER — ${escapeTelegramHtml(report.trackingRef)}</b>`,
+    `<b>GRIEVANCE STATUS TRACKER — ${escapeTelegramHtml(report.trackingRef)}</b>`,
     DIVIDER,
     `<b>Current Status:</b> ${formatStatusBadge(report.status)}`,
     "",
@@ -565,8 +562,8 @@ export function formatReportStatusCard(report: ReportStatusViewInput): string {
   lines.push(
     "",
     report.status.toUpperCase() === "RESOLVED"
-      ? "<b>👉 TAP ✅ CONFIRM FIXED, 🔁 REOPEN ISSUE, OR 💬 GIVE FEEDBACK BELOW</b>"
-      : "<b>👉 TAP 🔄 REFRESH STATUS OR 💬 GIVE FEEDBACK BELOW</b>"
+      ? "<b>Tap Confirm Fixed, Reopen Issue, or Give Feedback below:</b>"
+      : "<b>Tap Refresh Status or Give Feedback below:</b>"
   );
 
   return lines.join("\n");
@@ -606,25 +603,25 @@ export function formatMyReportsView(params: {
   if (reports.length === 0) {
     return {
       text: [
-        `<b>📋 MY SUBMITTED REPORTS (${filter.toUpperCase()})</b>`,
+        `<b>MY SUBMITTED REPORTS (${filter.toUpperCase()})</b>`,
         DIVIDER,
         filter === "all"
           ? "You have not submitted any reports yet."
           : `No <b>${filter}</b> reports found under your account.`,
         "",
-        "<b>👉 TAP 📝 SUBMIT NEW REPORT BELOW TO CREATE ONE</b>",
+        "<b>Tap Submit New Report below to create one:</b>",
       ].join("\n"),
       reply_markup: {
         inline_keyboard: [
           filterRow,
-          [{ text: "📝 Submit New Report", callback_data: "cb:new_report" }],
+          [{ text: "+ Submit New Report", callback_data: "cb:new_report" }],
         ],
       },
     };
   }
 
   const lines = [
-    `<b>📋 MY SUBMITTED REPORTS (${filter.toUpperCase()})</b>`,
+    `<b>MY SUBMITTED REPORTS (${filter.toUpperCase()})</b>`,
     DIVIDER,
     `<i>Showing ${totalCount} report(s) · Page ${page + 1} of ${totalPages}</i>`,
     "",
@@ -639,7 +636,7 @@ export function formatMyReportsView(params: {
     );
     buttons.push([
       {
-        text: `🔍 ${r.trackingRef} (${r.status.replace(/_/g, " ")})`,
+        text: `▸ ${r.trackingRef} (${r.status.replace(/_/g, " ")})`,
         callback_data: `cb:track:${r.trackingRef}`,
       },
     ]);
@@ -648,13 +645,13 @@ export function formatMyReportsView(params: {
   const navRow = [];
   if (page > 0) {
     navRow.push({
-      text: "⬅️ Prev",
+      text: "← Prev",
       callback_data: `cb:myreports:${filter}:${page - 1}`,
     });
   }
   if (page + 1 < totalPages) {
     navRow.push({
-      text: "Next ➡️",
+      text: "Next →",
       callback_data: `cb:myreports:${filter}:${page + 1}`,
     });
   }
@@ -662,7 +659,7 @@ export function formatMyReportsView(params: {
     buttons.push(navRow);
   }
 
-  lines.push("", "<b>👉 TAP ANY REPORT BELOW TO VIEW STATUS &amp; GIVE FEEDBACK</b>");
+  lines.push("", "<b>Select any report below to view status &amp; give feedback:</b>");
 
   return {
     text: lines.join("\n"),
@@ -675,12 +672,12 @@ export function formatProfileCard(
   stats: { total: number; active: number; resolved: number }
 ): string {
   return [
-    "<b>👤 MY CITIZEN PROFILE</b>",
+    "<b>MY CITIZEN PROFILE</b>",
     DIVIDER,
-    `<blockquote><b>Name:</b> ${escapeTelegramHtml(citizen.fullName)}\n<b>Email:</b> ${escapeTelegramHtml(citizen.email)}\n<b>Phone:</b> ${escapeTelegramHtml(maskPhone(citizen.phone))}${citizen.phone ? (citizen.phoneVerified ? " ✅" : " (unverified)") : ""}\n<b>Role:</b> Citizen</blockquote>`,
+    `<blockquote><b>Name:</b> ${escapeTelegramHtml(citizen.fullName)}\n<b>Email:</b> ${escapeTelegramHtml(citizen.email)}\n<b>Phone:</b> ${escapeTelegramHtml(maskPhone(citizen.phone))}${citizen.phone ? (citizen.phoneVerified ? " ✓" : " (unverified)") : ""}\n<b>Role:</b> Citizen</blockquote>`,
     "",
     `<b>REPORT SUMMARY:</b>\n• Total Reports: <b>${stats.total}</b>\n• Active / In Progress: <b>${stats.active}</b>\n• Resolved / Closed: <b>${stats.resolved}</b>`,
     "",
-    "<b>👉 USE THE BUTTONS BELOW TO SUBMIT, TRACK, OR LOG OUT</b>",
+    "<b>Select an action below:</b>",
   ].join("\n");
 }

@@ -433,3 +433,64 @@ export async function tgDeleteWebhook(
     drop_pending_updates: dropPendingUpdates,
   });
 }
+
+export async function tgSetMyName(name: string): Promise<boolean> {
+  return callTelegramApi("setMyName", { name: name.slice(0, 64) });
+}
+
+export async function tgSetMyShortDescription(
+  shortDescription: string
+): Promise<boolean> {
+  return callTelegramApi("setMyShortDescription", {
+    short_description: shortDescription.slice(0, 120),
+  });
+}
+
+export async function tgSetMyDescription(
+  description: string
+): Promise<boolean> {
+  return callTelegramApi("setMyDescription", {
+    description: description.slice(0, 512),
+  });
+}
+
+/**
+ * Sends a local image buffer with HTML caption and optional keyboard.
+ * Falls back cleanly to tgSendMessage if multipart photo upload fails.
+ */
+export async function tgSendPhoto(
+  chatId: number,
+  photo: Buffer,
+  filename: string,
+  caption: string,
+  options?: {
+    reply_markup?: TelegramReplyMarkup;
+    parse_mode?: "HTML";
+  }
+): Promise<TelegramMessage> {
+  try {
+    const url = getApiUrl("sendPhoto");
+    const form = new FormData();
+    form.append("chat_id", String(chatId));
+    form.append("photo", new Blob([new Uint8Array(photo)], { type: "image/png" }), filename);
+    form.append("caption", caption.length > 1000 ? `${caption.slice(0, 990)}…` : caption);
+    form.append("parse_mode", options?.parse_mode ?? "HTML");
+    if (options?.reply_markup) {
+      form.append("reply_markup", JSON.stringify(options.reply_markup));
+    }
+
+    const res = await fetch(url, {
+      method: "POST",
+      body: form,
+      signal: AbortSignal.timeout(20_000),
+    });
+    const data = (await res.json().catch(() => null)) as TelegramApiResponse<TelegramMessage> | null;
+    if (res.ok && data?.ok && data.result) {
+      return data.result;
+    }
+    throw new Error(sanitizeErrorText(data?.description || `HTTP ${res.status}`));
+  } catch (err) {
+    console.warn("[Telegram] sendPhoto fallback to text:", sanitizeErrorText(err));
+    return tgSendMessage(chatId, caption, options);
+  }
+}

@@ -32,6 +32,9 @@ import {
   tgGetMe,
   tgGetUpdates,
   tgSetMyCommands,
+  tgSetMyDescription,
+  tgSetMyName,
+  tgSetMyShortDescription,
 } from "../src/lib/telegram/api";
 import { handleTelegramUpdate } from "../src/lib/telegram/handler";
 
@@ -63,6 +66,16 @@ async function bootstrapBot() {
         { command: "cancel", description: "Cancel current flow" },
         { command: "help", description: "How to use this bot" },
       ]);
+      // Best-effort branding updates (Telegram rate-limits frequent name changes)
+      await tgSetMyName("Civitas Lens").catch((e) =>
+        console.warn("[telegram-poll] setMyName skipped:", sanitizeErrorText(e))
+      );
+      await tgSetMyShortDescription(
+        "Civitas Lens — Official Citizen Grievance Portal"
+      ).catch(() => {});
+      await tgSetMyDescription(
+        "Civitas Lens Citizen Portal. Report civic issues with text, voice, GPS, and photos, track live 5-step progress, and share feedback."
+      ).catch(() => {});
       return me;
     } catch (err) {
       if (attempt === 3) throw err;

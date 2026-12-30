@@ -138,7 +138,7 @@ export async function loginTelegramCitizen(
 
   if (!tokenRes.ok || !tokenData.access_token) {
     throw new TelegramAuthError(
-      "Invalid email or password. Please check your credentials and try again, or tap 🆕 Sign Up."
+      "Invalid email or password. Please check your credentials and try again, or tap Sign Up."
     );
   }
 
@@ -305,7 +305,7 @@ export async function signupTelegramCitizen(params: {
       rawMsg.includes("duplicate")
     ) {
       throw new TelegramAuthError(
-        "An account with this email already exists. Please tap 🔐 Login instead."
+        "An account with this email already exists. Please tap Login instead."
       );
     }
     throw new TelegramAuthError(
