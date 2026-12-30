@@ -569,7 +569,7 @@ export function HeroSection() {
             </div>
 
             {/* Oversized Three-Line Headline (strictly 3 lines) */}
-            <h1 className="font-heading font-extrabold text-[clamp(2.55rem,4.95vw,4.55rem)] leading-[1.0] tracking-[-0.042em] text-[#0B1525]">
+            <h1 className="font-heading font-extrabold text-[clamp(2.05rem,9vw,2.6rem)] sm:text-[clamp(2.55rem,4.95vw,4.55rem)] leading-[1.0] tracking-[-0.042em] text-[#0B1525]">
               <span className={`block whitespace-nowrap ${styles.reveal} ${styles.delay2}`}>
                 Where every
               </span>
@@ -594,7 +594,7 @@ export function HeroSection() {
 
             {/* Call-to-Action Row */}
             <div
-              className={`mt-7 sm:mt-9 flex flex-wrap items-center gap-x-6 gap-y-4 sm:gap-7 ${styles.reveal} ${styles.delay6}`}
+              className={`mt-6 sm:mt-9 flex flex-wrap items-center gap-x-5 gap-y-3.5 sm:gap-7 ${styles.reveal} ${styles.delay6}`}
             >
               <Link
                 href="/report"
@@ -640,7 +640,7 @@ export function HeroSection() {
                 aria-hidden="true"
                 className="hidden sm:block pointer-events-none absolute left-[49.5%] top-[19%] -translate-x-1/2 -translate-y-1/2 z-0"
               >
-                <div className="w-[460px] h-[460px] lg:w-[540px] lg:h-[540px] rounded-full border border-[#B8C9D0]/35" />
+                <div className="w-[280px] h-[280px] sm:w-[460px] sm:h-[460px] lg:w-[540px] lg:h-[540px] rounded-full border border-[#B8C9D0]/35" />
                 <div className="absolute inset-[14%] rounded-full border border-[#B8C9D0]/35" />
               </div>
 

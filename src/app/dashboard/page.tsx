@@ -2601,7 +2601,7 @@ export default function AuthorityDashboardPage() {
       {/* ============================================ */}
       <aside
         style={!sidebarCollapsed ? { width: `${sidebarWidth}px` } : undefined}
-        className={`fixed md:sticky top-0 left-0 self-start z-50 h-screen overflow-y-auto shrink-0 bg-[#0F172A] text-white border-r border-white/10 flex flex-col justify-between ${
+        className={`fixed md:sticky top-0 left-0 self-start z-50 h-dvh md:h-screen overflow-y-auto shrink-0 bg-[#0F172A] text-white border-r border-white/10 flex flex-col justify-between max-w-[82vw] md:max-w-none ${
           isResizingSidebar ? "" : "transition-all duration-200 ease-out"
         } ${
           sidebarCollapsed ? "w-[212px] md:w-[76px]" : "w-[212px]"
@@ -2949,7 +2949,28 @@ export default function AuthorityDashboardPage() {
           </div>
 
           {/* Right Controls: Notification Bell + User Avatar */}
-          <div className="flex items-center gap-3 sm:gap-4">
+          <div className="flex items-center gap-1.5 sm:gap-4 shrink-0">
+            <button
+              type="button"
+              onClick={() => void loadDashboardData()}
+              title="Refresh live data"
+              aria-label="Refresh live data"
+              className="sm:hidden min-w-[38px] min-h-[38px] inline-flex items-center justify-center rounded-xl text-gray-600 hover:text-gray-900 hover:bg-cream-200 transition-colors"
+            >
+              <svg
+                className={`w-4 h-4 ${loading ? "animate-spin text-brand-500" : ""}`}
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+                />
+              </svg>
+            </button>
             <button
               type="button"
               onClick={() => void loadDashboardData()}
@@ -3273,9 +3294,9 @@ export default function AuthorityDashboardPage() {
           {activeTab === "overview" && (
             <>
               {/* HERO SECTION */}
-              <section className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#F1F5F9] via-white to-[#F8FAFC] border border-[#DCE3E1] p-6 sm:p-8 flex flex-col md:block">
+              <section className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#F1F5F9] via-white to-[#F8FAFC] border border-[#DCE3E1] p-5 sm:p-8 flex flex-col md:block">
                 <div className="relative z-10 max-w-xl md:pr-12">
-                  <h1 className="font-heading text-3xl sm:text-4xl font-bold text-[#0F172A] tracking-tight">
+                  <h1 className="font-heading text-2xl sm:text-4xl font-bold text-[#0F172A] tracking-tight">
                     Where every voice{" "}
                     <span className="italic text-[#F97316]">shapes the city.</span>
                   </h1>
@@ -3285,7 +3306,7 @@ export default function AuthorityDashboardPage() {
                   </p>
                 </div>
 
-                <div className="mt-4 -mr-8 -mb-8 self-end w-[110%] max-w-[380px] md:mt-0 md:mr-0 md:mb-0 md:w-[400px] lg:w-[480px] xl:w-[520px] md:max-w-none md:absolute md:-right-12 md:-bottom-10 lg:-right-14 lg:-bottom-12 pointer-events-none">
+                <div className="mt-4 -mr-4 -mb-5 self-end w-full max-w-[320px] sm:-mr-8 sm:-mb-8 sm:w-[110%] sm:max-w-[380px] md:mt-0 md:mr-0 md:mb-0 md:w-[400px] lg:w-[480px] xl:w-[520px] md:max-w-none md:absolute md:-right-12 md:-bottom-10 lg:-right-14 lg:-bottom-12 pointer-events-none">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src="/images/overview-civic-campus.webp"
@@ -3690,7 +3711,7 @@ export default function AuthorityDashboardPage() {
                   </div>
 
                   {dateRangeFilter === "CUSTOM" && (
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-2">
                       <input
                         type="date"
                         value={customStartDate}
@@ -3731,15 +3752,15 @@ export default function AuthorityDashboardPage() {
                 )}
               </div>
 
-              {/* Category Filter Pills (multi-select) */}
-              <div className="flex flex-wrap items-center gap-2">
+              {/* Category Filter Pills (horizontal swipe on mobile, wrapped on sm:+) */}
+              <div className="flex items-center gap-2 overflow-x-auto pb-1.5 scrollbar-hide sm:flex-wrap sm:overflow-visible sm:pb-0">
                 <button
                   type="button"
                   onClick={() => {
                     setSelectedCategories([]);
                     setSubcategoryFilter("ALL");
                   }}
-                  className={`px-3.5 py-1.5 rounded-full text-xs font-medium border transition-all ${
+                  className={`shrink-0 px-3.5 py-1.5 rounded-full text-xs font-medium border transition-all ${
                     selectedCategories.length === 0
                       ? "bg-brand-500 text-white border-brand-500 shadow-sm"
                       : "bg-white text-gray-700 border-gray-200 hover:bg-cream-200"
@@ -3761,7 +3782,7 @@ export default function AuthorityDashboardPage() {
                         );
                         setSubcategoryFilter("ALL");
                       }}
-                      className={`px-3.5 py-1.5 rounded-full text-xs font-medium border transition-all inline-flex items-center gap-1.5 ${
+                      className={`shrink-0 px-3.5 py-1.5 rounded-full text-xs font-medium border transition-all inline-flex items-center gap-1.5 ${
                         isSelected
                           ? "bg-brand-500 text-white border-brand-500 shadow-sm"
                           : "bg-white text-gray-700 border-gray-200 hover:bg-cream-200"
@@ -4781,21 +4802,21 @@ export default function AuthorityDashboardPage() {
       {/* INCIDENT / REPORT CENTERED CARD POPUP        */}
       {/* ============================================ */}
       {selectedIncident && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-6">
           {/* Backdrop */}
           <div
             className="fixed inset-0 bg-[#0F172A]/45 backdrop-blur-[2px] transition-opacity"
             onClick={() => setSelectedIncident(null)}
           />
 
-          {/* Centered Card Modal */}
+          {/* Centered Card Modal (bottom sheet on mobile, unchanged on sm:+) */}
           <div
             role="dialog"
             aria-modal="true"
-            className="relative z-10 w-full max-w-3xl max-h-[90vh] bg-white rounded-3xl shadow-[0_24px_60px_-15px_rgba(15,23,42,0.22)] border border-[#DCE3E1] flex flex-col overflow-hidden animate-fade-slide"
+            className="relative z-10 w-full max-w-3xl max-h-[92dvh] sm:max-h-[90vh] bg-white rounded-t-3xl sm:rounded-3xl shadow-[0_24px_60px_-15px_rgba(15,23,42,0.22)] border border-[#DCE3E1] flex flex-col overflow-hidden animate-fade-slide"
           >
             {/* Subtle Editorial Header */}
-            <div className="px-6 py-5 border-b border-[#DCE3E1] bg-[#F8FAFC] flex items-start justify-between gap-4 shrink-0">
+            <div className="px-4 py-4 sm:px-6 sm:py-5 border-b border-[#DCE3E1] bg-[#F8FAFC] flex items-start justify-between gap-3 sm:gap-4 shrink-0">
               <div className="flex items-start gap-3.5 min-w-0">
                 <div className="w-10 h-10 rounded-2xl bg-white border border-[#DCE3E1] shadow-2xs flex items-center justify-center shrink-0 mt-0.5">
                   <CategoryIcon category={selectedIncident.category} className="w-5 h-5 text-[#F97316]" />
@@ -5587,7 +5608,7 @@ export default function AuthorityDashboardPage() {
             {/* Sticky Status Update Control Footer */}
             <form
               onSubmit={handleStatusUpdate}
-              className="p-5 border-t border-gray-200 bg-cream-50 space-y-3"
+              className="p-4 sm:p-5 pb-safe sm:pb-5 border-t border-gray-200 bg-cream-50 space-y-3"
             >
               <div className="flex items-center justify-between">
                 <label

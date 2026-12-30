@@ -879,7 +879,7 @@ export default function HomePage() {
                 <span className="w-1.5 h-1.5 rounded-full bg-[#F97316]" />
                 Our Vision
               </span>
-              <p className="font-heading text-3xl sm:text-4xl lg:text-[2.5rem] font-bold text-[#0F172A] tracking-tight leading-[1.14]">
+              <p className="font-heading text-2xl sm:text-4xl lg:text-[2.5rem] font-bold text-[#0F172A] tracking-tight leading-[1.14]">
                 A city where every street voice is{" "}
                 <span className="italic font-semibold text-[#F97316]">
                   heard, prioritized, and resolved.
@@ -887,7 +887,7 @@ export default function HomePage() {
               </p>
             </div>
 
-            <div className="mt-4 -mr-8 -mb-8 self-end w-[110%] max-w-[380px] md:mt-0 md:mr-0 md:mb-0 md:w-[400px] lg:w-[480px] xl:w-[520px] md:max-w-none md:absolute md:-right-12 md:-bottom-10 lg:-right-14 lg:-bottom-12 pointer-events-none">
+            <div className="mt-4 -mr-4 -mb-6 self-end w-full max-w-[320px] sm:-mr-8 sm:-mb-8 sm:w-[110%] sm:max-w-[380px] md:mt-0 md:mr-0 md:mb-0 md:w-[400px] lg:w-[480px] xl:w-[520px] md:max-w-none md:absolute md:-right-12 md:-bottom-10 lg:-right-14 lg:-bottom-12 pointer-events-none">
               <Image
                 src="/images/overview-civic-campus.webp"
                 alt="Civitas Lens civic campus vision"

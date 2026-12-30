@@ -295,7 +295,7 @@ export function AdminAccountsPanel({ currentUserId }: { currentUserId?: string }
             Loading accounts...
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Administrator accounts table">
             <table className="w-full text-sm text-left">
               <thead className="bg-[#F5F8FC] text-xs font-semibold uppercase tracking-wider text-[#102B4E] border-b border-gray-100">
                 <tr>

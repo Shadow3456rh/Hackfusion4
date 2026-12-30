@@ -57,7 +57,7 @@ function ScrollAudioPill({
 }) {
   return (
     <div
-      className={`inline-flex items-center justify-between gap-[1px] sm:gap-[3.5px] px-2 sm:px-5 py-1.5 sm:py-2 rounded-full bg-[#E1EFEC] border border-[#DCE3E1] shadow-2xs h-7 sm:h-9 shrink-0 ${
+      className={`hidden min-[400px]:inline-flex items-center justify-between gap-[1px] sm:gap-[3.5px] px-2 sm:px-5 py-1.5 sm:py-2 rounded-full bg-[#E1EFEC] border border-[#DCE3E1] shadow-2xs h-7 sm:h-9 shrink-0 ${
         wide ? "w-24 sm:w-64" : "w-24 sm:w-48"
       }`}
       title={`Scroll progress: ${progress}%`}
@@ -530,7 +530,7 @@ export default function Header() {
                     onClick={() => setMobileMenuOpen((prev) => !prev)}
                     aria-label={mobileMenuOpen ? "Close navigation menu" : "Open navigation menu"}
                     aria-expanded={mobileMenuOpen}
-                    className="md:hidden p-2 rounded-xl text-gray-700 hover:bg-cream-200 transition-colors"
+                    className="md:hidden min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-xl text-gray-700 hover:bg-cream-200 transition-colors"
                   >
                     {mobileMenuOpen ? (
                       <X className="w-5 h-5" />
@@ -558,7 +558,7 @@ export default function Header() {
       {user?.role === "citizen" && (
         <div
           aria-hidden={!mobileMenuOpen}
-          className={`md:hidden fixed inset-0 z-[60] bg-[#F1F5F4]/95 backdrop-blur-2xl bg-watermark flex flex-col transition-opacity duration-500 ease-out overflow-hidden ${
+          className={`md:hidden fixed inset-0 h-dvh z-[60] bg-[#F1F5F4]/95 backdrop-blur-2xl bg-watermark flex flex-col pb-safe transition-opacity duration-500 ease-out overflow-hidden ${
             mobileMenuOpen
               ? "opacity-100 pointer-events-auto"
               : "opacity-0 pointer-events-none"

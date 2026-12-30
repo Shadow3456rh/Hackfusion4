@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Manrope } from "next/font/google";
 import { GlobalPageLoader } from "@/components/ui/GlobalPageLoader";
 import { SessionMonitor } from "@/components/auth/SessionMonitor";
@@ -10,6 +10,12 @@ const manrope = Manrope({
   variable: "--font-manrope",
   display: "swap",
 });
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+};
 
 export const metadata: Metadata = {
   title: "Civitas Lens — Where every voice shapes the city",

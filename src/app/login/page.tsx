@@ -469,7 +469,7 @@ export default function LoginPage() {
   const pwChecks = validatePassword(signUpPassword).checks;
 
   return (
-    <div className="min-h-screen bg-[#F1F5F4] flex items-center justify-center p-4 sm:p-6 lg:p-10 relative overflow-hidden">
+    <div className="min-h-screen bg-[#F1F5F4] flex items-center justify-center px-3 py-4 sm:p-6 lg:p-10 relative overflow-hidden">
       {/* Subtle Nordic radial accents */}
       <div
         aria-hidden="true"
@@ -482,7 +482,7 @@ export default function LoginPage() {
 
       <div className="relative z-10 w-full max-w-5xl bg-white rounded-[2rem] shadow-drawer border border-[#DCE3E1] overflow-hidden grid grid-cols-1 lg:grid-cols-12">
         {/* LEFT PANEL: Editorial Brand & Visual Showcase */}
-        <div className="lg:col-span-6 bg-gradient-to-br from-[#F1F5F4] via-[#FAFCFB] to-[#F1F5F9] p-8 sm:p-10 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-[#DCE3E1]">
+        <div className="lg:col-span-6 bg-gradient-to-br from-[#F1F5F4] via-[#FAFCFB] to-[#F1F5F9] p-5 sm:p-10 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-[#DCE3E1]">
           <div className="space-y-6">
             <div className="flex items-center justify-between">
               <Link href="/" className="inline-flex">
@@ -544,7 +544,7 @@ export default function LoginPage() {
         </div>
 
         {/* RIGHT PANEL: Auth Flows */}
-        <div className="lg:col-span-6 p-8 sm:p-10 lg:p-11 flex flex-col justify-center space-y-5">
+        <div className="lg:col-span-6 p-5 sm:p-10 lg:p-11 flex flex-col justify-center space-y-5">
           {/* Heading + Mode Switcher */}
           {(view === "signin" || view === "signup") && (
             <>

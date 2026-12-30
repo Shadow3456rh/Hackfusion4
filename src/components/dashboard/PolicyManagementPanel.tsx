@@ -738,7 +738,7 @@ export function PolicyManagementPanel({
             </div>
           </div>
 
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Policy rules table">
             <table className="w-full text-sm">
               <thead className="bg-[#EAF3FF]/60 text-[#102B4E] text-[11px] uppercase tracking-wider">
                 <tr>
@@ -1096,7 +1096,7 @@ export function PolicyManagementPanel({
               Immutable Policy Audit Logs (Read-Only)
             </h2>
           </div>
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Policy audit log table">
             <table className="w-full text-xs">
               <thead className="bg-[#EAF3FF]/60 text-[#102B4E] uppercase tracking-wider">
                 <tr>
@@ -1150,8 +1150,8 @@ export function PolicyManagementPanel({
 
       {/* PUBLISH CONFIRMATION MODAL */}
       {showPublishModal && preview && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-xl space-y-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full max-h-[90dvh] overflow-y-auto p-4 sm:p-6 shadow-xl space-y-4">
             <h3 className="text-lg font-bold text-[#102B4E]">
               Confirm Live Policy Publication: {targetVersionTag}
             </h3>
@@ -1189,8 +1189,8 @@ export function PolicyManagementPanel({
 
       {/* ROLLBACK CONFIRMATION MODAL */}
       {rollbackTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl space-y-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-3 sm:p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full max-h-[90dvh] overflow-y-auto p-4 sm:p-6 shadow-xl space-y-4">
             <h3 className="text-lg font-bold text-[#102B4E]">
               Rollback to {rollbackTarget}?
             </h3>

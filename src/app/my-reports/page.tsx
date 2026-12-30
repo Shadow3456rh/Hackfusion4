@@ -590,7 +590,7 @@ export default function MyReportsPage() {
           </div>
 
           {/* Integrated Minimal 4-Metric Pill Strip */}
-          <div className="inline-grid grid-cols-4 bg-white rounded-2xl border border-[#DCE3E1] p-1.5 shadow-2xs self-start lg:self-auto">
+          <div className="grid grid-cols-2 w-full sm:w-auto sm:inline-grid sm:grid-cols-4 bg-white rounded-2xl border border-[#DCE3E1] p-1.5 shadow-2xs self-stretch sm:self-start lg:self-auto">
             {(
               [
                 { id: "ALL", label: "Total", count: summaryCounts.total, activeCls: "bg-[#0F172A] text-white" },
@@ -1078,20 +1078,20 @@ export default function MyReportsPage() {
         )}
       </main>
 
-      {/* Centered Report Detail Card Popup */}
+      {/* Centered Report Detail Card Popup (bottom sheet on mobile, unchanged on sm:+) */}
       {selectedReport && (
         <div
-          className="fixed inset-0 z-50 bg-[#0F172A]/45 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-6"
+          className="fixed inset-0 z-50 bg-[#0F172A]/45 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-6"
           onClick={() => setSelectedReport(null)}
         >
           <div
             role="dialog"
             aria-modal="true"
-            className="w-full max-w-2xl max-h-[90vh] bg-white rounded-3xl shadow-[0_24px_60px_-15px_rgba(15,23,42,0.22)] border border-[#DCE3E1] flex flex-col overflow-hidden animate-fade-slide"
+            className="w-full max-w-2xl max-h-[92dvh] sm:max-h-[90vh] bg-white rounded-t-3xl sm:rounded-3xl shadow-[0_24px_60px_-15px_rgba(15,23,42,0.22)] border border-[#DCE3E1] flex flex-col overflow-hidden pb-safe sm:pb-0 animate-fade-slide"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Subtle Editorial Header */}
-            <div className="relative p-6 border-b border-[#DCE3E1] bg-[#F8FAFC] space-y-4 shrink-0 overflow-hidden">
+            <div className="relative p-4 sm:p-6 border-b border-[#DCE3E1] bg-[#F8FAFC] space-y-4 shrink-0 overflow-hidden">
               <div className="relative z-10 flex items-start justify-between gap-3">
                 <div className="flex items-start gap-3.5">
                   <div className="w-10 h-10 rounded-2xl bg-white border border-[#DCE3E1] shadow-2xs flex items-center justify-center shrink-0 mt-0.5">
@@ -1159,7 +1159,7 @@ export default function MyReportsPage() {
                           }`}
                       />
                       <span
-                        className={`block text-[10px] font-medium ${active ? "text-[#0F172A]" : "text-[#94A3B8]"
+                        className={`block text-[9px] sm:text-[10px] font-medium leading-tight ${active ? "text-[#0F172A]" : "text-[#94A3B8]"
                           }`}
                       >
                         {st.label}

@@ -1266,7 +1266,7 @@ export default function ReportIssuePage() {
             </div>
 
             {/* 6-Step Progress Bar */}
-            <nav aria-label="Reporting progress" className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pb-1">
+            <nav aria-label="Reporting progress" className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto pb-1 scrollbar-hide">
               {JOURNEY_STEPS.map((s) => {
                 const isDone = stage > s.step;
                 const isCurrent = stage === s.step;
@@ -1285,7 +1285,7 @@ export default function ReportIssuePage() {
                       ) : (
                         <span>{s.step}</span>
                       )}
-                      <span className="hidden sm:inline">{s.label}</span>
+                      <span className={isCurrent ? "inline" : "hidden sm:inline"}>{s.label}</span>
                     </span>
                   </div>
                 );
@@ -1579,7 +1579,7 @@ export default function ReportIssuePage() {
           {/* STAGE 3: COMPLETE MISSING DETAILS (CONVERSATIONAL)     */}
           {/* ====================================================== */}
           {stage === 3 && (
-            <section className="card p-6 sm:p-8 space-y-6 animate-fade-slide">
+            <section className="card p-4 sm:p-8 space-y-6 animate-fade-slide">
               <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-gray-100">
                 <div>
                   <span className="text-xs font-mono uppercase tracking-widest text-brand-600 font-semibold">
@@ -1607,7 +1607,7 @@ export default function ReportIssuePage() {
               </div>
 
               {/* Conversation Thread */}
-              <div className="space-y-3 max-h-[300px] overflow-y-auto p-3 rounded-2xl bg-cream-50 border border-gray-100">
+              <div className="space-y-3 max-h-[45dvh] sm:max-h-[300px] overflow-y-auto p-3 rounded-2xl bg-cream-50 border border-gray-100">
                 {messages.map((msg) =>
                   msg.role === "citizen" ? (
                     <div key={msg.id} className="flex flex-col items-end">
@@ -1715,7 +1715,7 @@ export default function ReportIssuePage() {
           {/* STAGE 4: LOCATION & EVIDENCE                           */}
           {/* ====================================================== */}
           {stage === 4 && (
-            <section className="card p-6 sm:p-8 space-y-6 animate-fade-slide">
+            <section className="card p-4 sm:p-8 space-y-6 animate-fade-slide">
               <div>
                 <span className="text-xs font-mono uppercase tracking-widest text-brand-600 font-semibold">
                   Step 4 of 6 · Location &amp; Required Photo
@@ -1880,11 +1880,11 @@ export default function ReportIssuePage() {
                 )}
               </div>
 
-              <div className="flex items-center justify-between pt-2">
+              <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-2.5 sm:gap-4 pt-2">
                 <button
                   type="button"
                   onClick={() => setStage(messages.length > 1 ? 3 : 1)}
-                  className="btn-secondary px-5 py-2.5 text-sm"
+                  className="btn-secondary px-5 py-2.5 text-sm w-full sm:w-auto"
                 >
                   <ArrowLeft className="w-4 h-4" />
                   <span>Back</span>
@@ -1893,7 +1893,7 @@ export default function ReportIssuePage() {
                   type="button"
                   onClick={() => setStage(5)}
                   disabled={photos.length === 0 || isUploadingPhoto}
-                  className="btn-primary px-7 py-3 text-sm"
+                  className="btn-primary px-7 py-3 text-sm w-full sm:w-auto"
                 >
                   <span>Review Report</span>
                   <ArrowRight className="w-4 h-4" />
@@ -1906,7 +1906,7 @@ export default function ReportIssuePage() {
           {/* STAGE 5: REVIEW REPORT (ORIGINAL VS PROFESSIONAL)      */}
           {/* ====================================================== */}
           {stage === 5 && reportData && (
-            <section className="card p-6 sm:p-8 space-y-6 animate-fade-slide">
+            <section className="card p-4 sm:p-8 space-y-6 animate-fade-slide">
               <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-gray-100">
                 <div>
                   <span className="text-xs font-mono uppercase tracking-widest text-brand-600 font-semibold">
@@ -2391,11 +2391,11 @@ export default function ReportIssuePage() {
                   />
                 </div>
               ) : (
-                <div className="flex items-center justify-between pt-4 border-t border-gray-100">
+                <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-2.5 sm:gap-4 pt-4 border-t border-gray-100">
                   <button
                     type="button"
                     onClick={() => setStage(4)}
-                    className="btn-secondary px-5 py-2.5 text-sm"
+                    className="btn-secondary px-5 py-2.5 text-sm w-full sm:w-auto"
                   >
                     <ArrowLeft className="w-4 h-4" />
                     <span>Back to Location</span>
@@ -2404,7 +2404,7 @@ export default function ReportIssuePage() {
                     type="button"
                     onClick={handleConfirmReport}
                     disabled={isSubmitting}
-                    className="btn-primary px-7 py-3 text-sm sm:text-base"
+                    className="btn-primary px-7 py-3 text-sm sm:text-base w-full sm:w-auto"
                   >
                     Confirm &amp; Submit →
                   </button>
@@ -2417,7 +2417,7 @@ export default function ReportIssuePage() {
           {/* STAGE 6: SUBMISSION SUCCESS                            */}
           {/* ====================================================== */}
           {stage === 6 && trackingRef && (
-            <section className="card relative overflow-hidden p-7 sm:p-10 text-center space-y-6 animate-fade-slide">
+            <section className="card relative overflow-hidden p-5 sm:p-10 text-center space-y-6 animate-fade-slide">
               {/* Subtle warm ambient accent */}
               <div
                 aria-hidden="true"
