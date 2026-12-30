@@ -92,7 +92,7 @@ export async function runIntakeAgent(
 ): Promise<IntakeAgentOutput> {
   let extracted: ExtractionResult;
   let modelName =
-    input.preExtracted?.model || process.env.GEMINI_MODEL || "gemini-2.0-flash";
+    input.preExtracted?.model || process.env.GEMINI_MODEL || "gemini-2.5-flash";
   let needsManualReview = Boolean(input.preExtracted?.needsManualReview);
 
   if (input.preExtracted) {

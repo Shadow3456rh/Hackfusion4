@@ -9,6 +9,10 @@ import {
   rustPostBinary,
 } from "@/lib/rust/client";
 import { isMediaQualityPrecheckEnabled } from "@/lib/rust/ml";
+import {
+  verifyImageAuthenticity,
+  type LocalImageForensics,
+} from "./aiImageDetector";
 
 export const MAX_IMAGE_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
 
@@ -270,6 +274,7 @@ function getOrCreateS3Client(config: SupabaseS3Config): S3Client {
     region: config.region,
     endpoint: config.endpoint,
     forcePathStyle: true,
+    maxAttempts: 2,
     credentials: {
       accessKeyId: config.accessKeyId,
       secretAccessKey: config.secretAccessKey,
@@ -340,6 +345,12 @@ export async function uploadEvidenceImage(params: {
   userId?: string;
   env?: Record<string, string | undefined>;
   s3Client?: S3ClientLike;
+  visionAuthOverride?: (input: {
+    buffer: Buffer;
+    mimeType: string;
+    forensics: LocalImageForensics;
+    model: string;
+  }) => Promise<unknown>;
 }): Promise<UploadEvidenceResult> {
   const { buffer, declaredMimeType, userId } = params;
   const env = params.env ?? process.env;
@@ -366,6 +377,18 @@ export async function uploadEvidenceImage(params: {
     throw new ImageValidationError(
       "Invalid image content. Please upload a valid JPEG, PNG, WebP, or GIF image."
     );
+  }
+
+  // 3-layer strict authenticity gate (metadata + local header forensics + vision AI/stock/watermark check)
+  // Runs BEFORE Rust sanitization strips EXIF/XMP/PNG/C2PA segments and BEFORE S3 storage.
+  const authCheck = await verifyImageAuthenticity({
+    buffer,
+    mimeType: detectedMime,
+    env,
+    visionCallerOverride: params.visionAuthOverride,
+  });
+  if (!authCheck.allowed) {
+    throw new ImageValidationError(authCheck.userMessage);
   }
 
   let bufferToUpload = buffer;
@@ -408,17 +431,17 @@ export async function uploadEvidenceImage(params: {
       let lastErr: unknown = firstErr;
       let s3Succeeded = false;
 
-      // Retry once against the DB pooler region if it differs from the configured S3 region
+      // Retry once with a fresh S3 client (and DB pooler region if it differs from configured region)
       if (!params.s3Client) {
         const dbRegion = extractDbPoolerRegion(env);
-        if (dbRegion && dbRegion !== config.region) {
-          try {
-            const retryClient = getOrCreateS3Client({ ...config, region: dbRegion });
-            await retryClient.send(putCmd);
-            s3Succeeded = true;
-          } catch (retryErr) {
-            lastErr = retryErr;
-          }
+        const retryRegion = dbRegion && dbRegion !== config.region ? dbRegion : config.region;
+        try {
+          cachedS3Client = null;
+          const retryClient = getOrCreateS3Client({ ...config, region: retryRegion });
+          await retryClient.send(putCmd);
+          s3Succeeded = true;
+        } catch (retryErr) {
+          lastErr = retryErr;
         }
       }
 

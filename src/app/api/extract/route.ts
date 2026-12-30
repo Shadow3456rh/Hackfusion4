@@ -69,7 +69,7 @@ export async function POST(request: NextRequest) {
         success: true,
         data: { ...fallback, needsManualReview: true },
         meta: {
-          model: process.env.GEMINI_MODEL || "gemini-2.0-flash",
+          model: process.env.GEMINI_MODEL || "gemini-2.5-flash",
           confidence: 0,
           traceId: trace.traceId,
           langfuseEnabled: trace.enabled,

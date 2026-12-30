@@ -260,13 +260,41 @@ export default function OfficerPortalPage() {
     setUploadingPhoto(true);
     setModalFeedback(null);
     try {
-      const form = new FormData();
-      form.append("file", file);
-      const res = await fetch("/api/upload", { method: "POST", body: form });
-      const json = await res.json();
-      const uploadedUrl = json?.data?.url || json?.url;
-      if (!res.ok || !json?.success || !uploadedUrl) {
-        setModalFeedback({ type: "err", text: json?.error || "Upload failed." });
+      let uploadedUrl: string | null = null;
+      let lastError = "Upload failed.";
+
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const form = new FormData();
+          form.append("file", file);
+          const res = await fetch("/api/upload", { method: "POST", body: form });
+          const rawText = await res.text();
+          let json: { success?: boolean; error?: string; url?: string; data?: { url?: string } } | null = null;
+          try {
+            json = JSON.parse(rawText);
+          } catch {
+            json = null;
+          }
+          const url = json?.data?.url || json?.url;
+          if (res.ok && json?.success && url) {
+            uploadedUrl = url;
+            break;
+          }
+          lastError =
+            json?.error ||
+            (res.status === 504 ? "Photo upload timed out. Please try again." : "Upload failed.");
+          const isTransient = res.status === 502 || res.status === 503 || res.status === 504 || !json;
+          if (!isTransient || attempt === 1) break;
+        } catch {
+          lastError = "Could not upload evidence photo.";
+          if (attempt === 1) break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+
+      if (!uploadedUrl) {
+        setEvidenceUrl("");
+        setModalFeedback({ type: "err", text: lastError });
         return;
       }
       setEvidenceUrl(uploadedUrl);
@@ -804,6 +832,7 @@ export default function OfficerPortalPage() {
                           className="hidden"
                           onChange={(e) => {
                             const f = e.target.files?.[0];
+                            e.target.value = "";
                             if (f) void handleUploadEvidence(f);
                           }}
                         />

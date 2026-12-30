@@ -103,7 +103,7 @@ class GeminiProvider implements LLMProvider {
     if (!apiKey) throw new Error("GEMINI_API_KEY not set");
 
     const ai = new GoogleGenAI({ apiKey });
-    const model = cleanEnvVal(process.env.GEMINI_MODEL) || "gemini-2.0-flash";
+    const model = cleanEnvVal(process.env.GEMINI_MODEL) || "gemini-2.5-flash";
 
     const timeoutMs = options?.timeoutMs ?? 15_000;
     const response = await withTimeout(
@@ -268,7 +268,7 @@ export async function generateJsonWithMeta<T>(
   const generationName = options?.generationName || "llm-generate-json";
   const configuredModel =
     providerName === "gemini"
-      ? cleanEnvVal(process.env.GEMINI_MODEL) || "gemini-2.0-flash"
+      ? cleanEnvVal(process.env.GEMINI_MODEL) || "gemini-2.5-flash"
       : cleanEnvVal(process.env.OLLAMA_MODEL) || "llama3.1";
 
   const attempt1Start = new Date();

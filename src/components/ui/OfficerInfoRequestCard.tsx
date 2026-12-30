@@ -40,23 +40,34 @@ function stripPrefix(text: string, prefixRegex: RegExp): string {
   return text.replace(prefixRegex, "").trim();
 }
 
+function stripEvidenceTags(text: string): string {
+  return text.replace(/\s*\[Evidence:\s*[^\]]+\]/gi, "").trim();
+}
+
+const INFO_REQUEST_PREFIX_RE =
+  /^(more information required:|additional info requested by officer:)/i;
+const INFO_REQUEST_STRIP_RE =
+  /^(more information required:|additional info requested by officer:)\s*/i;
+
 /**
  * Extracts the latest officer REQUEST_INFO question and any citizen reply
  * from audit logs and status updates ordered newest-first.
+ * Strictly ignores progress updates and completed-task submissions (including [Evidence: ...] tags).
  */
 export function extractOfficerInfoRequest(
   report: InfoRequestReportInput
 ): OfficerInfoRequestSummary | null {
   const auditRequest = report.auditLogs?.find(
-    (log) => log.action === "HUMAN_REVIEW_MORE_INFO_REQUESTED" && log.reasoning?.trim()
+    (log) =>
+      (log.action === "HUMAN_REVIEW_MORE_INFO_REQUESTED" ||
+        log.action === "OFFICER_INFO_REQUEST") &&
+      log.reasoning?.trim()
   );
 
   const statusRequest = report.statusUpdates.find(
     (upd) =>
-      upd.status === "UNDER_REVIEW" &&
       Boolean(upd.note?.trim()) &&
-      (upd.actor === "HUMAN_OFFICER" ||
-        /^more information required:/i.test(upd.note!.trim()))
+      INFO_REQUEST_PREFIX_RE.test(upd.note!.trim())
   );
 
   let question = "";
@@ -66,17 +77,21 @@ export function extractOfficerInfoRequest(
     const auditMs = new Date(auditRequest.timestamp).getTime();
     const statusMs = new Date(statusRequest.createdAt).getTime();
     if (auditMs >= statusMs) {
-      question = auditRequest.reasoning.trim();
+      question = stripEvidenceTags(auditRequest.reasoning.trim());
       requestedAt = auditRequest.timestamp;
     } else {
-      question = stripPrefix(statusRequest.note!, /^more information required:\s*/i);
+      question = stripEvidenceTags(
+        stripPrefix(statusRequest.note!, INFO_REQUEST_STRIP_RE)
+      );
       requestedAt = statusRequest.createdAt;
     }
   } else if (auditRequest) {
-    question = auditRequest.reasoning.trim();
+    question = stripEvidenceTags(auditRequest.reasoning.trim());
     requestedAt = auditRequest.timestamp;
   } else if (statusRequest?.note) {
-    question = stripPrefix(statusRequest.note, /^more information required:\s*/i);
+    question = stripEvidenceTags(
+      stripPrefix(statusRequest.note, INFO_REQUEST_STRIP_RE)
+    );
     requestedAt = statusRequest.createdAt;
   }
 
@@ -97,12 +112,16 @@ export function extractOfficerInfoRequest(
   let repliedAt: string | null = null;
 
   if (statusReply?.note) {
-    latestReply = stripPrefix(statusReply.note, /^citizen clarification:\s*/i);
+    latestReply = stripEvidenceTags(
+      stripPrefix(statusReply.note, /^citizen clarification:\s*/i)
+    );
     repliedAt = statusReply.createdAt;
   } else if (auditReply) {
-    latestReply = stripPrefix(
-      auditReply.reasoning,
-      /^citizen provided requested clarification:\s*/i
+    latestReply = stripEvidenceTags(
+      stripPrefix(
+        auditReply.reasoning,
+        /^citizen provided requested clarification:\s*/i
+      )
     );
     repliedAt = auditReply.timestamp;
   }

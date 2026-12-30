@@ -9,6 +9,7 @@ import {
   Square,
   X,
   Pencil,
+  AlertCircle,
   AlertTriangle,
   Volume2,
   ArrowUp,
@@ -154,6 +155,7 @@ export default function ReportIssuePage() {
   const [showPrintReport, setShowPrintReport] = useState(false);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
+  const [photoUploadError, setPhotoUploadError] = useState<string | null>(null);
   const [showPhoneBanner, setShowPhoneBanner] = useState(false);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [savedDraft, setSavedDraft] = useState<OfflineDraftRecord | null>(null);
@@ -220,6 +222,26 @@ export default function ReportIssuePage() {
   const chatEndRef = useRef<HTMLDivElement | null>(null);
 
   // Auth & preference initialization
+  const restoreDraftRecord = useCallback((draft: OfflineDraftRecord) => {
+    setInitialInput(draft.initialInput || "");
+    setFollowUpInput(draft.followUpInput || "");
+    setMessages(Array.isArray(draft.messages) ? draft.messages : []);
+    setOriginalTexts(Array.isArray(draft.originalTexts) ? draft.originalTexts : []);
+    setQuestionsAsked(typeof draft.questionsAsked === "number" ? draft.questionsAsked : 0);
+    setTraceId(draft.traceId ?? null);
+    setExtractionModel(draft.extractionModel ?? null);
+    setPhotos(Array.isArray(draft.photos) ? draft.photos : []);
+    setLocation(draft.location ?? null);
+    if (draft.reportData) {
+      setReportData(draft.reportData as unknown as ReportData);
+    }
+    if (draft.customFields) {
+      setCustomFields(draft.customFields);
+    }
+    setStage((draft.stage >= 1 && draft.stage <= 5 ? draft.stage : 1) as Stage);
+    setSavedDraft(null);
+  }, []);
+
   useEffect(() => {
     let active = true;
     (async () => {
@@ -239,8 +261,25 @@ export default function ReportIssuePage() {
         listPendingSubmissionsForUser(supaUser.id),
       ]);
       if (active) {
-        if (draft && (draft.initialInput || draft.originalTexts.length > 0 || draft.reportData)) {
-          setSavedDraft(draft);
+        const hasDraftContent = Boolean(
+          draft &&
+            (draft.initialInput ||
+              draft.followUpInput ||
+              (draft.messages && draft.messages.length > 0) ||
+              draft.originalTexts.length > 0 ||
+              draft.reportData ||
+              draft.photos.length > 0)
+        );
+        const shouldAutoResume =
+          typeof window !== "undefined" &&
+          new URLSearchParams(window.location.search).get("resume") === "1";
+
+        if (hasDraftContent && draft) {
+          if (shouldAutoResume) {
+            restoreDraftRecord(draft);
+          } else {
+            setSavedDraft(draft);
+          }
         }
         setPendingQueue(queued);
       }
@@ -259,7 +298,7 @@ export default function ReportIssuePage() {
     return () => {
       active = false;
     };
-  }, [router]);
+  }, [router, restoreDraftRecord]);
 
   // Track connectivity & auto-flush queued offline submissions when back online
   const flushPendingQueue = useCallback(async () => {
@@ -334,29 +373,80 @@ export default function ReportIssuePage() {
     };
   }, [flushPendingQueue]);
 
-  // Account-isolated automatic draft persistence in IndexedDB
+  // Account-isolated automatic draft persistence in IndexedDB (debounced + flushed on leave/hide)
+  const latestDraftRef = useRef<OfflineDraftRecord | null>(null);
   useEffect(() => {
-    if (!currentUserId || stage === 6) return;
-    if (!initialInput && originalTexts.length === 0 && !reportData && photos.length === 0) {
+    if (!currentUserId || stage === 6) {
+      latestDraftRef.current = null;
       return;
     }
+    if (
+      !initialInput &&
+      !followUpInput &&
+      messages.length === 0 &&
+      originalTexts.length === 0 &&
+      !reportData &&
+      photos.length === 0
+    ) {
+      latestDraftRef.current = null;
+      return;
+    }
+    const snapshot: OfflineDraftRecord = {
+      userId: currentUserId,
+      updatedAt: new Date().toISOString(),
+      stage,
+      initialInput,
+      followUpInput,
+      messages,
+      questionsAsked,
+      traceId,
+      extractionModel,
+      originalTexts,
+      photos,
+      location: location
+        ? { lat: location.lat, lng: location.lng, address: location.address || "" }
+        : null,
+      reportData: reportData as unknown as Record<string, unknown> | null,
+      customFields,
+    };
+    latestDraftRef.current = snapshot;
     const timer = setTimeout(() => {
-      void saveAccountDraft({
-        userId: currentUserId,
-        updatedAt: new Date().toISOString(),
-        stage,
-        initialInput,
-        originalTexts,
-        photos,
-        location: location
-          ? { lat: location.lat, lng: location.lng, address: location.address || "" }
-          : null,
-        reportData: reportData as unknown as Record<string, unknown> | null,
-        customFields,
-      });
+      void saveAccountDraft(snapshot);
     }, 500);
     return () => clearTimeout(timer);
-  }, [currentUserId, stage, initialInput, originalTexts, photos, location, reportData, customFields]);
+  }, [
+    currentUserId,
+    stage,
+    initialInput,
+    followUpInput,
+    messages,
+    questionsAsked,
+    traceId,
+    extractionModel,
+    originalTexts,
+    photos,
+    location,
+    reportData,
+    customFields,
+  ]);
+
+  useEffect(() => {
+    const flushDraft = () => {
+      if (latestDraftRef.current) {
+        void saveAccountDraft(latestDraftRef.current);
+      }
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") flushDraft();
+    };
+    window.addEventListener("pagehide", flushDraft);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      flushDraft();
+      window.removeEventListener("pagehide", flushDraft);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, []);
 
   const {
     transcript,
@@ -755,33 +845,59 @@ export default function ReportIssuePage() {
     if (!files || files.length === 0) return;
 
     setStatusError(null);
+    setPhotoUploadError(null);
     setIsUploadingPhoto(true);
     try {
       const uploadedUrls: string[] = [];
       for (const file of Array.from(files)) {
         const formData = new FormData();
         formData.append("file", file);
-        const res = await fetch("/api/upload", { method: "POST", body: formData });
-        const rawText = await res.text();
-        let json: { success?: boolean; error?: string; data?: { url: string } } | null = null;
-        try {
-          json = JSON.parse(rawText);
-        } catch {
-          json = null;
-        }
-        if (!res.ok || !json?.success || !json.data?.url) {
-          throw new Error(
-            json?.error ||
+
+        let uploadedUrl: string | null = null;
+        let lastErrorMessage = "Upload failed";
+
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            const res = await fetch("/api/upload", { method: "POST", body: formData });
+            const rawText = await res.text();
+            let json: { success?: boolean; error?: string; data?: { url: string } } | null = null;
+            try {
+              json = JSON.parse(rawText);
+            } catch {
+              json = null;
+            }
+            if (res.ok && json?.success && json.data?.url) {
+              uploadedUrl = json.data.url;
+              break;
+            }
+            lastErrorMessage =
+              json?.error ||
               (res.status === 504
                 ? "Photo upload timed out. Please try again."
-                : "Upload failed")
-          );
+                : "Upload failed");
+            const isTransient = res.status === 502 || res.status === 503 || res.status === 504;
+            if (!isTransient || attempt === 1) break;
+          } catch (err) {
+            lastErrorMessage = err instanceof Error ? err.message : "Failed to upload photo.";
+            if (attempt === 1) break;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 250));
         }
-        uploadedUrls.push(json.data.url);
+
+        if (!uploadedUrl) {
+          throw new Error(lastErrorMessage);
+        }
+        uploadedUrls.push(uploadedUrl);
       }
       setPhotos((prev) => [...prev, ...uploadedUrls]);
+      setPhotoUploadError(null);
     } catch (err) {
-      setStatusError(err instanceof Error ? err.message : "Failed to upload photo.");
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Failed to upload photo. Please re-upload a real camera photograph.";
+      setPhotoUploadError(msg);
+      setStatusError(null);
     } finally {
       setIsUploadingPhoto(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -928,20 +1044,35 @@ export default function ReportIssuePage() {
     };
 
     try {
-      const res = await fetch("/api/report", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const rawText = await res.text();
+      let res: Response | null = null;
       let json: { success?: boolean; error?: string; data?: { trackingRef: string } } | null = null;
-      try {
-        json = JSON.parse(rawText);
-      } catch {
-        json = null;
+
+      // Perform 1 automatic idempotent retry on transient 504/non-JSON gateway errors
+      // (safe against duplicates because payload.idempotencyKey is DB-unique)
+      for (let attempt = 0; attempt < 2; attempt++) {
+        res = await fetch("/api/report", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const rawText = await res.text();
+        try {
+          json = JSON.parse(rawText);
+        } catch {
+          json = null;
+        }
+        if (res.ok && json?.success && json.data?.trackingRef) {
+          break;
+        }
+        const isTransientGateway = res.status === 504 || (!json && !res.ok);
+        if (!isTransientGateway || attempt === 1) {
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 300));
       }
-      if (!res.ok || !json?.success || !json.data?.trackingRef) {
-        if (res.status === 504 || (!json && !res.ok)) {
+
+      if (!res || !res.ok || !json?.success || !json.data?.trackingRef) {
+        if (res?.status === 504 || (!json && res && !res.ok)) {
           throw new Error(
             "Submission timed out while contacting the server. Please check My Reports to verify if your report was saved before retrying."
           );
@@ -1086,20 +1217,7 @@ export default function ReportIssuePage() {
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => {
-                        setInitialInput(savedDraft.initialInput || "");
-                        setOriginalTexts(savedDraft.originalTexts || []);
-                        setPhotos(savedDraft.photos || []);
-                        setLocation(savedDraft.location);
-                        if (savedDraft.reportData) {
-                          setReportData(savedDraft.reportData as unknown as ReportData);
-                        }
-                        if (savedDraft.customFields) {
-                          setCustomFields(savedDraft.customFields);
-                        }
-                        setStage((savedDraft.stage >= 1 && savedDraft.stage <= 5 ? savedDraft.stage : 1) as Stage);
-                        setSavedDraft(null);
-                      }}
+                      onClick={() => restoreDraftRecord(savedDraft)}
                       className="px-3 py-1 rounded-lg bg-[#102B4E] text-white font-semibold"
                     >
                       Resume Draft
@@ -1697,6 +1815,39 @@ export default function ReportIssuePage() {
                     )}
                   </button>
                 </div>
+
+                {photoUploadError && (
+                  <div
+                    role="alert"
+                    className="rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-xs text-red-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <div className="flex items-start gap-2.5">
+                      <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                      <div className="space-y-0.5">
+                        <p className="font-bold text-red-900">Image Rejected — Re-upload Required</p>
+                        <p className="text-red-800 leading-relaxed">{photoUploadError}</p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white font-semibold transition-colors"
+                      >
+                        <Camera className="w-3.5 h-3.5" />
+                        Re-upload Real Photo
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPhotoUploadError(null)}
+                        aria-label="Dismiss image error"
+                        className="p-1 text-red-600 hover:text-red-900"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 {photos.length === 0 ? (
                   <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200/80 rounded-xl px-3.5 py-2.5">

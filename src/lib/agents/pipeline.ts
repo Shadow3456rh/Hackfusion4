@@ -94,11 +94,11 @@ export async function runGrievancePipeline(input: RunPipelineInput) {
     },
   });
 
-  const imageAnalysis =
+  const [imageAnalysis, rag] = await Promise.all([
     input.imageAnalysisOverride !== undefined
-      ? input.imageAnalysisOverride
+      ? Promise.resolve(input.imageAnalysisOverride)
       : input.photoUrls && input.photoUrls.length > 0
-      ? await withSpan(
+      ? withSpan(
           trace,
           "ImageVerification",
           () =>
@@ -122,13 +122,27 @@ export async function runGrievancePipeline(input: RunPipelineInput) {
                         "timeout-fallback"
                       )
                     ),
-                  12_000
+                  6_500
                 )
               ),
             ]),
           { photoCount: input.photoUrls.length, category: intake.category }
         )
-      : null;
+      : Promise.resolve(null),
+    withSpan(
+      trace,
+      "RAG",
+      async () =>
+        runRagAgent({
+          categoryId: intake.category_id,
+          category: intake.category,
+          taluka: intake.location.taluka,
+          description: intake.description,
+          ragOverride: input.ragOverride,
+        }),
+      { category_id: intake.category_id, taluka: intake.location.taluka }
+    ),
+  ]);
 
   if (imageAnalysis) {
     spans.push({
@@ -142,19 +156,6 @@ export async function runGrievancePipeline(input: RunPipelineInput) {
     });
   }
 
-  const rag = await withSpan(
-    trace,
-    "RAG",
-    async () =>
-      runRagAgent({
-        categoryId: intake.category_id,
-        category: intake.category,
-        taluka: intake.location.taluka,
-        description: intake.description,
-        ragOverride: input.ragOverride,
-      }),
-    { category_id: intake.category_id, taluka: intake.location.taluka }
-  );
   spans.push({
     name: "RAG",
     output: {
@@ -304,7 +305,7 @@ export async function runGrievancePipeline(input: RunPipelineInput) {
       note: action.notification?.body ?? null,
       isNewSubmission: true,
     }),
-    6_000
+    4_000
   );
 
   return {

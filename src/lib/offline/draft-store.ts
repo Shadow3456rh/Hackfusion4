@@ -1,10 +1,22 @@
 "use client";
 
+export interface DraftChatMessage {
+  id: string;
+  role: "citizen" | "assistant";
+  text: string;
+  timestamp: string;
+}
+
 export interface OfflineDraftRecord {
   userId: string;
   updatedAt: string;
   stage: number;
   initialInput: string;
+  followUpInput?: string;
+  messages?: DraftChatMessage[];
+  questionsAsked?: number;
+  traceId?: string | null;
+  extractionModel?: string | null;
   originalTexts: string[];
   photos: string[];
   location: { lat: number; lng: number; address: string } | null;

@@ -24,7 +24,16 @@ import {
   Layers,
   Mic,
   MessageSquareMore,
+  FileEdit,
+  Trash2,
 } from "lucide-react";
+import {
+  clearAccountDraft,
+  listPendingSubmissionsForUser,
+  loadAccountDraft,
+  type OfflineDraftRecord,
+  type PendingSubmissionRecord,
+} from "@/lib/offline/draft-store";
 import Header from "@/components/layout/Header";
 import { CategoryIcon } from "@/components/ui/CategoryIcon";
 import {
@@ -297,6 +306,9 @@ export default function MyReportsPage() {
   const [selectedReport, setSelectedReport] = useState<ReportRecord | null>(null);
   const [printableReport, setPrintableReport] = useState<PrintableReportData | null>(null);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+  const [savedDraft, setSavedDraft] = useState<OfflineDraftRecord | null>(null);
+  const [pendingQueue, setPendingQueue] = useState<PendingSubmissionRecord[]>([]);
 
   useEffect(() => {
     let active = true;
@@ -311,12 +323,60 @@ export default function MyReportsPage() {
         router.replace(getDefaultHomeForRole(supaUser.role));
         return;
       }
+      setCurrentUserId(supaUser.id);
+      const [draft, queued] = await Promise.all([
+        loadAccountDraft(supaUser.id),
+        listPendingSubmissionsForUser(supaUser.id),
+      ]);
+      if (active) {
+        const hasDraft = Boolean(
+          draft &&
+            (draft.initialInput ||
+              draft.followUpInput ||
+              (draft.messages && draft.messages.length > 0) ||
+              draft.originalTexts.length > 0 ||
+              draft.reportData ||
+              draft.photos.length > 0)
+        );
+        setSavedDraft(hasDraft ? draft : null);
+        setPendingQueue(queued);
+      }
       setAuthChecked(true);
     })();
     return () => {
       active = false;
     };
   }, [router]);
+
+  useEffect(() => {
+    if (!currentUserId) return;
+    const refreshDraft = async () => {
+      const [draft, queued] = await Promise.all([
+        loadAccountDraft(currentUserId),
+        listPendingSubmissionsForUser(currentUserId),
+      ]);
+      const hasDraft = Boolean(
+        draft &&
+          (draft.initialInput ||
+            draft.followUpInput ||
+            (draft.messages && draft.messages.length > 0) ||
+            draft.originalTexts.length > 0 ||
+            draft.reportData ||
+            draft.photos.length > 0)
+      );
+      setSavedDraft(hasDraft ? draft : null);
+      setPendingQueue(queued);
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") void refreshDraft();
+    };
+    window.addEventListener("focus", refreshDraft);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("focus", refreshDraft);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [currentUserId]);
 
   const refreshReports = async (preserveSelectedId?: string) => {
     try {
@@ -635,6 +695,128 @@ export default function MyReportsPage() {
             </div>
           </div>
         </div>
+
+        {/* Saved Unfinished Draft & Offline Pending Queue */}
+        {(savedDraft || pendingQueue.length > 0) && (
+          <div className="space-y-3">
+            {savedDraft && (() => {
+              const draftData = savedDraft.reportData as {
+                structuredDescription?: string;
+                category?: string;
+                locationText?: string;
+              } | null;
+              const draftPreviewText =
+                draftData?.structuredDescription ||
+                savedDraft.originalTexts.join(" ").trim() ||
+                savedDraft.initialInput.trim() ||
+                "Unfinished civic report draft";
+              const stageLabels: Record<number, string> = {
+                1: "Step 1 of 5 · Describe Issue",
+                2: "Step 2 of 5 · AI Analysis",
+                3: "Step 3 of 5 · Details",
+                4: "Step 4 of 5 · Location",
+                5: "Step 5 of 5 · Review & Submit",
+              };
+              return (
+                <div className="bg-amber-50/70 rounded-2xl border border-amber-300/80 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="flex items-start gap-3.5 min-w-0">
+                    {savedDraft.photos[0] ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={savedDraft.photos[0]}
+                        alt="Draft evidence preview"
+                        className="w-14 h-14 rounded-xl object-cover border border-amber-200 shrink-0"
+                      />
+                    ) : (
+                      <div className="w-11 h-11 rounded-xl bg-amber-100 border border-amber-200 text-amber-800 flex items-center justify-center shrink-0">
+                        <FileEdit className="w-5 h-5" />
+                      </div>
+                    )}
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-200/80 text-amber-950 border border-amber-300">
+                          Draft · Unsubmitted
+                        </span>
+                        <span className="text-[11px] font-semibold text-amber-900/80">
+                          {stageLabels[savedDraft.stage] || "In Progress"}
+                        </span>
+                        <span className="text-[11px] text-amber-800/70">
+                          · Saved{" "}
+                          {new Date(savedDraft.updatedAt).toLocaleString("en-IN", {
+                            day: "numeric",
+                            month: "short",
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}
+                        </span>
+                      </div>
+                      <p className="text-sm font-medium text-[#111827] line-clamp-2">
+                        {draftPreviewText}
+                      </p>
+                      {(draftData?.category ||
+                        savedDraft.location?.address ||
+                        draftData?.locationText ||
+                        (savedDraft.messages && savedDraft.messages.length > 0)) && (
+                        <div className="flex items-center gap-3 flex-wrap text-[11px] text-amber-900/80">
+                          {draftData?.category && <span>{draftData.category}</span>}
+                          {(savedDraft.location?.address || draftData?.locationText) && (
+                            <span className="inline-flex items-center gap-1">
+                              <MapPin className="w-3 h-3" />
+                              {savedDraft.location?.address || draftData?.locationText}
+                            </span>
+                          )}
+                          {savedDraft.messages && savedDraft.messages.length > 0 && (
+                            <span className="inline-flex items-center gap-1 font-medium text-amber-900">
+                              <MessageSquareMore className="w-3 h-3" />
+                              {savedDraft.messages.length} follow-up message(s) saved
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <Link
+                      href="/report?resume=1"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#111827] hover:bg-black text-white text-xs font-semibold transition-colors"
+                    >
+                      Continue Draft
+                      <ArrowRight className="w-3.5 h-3.5 text-[#F97316]" />
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (currentUserId) {
+                          await clearAccountDraft(currentUserId);
+                        }
+                        setSavedDraft(null);
+                      }}
+                      className="inline-flex items-center gap-1 px-3 py-2 rounded-full border border-amber-300 bg-white hover:bg-red-50 hover:text-red-700 hover:border-red-200 text-amber-900 text-xs font-semibold transition-colors"
+                      title="Discard draft"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Discard
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {pendingQueue.length > 0 && (
+              <div className="bg-[#EAF3FF] border border-[#087F83]/30 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[#102B4E]">
+                <span>
+                  <strong>{pendingQueue.length}</strong> offline report(s) waiting to sync with the server.
+                </span>
+                <Link
+                  href="/report"
+                  className="inline-flex items-center gap-1 font-semibold text-[#087F83] hover:underline"
+                >
+                  Open Report Wizard to Sync <ArrowRight className="w-3 h-3" />
+                </Link>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Reports Grid / List / States */}
         {loading ? (

@@ -119,7 +119,7 @@ export async function loadImagePart(
       buffer = await readFile(resolved);
     } else if (/^https?:\/\//i.test(trimmed)) {
       const res = await fetch(trimmed, {
-        signal: AbortSignal.timeout(10_000),
+        signal: AbortSignal.timeout(4_500),
       });
       if (!res.ok) return null;
       const contentLen = Number(res.headers.get("content-length") || 0);
@@ -278,7 +278,7 @@ export async function analyzeComplaintImages(
   const model =
     cleanEnvVal(process.env.GEMINI_VISION_MODEL) ||
     cleanEnvVal(process.env.GEMINI_MODEL) ||
-    "gemini-2.0-flash";
+    "gemini-2.5-flash";
   const caller = input.visionCallerOverride ?? defaultCallGeminiVision;
 
   const systemPrompt = `You are a civic grievance evidence inspector assisting municipal officers.
