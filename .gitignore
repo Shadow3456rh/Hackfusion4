@@ -1,12 +1,12 @@
 # Dependencies
-/node_modules
-/.pnp
+node_modules/
+.pnp
 .pnp.*
 
 # Next.js build output
-/.next/
-/out/
-/build
+.next/
+out/
+build/
 
 # TypeScript
 *.tsbuildinfo
@@ -17,12 +17,15 @@ next-env.d.ts
 .env*.local
 
 # SQLite database
-/prisma/dev.db
-/prisma/dev.db-journal
+dev.db
+dev.db-journal
 
 # User uploads
-/public/uploads/*
-!/public/uploads/.gitkeep
+**/public/uploads/*
+!**/public/uploads/.gitkeep
+
+# Backups (may contain DB snapshots)
+backups/
 
 # Logs & OS files
 npm-debug.log*
@@ -31,8 +34,8 @@ yarn-error.log*
 .DS_Store
 Thumbs.db
 
-# Rust build artifacts
-services/rust-core/target/
-services/rust-core/.venv-train/
-services/rust-core/py_ml/**/__pycache__/
+# Rust / Python ML build artifacts
+target/
+.venv-train/
+__pycache__/
 *.pyc

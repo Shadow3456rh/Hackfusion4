@@ -1,3 +1,5 @@
+# NOTE: If deploying Netlify from the `submission/Nightreign` branch, set the
+# Netlify Base directory to `Nightreign/01_Source_Code/Frontend`.
 [build.environment]
   # Omit public NEXT_PUBLIC_* client vars and non-secret config/defaults (models, endpoints,
   # URLs, thresholds, demo creds) whose values legitimately appear in code, docs, or build output.

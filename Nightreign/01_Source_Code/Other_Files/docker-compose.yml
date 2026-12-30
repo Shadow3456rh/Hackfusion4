@@ -17,7 +17,7 @@ services:
 
   rust-core:
     build:
-      context: ./services/rust-core
+      context: ../Backend
       dockerfile: Dockerfile
     environment:
       - RUST_CORE_PORT=4100
@@ -31,11 +31,16 @@ services:
     restart: unless-stopped
 
   civitas-lens:
-    build: .
+    build:
+      context: ../Frontend
+      dockerfile: Dockerfile
     ports:
       - "3000:3000"
     env_file:
-      - .env.example
+      - path: ./.env.example
+        required: true
+      - path: ./.env
+        required: false
     environment:
       - DATABASE_URL=postgresql://civitas:civitas_local@db:5432/civitas_lens
       - DIRECT_URL=postgresql://civitas:civitas_local@db:5432/civitas_lens

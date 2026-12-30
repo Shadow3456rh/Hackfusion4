@@ -1,0 +1,43 @@
+# Civitas Lens — System & Package Requirements (Team Nightreign)
+
+# 1. System Runtimes
+node>=20.0.0
+npm>=10.0.0
+docker>=24.0.0
+docker-compose>=2.20.0
+postgresql>=16.0  # with pgvector extension (provided by Supabase or pgvector/pgvector:pg16)
+rustc>=1.80.0     # optional outside Docker (used in 01_Source_Code/Backend/)
+python>=3.11.0    # optional outside Docker (PyO3 CPU-only ML worker)
+
+# 2. Python ML Runtime Dependencies (from 01_Source_Code/Backend/py_ml/requirements.txt)
+# Lightweight, CPU-only; no PyTorch, no pickle/joblib deserialization.
+numpy>=1.26,<3.0
+scipy>=1.11,<2.0
+
+# 3. Key Frontend / Full-Stack Dependencies (installed via npm ci in 01_Source_Code/Frontend/)
+next@^15.0.0
+react@^19.0.0
+react-dom@^19.0.0
+typescript@^5.6.0
+tailwindcss@^3.4.0
+@prisma/client@^6.0.0
+prisma@^6.0.0
+@supabase/ssr@^0.12.7
+@supabase/supabase-js@^2.120.0
+@aws-sdk/client-s3@^3.1186.0
+@google/genai@^1.0.0
+@langfuse/otel@^6.2.0
+@langfuse/tracing@^6.2.0
+@opentelemetry/api@^1.9.1
+@opentelemetry/sdk-trace-base@^2.12.1
+langfuse@^3.39.2
+leaflet@^1.9.4
+react-leaflet@^5.0.0
+lucide-react@^1.83.0
+nodemailer@^10.6.5
+recharts@^2.12.0
+server-only@^0.0.1
+zod@^3.23.0
+
+# 4. Backend Service Crates (locked in 01_Source_Code/Backend/Cargo.toml & Cargo.lock)
+# Built automatically inside 01_Source_Code/Backend/Dockerfile (Axum, Tokio, PyO3, Serde, etc.)
