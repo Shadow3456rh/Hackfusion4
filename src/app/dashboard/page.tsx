@@ -945,70 +945,129 @@ export default function AuthorityDashboardPage() {
   const [autoEscalateAlerts, setAutoEscalateAlerts] = useState(true);
   const [settingsSaved, setSettingsSaved] = useState(false);
 
-  // Fetch /api/clusters and /api/report on mount
-  const loadDashboardData = useCallback(async () => {
-    setLoading(true);
-    setFetchError(null);
-    try {
-      const reportQuery = rejectedView ? "/api/report?rejected=only" : "/api/report";
-      const [clustersRes, reportsRes] = await Promise.all([
-        fetch("/api/clusters", { cache: "no-store" }),
-        fetch(reportQuery, { cache: "no-store" }),
-      ]);
+  // Sync refs so background updates only run when a real DB change occurs
+  const lastSyncSignatureRef = useRef<string | null>(null);
+  const sseConnectedRef = useRef(false);
 
-      const [clustersJson, reportsJson] = await Promise.all([
-        clustersRes.json().catch(() => ({ success: false, data: [] })),
-        reportsRes.json().catch(() => ({ success: false, data: [] })),
-      ]);
+  // Fetch /api/clusters and /api/report (supports silent background refresh with zero UI flicker)
+  const loadDashboardData = useCallback(
+    async (options?: { silent?: boolean }) => {
+      const silent = Boolean(options?.silent);
+      if (!silent) {
+        setLoading(true);
+        setFetchError(null);
+      }
+      try {
+        const reportQuery = rejectedView ? "/api/report?rejected=only" : "/api/report";
+        const [clustersRes, reportsRes] = await Promise.all([
+          fetch("/api/clusters", { cache: "no-store" }),
+          fetch(reportQuery, { cache: "no-store" }),
+        ]);
 
-      if (clustersRes.ok && clustersJson.success && Array.isArray(clustersJson.data)) {
-        setIncidents(clustersJson.data);
+        const [clustersJson, reportsJson] = await Promise.all([
+          clustersRes.json().catch(() => ({ success: false, data: [] })),
+          reportsRes.json().catch(() => ({ success: false, data: [] })),
+        ]);
+
+        if (clustersRes.ok && clustersJson.success && Array.isArray(clustersJson.data)) {
+          setIncidents(clustersJson.data);
+        }
+        if (reportsRes.ok && reportsJson.success && Array.isArray(reportsJson.data)) {
+          setReports(reportsJson.data);
+        }
+        if (!silent && !clustersRes.ok && !reportsRes.ok) {
+          setFetchError("Unable to reach dashboard APIs. Showing fallback view.");
+        }
+      } catch {
+        if (!silent) {
+          setFetchError("Network error loading live city data.");
+        }
+      } finally {
+        if (!silent) {
+          setLoading(false);
+        }
       }
-      if (reportsRes.ok && reportsJson.success && Array.isArray(reportsJson.data)) {
-        setReports(reportsJson.data);
-      }
-      if (!clustersRes.ok && !reportsRes.ok) {
-        setFetchError("Unable to reach dashboard APIs. Showing fallback view.");
-      }
-    } catch {
-      setFetchError("Network error loading live city data.");
-    } finally {
-      setLoading(false);
-    }
-  }, [rejectedView]);
+    },
+    [rejectedView]
+  );
 
   useEffect(() => {
     if (!authChecked) return;
-    loadDashboardData();
+    void loadDashboardData();
   }, [authChecked, loadDashboardData]);
 
-  // Real-time Admin Overview synchronization via SSE with reconnect + 30s fallback poll
+  // Event-driven silent sync: only refreshes when a new report or real DB change occurs
   useEffect(() => {
     if (!authChecked) return;
     let es: EventSource | null = null;
+    let sseErrorCount = 0;
+
     try {
       es = new EventSource("/api/overview/stream");
-      es.addEventListener("open", () => setLiveSyncConnected(true));
+      es.addEventListener("open", () => {
+        sseErrorCount = 0;
+        sseConnectedRef.current = true;
+        setLiveSyncConnected(true);
+      });
       es.addEventListener("snapshot", (ev) => {
         try {
           const payload = JSON.parse((ev as MessageEvent).data || "{}");
-          if (payload.reason && payload.reason !== "init") {
-            void loadDashboardData();
+          const sig = `${payload.totalReports ?? 0}:${payload.rejectedReports ?? 0}:${payload.lastUpdatedAt ?? "none"}:${payload.lastWorkOrderUpdatedAt ?? "none"}`;
+          if (payload.reason === "init" || lastSyncSignatureRef.current === null) {
+            lastSyncSignatureRef.current = sig;
+            return;
+          }
+          if (sig !== lastSyncSignatureRef.current) {
+            lastSyncSignatureRef.current = sig;
+            void loadDashboardData({ silent: true });
           }
         } catch {
           // ignore malformed SSE chunk
         }
       });
-      es.addEventListener("error", () => setLiveSyncConnected(false));
+      es.addEventListener("error", () => {
+        sseConnectedRef.current = false;
+        setLiveSyncConnected(false);
+        sseErrorCount += 1;
+        // On serverless hosts where long-lived SSE closes repeatedly, stop thrashing and rely on lightweight signature checks
+        if (sseErrorCount >= 3) {
+          es?.close();
+          es = null;
+        }
+      });
     } catch {
+      sseConnectedRef.current = false;
       setLiveSyncConnected(false);
     }
-    const interval = setInterval(() => {
-      void loadDashboardData();
-    }, 30000);
+
+    // Lightweight fallback check (only runs when SSE is unavailable AND tab is visible; reloads ONLY on signature change)
+    const fallbackTimer = setInterval(async () => {
+      if (sseConnectedRef.current || document.visibilityState !== "visible") {
+        return;
+      }
+      try {
+        const res = await fetch("/api/overview/version", { cache: "no-store" });
+        if (!res.ok) return;
+        const json = await res.json();
+        const sig = json?.data?.signature as string | undefined;
+        if (!sig) return;
+        if (lastSyncSignatureRef.current === null) {
+          lastSyncSignatureRef.current = sig;
+          return;
+        }
+        if (sig !== lastSyncSignatureRef.current) {
+          lastSyncSignatureRef.current = sig;
+          void loadDashboardData({ silent: true });
+        }
+      } catch {
+        // ignore transient network failures
+      }
+    }, 15_000);
+
     return () => {
+      sseConnectedRef.current = false;
       es?.close();
-      clearInterval(interval);
+      clearInterval(fallbackTimer);
     };
   }, [authChecked, loadDashboardData]);
 
@@ -1155,7 +1214,7 @@ export default function AuthorityDashboardPage() {
       if (detailRes.ok && detailJson.success && detailJson.data) {
         setSelectedIncident(detailJson.data);
       }
-      await loadDashboardData();
+      await loadDashboardData({ silent: true });
       setUpdateFeedback({
         type: "success",
         message: "Report unlinked into its own independent incident (audited as HUMAN_OFFICER).",
@@ -1255,7 +1314,7 @@ export default function AuthorityDashboardPage() {
       );
       setDrawerOfficerActionMode("NONE");
       setDrawerOfficerReason("");
-      await loadDashboardData();
+      await loadDashboardData({ silent: true });
       setUpdateFeedback({
         type: "success",
         message:
@@ -1329,7 +1388,7 @@ export default function AuthorityDashboardPage() {
         }
       }
 
-      await loadDashboardData();
+      await loadDashboardData({ silent: true });
       setNoteInput("");
       setUpdateFeedback({
         type: "success",
@@ -2893,7 +2952,7 @@ export default function AuthorityDashboardPage() {
           <div className="flex items-center gap-3 sm:gap-4">
             <button
               type="button"
-              onClick={loadDashboardData}
+              onClick={() => void loadDashboardData()}
               title="Refresh live data"
               className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium text-gray-600 hover:text-gray-900 hover:bg-cream-200 transition-colors"
             >
@@ -3200,7 +3259,7 @@ export default function AuthorityDashboardPage() {
               <span>{fetchError}</span>
               <button
                 type="button"
-                onClick={loadDashboardData}
+                onClick={() => void loadDashboardData()}
                 className="font-semibold underline hover:text-amber-900"
               >
                 Retry
@@ -4557,21 +4616,21 @@ export default function AuthorityDashboardPage() {
                 })()}
               </div>
 
-              <RecurrenceInsightsPanel onUpdated={() => void loadDashboardData()} />
+              <RecurrenceInsightsPanel onUpdated={() => void loadDashboardData({ silent: true })} />
             </div>
           )}
 
           {activeTab === "human_review" && (
             <HumanReviewPanel
               officerUserId={adminUser?.email || "officer-console"}
-              onActionComplete={loadDashboardData}
+              onActionComplete={() => void loadDashboardData({ silent: true })}
             />
           )}
 
           {activeTab === "supervisor" && isSuperadminRole(adminUser?.role) && (
             <SupervisorPanel
               reports={reports}
-              onSweepComplete={loadDashboardData}
+              onSweepComplete={() => void loadDashboardData({ silent: true })}
               onOpenReport={(reportIdOrRef) => {
                 const found = reports.find(
                   (r) => r.id === reportIdOrRef || r.trackingRef === reportIdOrRef
@@ -4591,7 +4650,7 @@ export default function AuthorityDashboardPage() {
           {/* ============================================ */}
           {activeTab === "policies" &&
             (isSuperadminRole(adminUser?.role) ? (
-              <PolicyManagementPanel onPolicyChanged={loadDashboardData} />
+              <PolicyManagementPanel onPolicyChanged={() => void loadDashboardData({ silent: true })} />
             ) : (
               <OfficerPoliciesPanel />
             ))}
@@ -4711,7 +4770,7 @@ export default function AuthorityDashboardPage() {
               </div>
 
               {isSuperadminRole(adminUser?.role) && (
-                <DemoSupportPanel onChanged={() => void loadDashboardData()} />
+                <DemoSupportPanel onChanged={() => void loadDashboardData({ silent: true })} />
               )}
             </div>
           )}
@@ -5291,198 +5350,238 @@ export default function AuthorityDashboardPage() {
               })()}
 
               {/* Officer Approval Actions (synced with Human Review Queue) */}
-              {selectedIncident.reports.length > 0 && (
-                <div className="rounded-2xl border border-orange-100 bg-cream-50/70 p-4 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <h4 className="text-xs font-bold uppercase tracking-wider text-gray-700">
-                        Officer Verification Actions
-                      </h4>
-                      <p className="text-[11px] text-gray-500">
-                        Updates this complaint across both Reports and Human Review Queue.
-                      </p>
-                    </div>
-                    {selectedIncident.reports[0]?.sensitive && (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-red-100 text-red-800 border border-red-200">
-                        Sensitive · Human Only
-                      </span>
-                    )}
-                  </div>
+              {(() => {
+                const primaryReport = selectedIncident.reports[0];
+                if (!primaryReport) return null;
+                const isPrimaryRejected = Boolean(
+                  primaryReport.status === "REJECTED" ||
+                    primaryReport.policyReason === "OFFICER_REJECTED" ||
+                    primaryReport.rejectedAt
+                );
+                const isPrimaryApproved = Boolean(
+                  !isPrimaryRejected &&
+                    (["ACKNOWLEDGED", "IN_PROGRESS", "RESOLVED", "CLOSED"].includes(
+                      primaryReport.status
+                    ) ||
+                      Boolean(primaryReport.assignedOfficerId) ||
+                      (primaryReport.auditLogs ?? []).some(
+                        (a) => a.action === "HUMAN_REVIEW_APPROVED"
+                      ))
+                );
 
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      disabled={drawerOfficerBusy}
-                      onClick={() => handleDrawerOfficerAction("APPROVE")}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-60"
-                    >
-                      {drawerOfficerBusy && drawerOfficerActionMode === "NONE" ? (
-                        <>
-                          <VoiceLoader size="xs" inline barClassName="bg-white" />
-                          <span>Approving...</span>
-                        </>
-                      ) : (
-                        "Approve"
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={drawerOfficerBusy}
-                      onClick={() => {
-                        setDrawerOfficerActionMode(
-                          drawerOfficerActionMode === "REJECT" ? "NONE" : "REJECT"
-                        );
-                        setDrawerOfficerReason("");
-                      }}
-                      className="px-3.5 py-1.5 rounded-xl bg-red-50 text-red-700 border border-red-200 text-xs font-semibold hover:bg-red-100 disabled:opacity-50"
-                    >
-                      Reject
-                    </button>
-                    <button
-                      type="button"
-                      disabled={drawerOfficerBusy}
-                      onClick={() => {
-                        setDrawerOfficerActionMode(
-                          drawerOfficerActionMode === "REQUEST_INFO"
-                            ? "NONE"
-                            : "REQUEST_INFO"
-                        );
-                        setDrawerOfficerReason("");
-                      }}
-                      className="px-3.5 py-1.5 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 text-xs font-semibold hover:bg-amber-100 disabled:opacity-50"
-                    >
-                      Request More Info
-                    </button>
-                  </div>
-
-                  {drawerOfficerActionMode !== "NONE" && (
-                    <div className="flex flex-col sm:flex-row gap-2 pt-1">
-                      <input
-                        type="text"
-                        value={drawerOfficerReason}
-                        disabled={drawerOfficerBusy}
-                        onChange={(e) => setDrawerOfficerReason(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (
-                            e.key === "Enter" &&
-                            !drawerOfficerBusy &&
-                            drawerOfficerReason.trim().length >= 3
-                          ) {
-                            e.preventDefault();
-                            handleDrawerOfficerAction(
-                              drawerOfficerActionMode,
-                              drawerOfficerReason
-                            );
-                          }
-                        }}
-                        placeholder={
-                          drawerOfficerActionMode === "REJECT"
-                            ? "Reason for rejection (min 3 chars)..."
-                            : "What additional info is needed from citizen?"
-                        }
-                        className="flex-1 px-3 py-2 bg-white border border-gray-200 rounded-xl text-xs disabled:bg-gray-50 disabled:text-gray-400"
-                      />
-                      <button
-                        type="button"
-                        disabled={drawerOfficerBusy || drawerOfficerReason.trim().length < 3}
-                        onClick={() =>
-                          handleDrawerOfficerAction(
-                            drawerOfficerActionMode,
-                            drawerOfficerReason
-                          )
-                        }
-                        className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-gray-900 text-white text-xs font-semibold hover:bg-gray-800 disabled:opacity-60 min-w-[132px]"
-                      >
-                        {drawerOfficerBusy ? (
-                          <>
-                            <VoiceLoader size="xs" inline barClassName="bg-white" />
-                            <span>
-                              {drawerOfficerActionMode === "REJECT"
-                                ? "Rejecting..."
-                                : "Sending request..."}
+                return (
+                  <>
+                    <div className="rounded-2xl border border-orange-100 bg-cream-50/70 p-4 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h4 className="text-xs font-bold uppercase tracking-wider text-gray-700">
+                            Officer Verification Actions
+                          </h4>
+                          <p className="text-[11px] text-gray-500">
+                            Updates this complaint across both Reports and Human Review Queue.
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {isPrimaryApproved && (
+                            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                              Approved
                             </span>
-                          </>
-                        ) : drawerOfficerActionMode === "REJECT" ? (
-                          "Confirm Reject"
-                        ) : (
-                          "Send Request"
-                        )}
-                      </button>
-                    </div>
-                  )}
-
-                  {updateFeedback && (
-                    <div
-                      className={`p-2.5 rounded-xl text-xs font-medium border ${
-                        updateFeedback.type === "success"
-                          ? "bg-emerald-50 border-emerald-200 text-emerald-800"
-                          : "bg-red-50 border-red-200 text-red-700"
-                      }`}
-                    >
-                      {updateFeedback.message}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {selectedIncident.reports[0] && (
-                <>
-                  <ReportAssignmentSection
-                    reportId={selectedIncident.reports[0].id}
-                    currentDepartmentId={selectedIncident.reports[0].departmentId}
-                    currentOfficerId={selectedIncident.reports[0].assignedOfficerId}
-                    currentDeadline={
-                      selectedIncident.reports[0].assignmentDeadline ||
-                      selectedIncident.reports[0].slaDueAt
-                    }
-                    onAssigned={() => {
-                      void loadDashboardData();
-                    }}
-                  />
-                  <WorkOrdersSection
-                    reportId={selectedIncident.reports[0].id}
-                    onChanged={() => {
-                      void loadDashboardData();
-                    }}
-                  />
-                  <RepairVerificationSection
-                    reportId={selectedIncident.reports[0].id}
-                    currentUserId={adminUser?.id}
-                    onReviewed={() => {
-                      void loadDashboardData();
-                    }}
-                  />
-                  {selectedIncident.reports[0].escalationEvents &&
-                    selectedIncident.reports[0].escalationEvents.length > 0 && (
-                      <div className="rounded-2xl border border-[#F28A35]/30 bg-[#F28A35]/5 p-4 space-y-2 text-xs">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-bold uppercase tracking-wider text-[#9A4E10]">
-                            Escalation Timeline (Level {selectedIncident.reports[0].escalationLevel ?? 1})
-                          </span>
-                          {selectedIncident.reports[0].humanInterventionRequired && (
-                            <span className="px-2 py-0.5 rounded-full bg-red-600 text-white text-[10px] font-bold">
-                              Human Intervention Required
+                          )}
+                          {isPrimaryRejected && (
+                            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-red-100 text-red-800 border border-red-200">
+                              Rejected
+                            </span>
+                          )}
+                          {primaryReport.sensitive && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-red-100 text-red-800 border border-red-200">
+                              Sensitive · Human Only
                             </span>
                           )}
                         </div>
-                        <div className="space-y-1.5">
-                          {selectedIncident.reports[0].escalationEvents.map((ev) => (
-                            <div key={ev.id} className="bg-white/90 rounded-lg border border-gray-200 px-2.5 py-1.5">
-                              <div className="font-semibold text-[#102B4E]">
-                                L{ev.fromLevel} → L{ev.toLevel} ({ev.triggerType})
-                              </div>
-                              <div className="text-gray-600">{ev.reason}</div>
-                              <div className="text-[10px] text-gray-400">
-                                {ev.previousDeadline ? `Prev due: ${ev.previousDeadline.slice(0, 10)} · ` : ""}
-                                {new Date(ev.createdAt).toLocaleString("en-IN", { dateStyle: "short", timeStyle: "short" })}
-                              </div>
-                            </div>
-                          ))}
-                        </div>
                       </div>
-                    )}
-                </>
-              )}
+
+                      <div className="flex flex-wrap gap-2">
+                        {!isPrimaryApproved && !isPrimaryRejected && (
+                          <button
+                            type="button"
+                            disabled={drawerOfficerBusy}
+                            onClick={() => handleDrawerOfficerAction("APPROVE")}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-60"
+                          >
+                            {drawerOfficerBusy && drawerOfficerActionMode === "NONE" ? (
+                              <>
+                                <VoiceLoader size="xs" inline barClassName="bg-white" />
+                                <span>Approving...</span>
+                              </>
+                            ) : (
+                              "Approve"
+                            )}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={drawerOfficerBusy}
+                          onClick={() => {
+                            setDrawerOfficerActionMode(
+                              drawerOfficerActionMode === "REJECT" ? "NONE" : "REJECT"
+                            );
+                            setDrawerOfficerReason("");
+                          }}
+                          className="px-3.5 py-1.5 rounded-xl bg-red-50 text-red-700 border border-red-200 text-xs font-semibold hover:bg-red-100 disabled:opacity-50"
+                        >
+                          Reject
+                        </button>
+                        <button
+                          type="button"
+                          disabled={drawerOfficerBusy}
+                          onClick={() => {
+                            setDrawerOfficerActionMode(
+                              drawerOfficerActionMode === "REQUEST_INFO"
+                                ? "NONE"
+                                : "REQUEST_INFO"
+                            );
+                            setDrawerOfficerReason("");
+                          }}
+                          className="px-3.5 py-1.5 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 text-xs font-semibold hover:bg-amber-100 disabled:opacity-50"
+                        >
+                          Request More Info
+                        </button>
+                      </div>
+
+                      {drawerOfficerActionMode !== "NONE" && (
+                        <div className="flex flex-col sm:flex-row gap-2 pt-1">
+                          <input
+                            type="text"
+                            value={drawerOfficerReason}
+                            disabled={drawerOfficerBusy}
+                            onChange={(e) => setDrawerOfficerReason(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (
+                                e.key === "Enter" &&
+                                !drawerOfficerBusy &&
+                                drawerOfficerReason.trim().length >= 3
+                              ) {
+                                e.preventDefault();
+                                handleDrawerOfficerAction(
+                                  drawerOfficerActionMode,
+                                  drawerOfficerReason
+                                );
+                              }
+                            }}
+                            placeholder={
+                              drawerOfficerActionMode === "REJECT"
+                                ? "Reason for rejection (min 3 chars)..."
+                                : "What additional info is needed from citizen?"
+                            }
+                            className="flex-1 px-3 py-2 bg-white border border-gray-200 rounded-xl text-xs disabled:bg-gray-50 disabled:text-gray-400"
+                          />
+                          <button
+                            type="button"
+                            disabled={drawerOfficerBusy || drawerOfficerReason.trim().length < 3}
+                            onClick={() =>
+                              handleDrawerOfficerAction(
+                                drawerOfficerActionMode,
+                                drawerOfficerReason
+                              )
+                            }
+                            className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-gray-900 text-white text-xs font-semibold hover:bg-gray-800 disabled:opacity-60 min-w-[132px]"
+                          >
+                            {drawerOfficerBusy ? (
+                              <>
+                                <VoiceLoader size="xs" inline barClassName="bg-white" />
+                                <span>
+                                  {drawerOfficerActionMode === "REJECT"
+                                    ? "Rejecting..."
+                                    : "Sending request..."}
+                                </span>
+                              </>
+                            ) : drawerOfficerActionMode === "REJECT" ? (
+                              "Confirm Reject"
+                            ) : (
+                              "Send Request"
+                            )}
+                          </button>
+                        </div>
+                      )}
+
+                      {updateFeedback && (
+                        <div
+                          className={`p-2.5 rounded-xl text-xs font-medium border ${
+                            updateFeedback.type === "success"
+                              ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                              : "bg-red-50 border-red-200 text-red-700"
+                          }`}
+                        >
+                          {updateFeedback.message}
+                        </div>
+                      )}
+                    </div>
+
+                    {isPrimaryApproved ? (
+                      <>
+                        <ReportAssignmentSection
+                          reportId={primaryReport.id}
+                          currentDepartmentId={primaryReport.departmentId}
+                          currentOfficerId={primaryReport.assignedOfficerId}
+                          currentDeadline={
+                            primaryReport.assignmentDeadline || primaryReport.slaDueAt
+                          }
+                          onAssigned={() => {
+                            void loadDashboardData({ silent: true });
+                          }}
+                        />
+                        <WorkOrdersSection
+                          reportId={primaryReport.id}
+                          onChanged={() => {
+                            void loadDashboardData({ silent: true });
+                          }}
+                        />
+                      </>
+                    ) : !isPrimaryRejected ? (
+                      <div className="rounded-2xl border border-dashed border-gray-200 bg-gray-50/70 px-4 py-3 text-[11px] text-gray-500">
+                        Approve this report above to unlock Department/Branch and Officer Assignment.
+                      </div>
+                    ) : null}
+
+                    <RepairVerificationSection
+                      reportId={primaryReport.id}
+                      currentUserId={adminUser?.id}
+                      onReviewed={() => {
+                        void loadDashboardData({ silent: true });
+                      }}
+                    />
+                    {primaryReport.escalationEvents &&
+                      primaryReport.escalationEvents.length > 0 && (
+                        <div className="rounded-2xl border border-[#F28A35]/30 bg-[#F28A35]/5 p-4 space-y-2 text-xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold uppercase tracking-wider text-[#9A4E10]">
+                              Escalation Timeline (Level {primaryReport.escalationLevel ?? 1})
+                            </span>
+                            {primaryReport.humanInterventionRequired && (
+                              <span className="px-2 py-0.5 rounded-full bg-red-600 text-white text-[10px] font-bold">
+                                Human Intervention Required
+                              </span>
+                            )}
+                          </div>
+                          <div className="space-y-1.5">
+                            {primaryReport.escalationEvents.map((ev) => (
+                              <div key={ev.id} className="bg-white/90 rounded-lg border border-gray-200 px-2.5 py-1.5">
+                                <div className="font-semibold text-[#102B4E]">
+                                  L{ev.fromLevel} → L{ev.toLevel} ({ev.triggerType})
+                                </div>
+                                <div className="text-gray-600">{ev.reason}</div>
+                                <div className="text-[10px] text-gray-400">
+                                  {ev.previousDeadline ? `Prev due: ${ev.previousDeadline.slice(0, 10)} · ` : ""}
+                                  {new Date(ev.createdAt).toLocaleString("en-IN", { dateStyle: "short", timeStyle: "short" })}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                  </>
+                );
+              })()}
             </div>
 
             {/* Sticky Status Update Control Footer */}

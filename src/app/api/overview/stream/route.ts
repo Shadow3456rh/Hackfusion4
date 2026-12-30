@@ -10,38 +10,50 @@ import {
 export const dynamic = "force-dynamic";
 
 async function computeOverviewSnapshot(includeSlaConsole: boolean) {
-  const [totalReports, openReports, resolvedReports, rejectedReports, pendingReview, workOrdersOpen, latestReport] =
-    await Promise.all([
-      prisma.report.count(),
-      prisma.report.count({
-        where: {
-          status: { notIn: ["RESOLVED", "CLOSED", "REJECTED"] },
-          rejectedAt: null,
-        },
-      }),
-      prisma.report.count({
-        where: { status: { in: ["RESOLVED", "CLOSED"] }, rejectedAt: null },
-      }),
-      prisma.report.count({
-        where: {
-          OR: [
-            { rejectedAt: { not: null } },
-            { policyReason: "OFFICER_REJECTED" },
-            { status: "REJECTED" },
-          ],
-        },
-      }),
-      prisma.report.count({
-        where: { needsManualReview: true, rejectedAt: null },
-      }),
-      prisma.workOrder.count({
-        where: { status: { notIn: ["COMPLETED"] } },
-      }),
-      prisma.report.findFirst({
-        orderBy: { updatedAt: "desc" },
-        select: { updatedAt: true },
-      }),
-    ]);
+  const [
+    totalReports,
+    openReports,
+    resolvedReports,
+    rejectedReports,
+    pendingReview,
+    workOrdersOpen,
+    latestReport,
+    latestWorkOrder,
+  ] = await Promise.all([
+    prisma.report.count(),
+    prisma.report.count({
+      where: {
+        status: { notIn: ["RESOLVED", "CLOSED", "REJECTED"] },
+        rejectedAt: null,
+      },
+    }),
+    prisma.report.count({
+      where: { status: { in: ["RESOLVED", "CLOSED"] }, rejectedAt: null },
+    }),
+    prisma.report.count({
+      where: {
+        OR: [
+          { rejectedAt: { not: null } },
+          { policyReason: "OFFICER_REJECTED" },
+          { status: "REJECTED" },
+        ],
+      },
+    }),
+    prisma.report.count({
+      where: { needsManualReview: true, rejectedAt: null },
+    }),
+    prisma.workOrder.count({
+      where: { status: { notIn: ["COMPLETED"] } },
+    }),
+    prisma.report.findFirst({
+      orderBy: { updatedAt: "desc" },
+      select: { updatedAt: true },
+    }),
+    prisma.workOrder.findFirst({
+      orderBy: { updatedAt: "desc" },
+      select: { updatedAt: true },
+    }),
+  ]);
 
   const base = {
     totalReports,
@@ -51,6 +63,7 @@ async function computeOverviewSnapshot(includeSlaConsole: boolean) {
     pendingReview,
     workOrdersOpen,
     lastUpdatedAt: latestReport?.updatedAt?.toISOString() ?? null,
+    lastWorkOrderUpdatedAt: latestWorkOrder?.updatedAt?.toISOString() ?? null,
     latestEventId: getLatestOverviewEventId(),
   };
 
