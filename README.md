@@ -8,6 +8,20 @@
 
 ---
 
+## Live Production Demo & Credentials
+
+- **Live Production URL:** https://civitaslens.netlify.app/ (Login: https://civitaslens.netlify.app/login)
+- **Citizen Telegram Bot:** `@civitaslens_bot`
+
+| Role | Email | Password | Portal |
+|---|---|---|---|
+| **Citizen** | `demo.citizen@civitaslens.local` | `DemoCitizen2026` | `/report`, `/my-reports` |
+| **Field Officer** | `demo.officer@civitaslens.local` | `2KgQVbbJKH6fG2IX!` | `/officer` |
+| **Operational Admin** | `demo.opsadmin@civitaslens.local` | `zAIYB8wBvciGSRgw!` | `/dashboard` |
+| **Super Admin** | `demo.admin@civitaslens.local` | `DemoAdmin2026` | `/dashboard` |
+
+---
+
 ## Table of Contents
 
 1. [Problem Statement](#problem-statement)
