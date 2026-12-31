@@ -1,126 +1,124 @@
-# Environment Configuration Guide — Civitas Lens (Team Nightreign)
+# Environment Configuration
 
-Copy [`../01_Source_Code/Other_Files/.env.example`](../01_Source_Code/Other_Files/.env.example) to `.env` and replace placeholder values with your own credentials.
+Copy [`../01_Source_Code/Other_Files/.env.example`](../01_Source_Code/Other_Files/.env.example) to `.env` in the project root and fill in your values.
+Keep real passwords, tokens, and API keys only in your local `.env` — never commit them to Git.
 
-> **Security Rule:** Never commit `.env`, `.env.local`, or real secrets to Git. Server-only secrets must **never** use the `NEXT_PUBLIC_` prefix.
+## 1. Database
 
----
+| Variable | Value / Key Format | Explanation |
+|---|---|---|
+| `DATABASE_URL` | `postgresql://postgres.YOUR_PROJECT_REF:YOUR_PASSWORD@aws-0-ap-south-1.pooler.supabase.com:6543/postgres?pgbouncer=true` | Main database URL used while running (pooler, port `6543`) |
+| `DIRECT_URL` | `postgresql://postgres.YOUR_PROJECT_REF:YOUR_PASSWORD@aws-0-ap-south-1.pooler.supabase.com:5432/postgres` | Direct database URL for migrations and seeds (port `5432`) |
 
-## 1. Database (Supabase PostgreSQL + pgvector)
+## 2. Login & Demo Accounts
 
-| Variable | Required | Scope | Description |
-|---|---|---|---|
-| `DATABASE_URL` | Yes | Server | Transaction-mode connection pooler URL (Supabase port `6543`, `?pgbouncer=true`). |
-| `DIRECT_URL` | Yes | Server | Direct PostgreSQL connection URL (port `5432`) used by Prisma migrations & scripts. |
+| Variable | Value / Key Format | Explanation |
+|---|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL` | `https://YOUR_PROJECT_REF.supabase.co` | Supabase project URL for logins |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | `eyJ...` | Public Supabase key used by the browser |
+| `SUPABASE_SERVICE_ROLE_KEY` | `eyJ...` | Secret server key for managing users |
+| `ENABLE_PHONE_ONBOARDING` | `true` | Turn phone verification step on/off |
+| `PHONE_VERIFICATION_MODE` | `mock` / `supabase` | Demo OTP (`mock`) or real SMS (`supabase`) |
+| `PHONE_MOCK_OTP` | `123456` | Test 6-digit OTP in `mock` mode |
+| `DEMO_CITIZEN_EMAIL` | `your-demo-citizen@example.com` | Demo Citizen login email |
+| `DEMO_CITIZEN_PASSWORD` | `replace-with-demo-citizen-password` | Demo Citizen login password |
+| `DEMO_OFFICER_EMAIL` | `your-demo-officer@example.com` | Demo Field Officer login email |
+| `DEMO_OFFICER_PASSWORD` | `replace-with-demo-officer-password` | Demo Field Officer login password |
+| `DEMO_OPS_ADMIN_EMAIL` | `your-demo-ops-admin@example.com` | Demo Operational Admin login email |
+| `DEMO_OPS_ADMIN_PASSWORD` | `replace-with-demo-ops-admin-password` | Demo Operational Admin login password |
+| `DEMO_ADMIN_EMAIL` | `your-demo-admin@example.com` | Demo Super Admin login email |
+| `DEMO_ADMIN_PASSWORD` | `replace-with-demo-admin-password` | Demo Super Admin login password |
+| `NEXT_PUBLIC_SHOW_DEMO_HINT` | `true` | Show demo account hint on `/login` |
 
----
+## 3. Photo Uploads (Supabase S3)
 
-## 2. Supabase Authentication & Demo Accounts
+| Variable | Value / Key Format | Explanation |
+|---|---|---|
+| `SUPABASE_S3_ACCESS_KEY_ID` | `your-supabase-s3-access-key-id` | Access key for uploading evidence photos |
+| `SUPABASE_S3_SECRET_ACCESS_KEY` | `your-supabase-s3-secret-access-key` | Secret key for S3 uploads |
+| `SUPABASE_S3_BUCKET` | `grievance-uploads` | Bucket name for uploaded photos |
+| `SUPABASE_S3_REGION` | `ap-south-1` | Supabase storage region |
+| `SUPABASE_S3_ENDPOINT` | `https://YOUR_PROJECT_REF.storage.supabase.co/storage/v1/s3` | S3 upload endpoint URL |
+| `SUPABASE_S3_PUBLIC_BASE_URL` | `https://YOUR_PROJECT_REF.supabase.co` | Optional custom base URL for photo links |
+| `SUPABASE_S3_REQUIRED` | `false` | Fail uploads if S3 is missing instead of saving locally |
 
-| Variable | Required | Scope | Description |
-|---|---|---|---|
-| `NEXT_PUBLIC_SUPABASE_URL` | Yes | Client + Server | Supabase project URL (`https://<project-ref>.supabase.co`). |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Yes | Client + Server | Supabase publishable/anon API key. |
-| `SUPABASE_SERVICE_ROLE_KEY` | Yes | **Server-only** | Privileged key for admin auth ops & seeding (`auth:seed`). Never expose publicly. |
-| `ENABLE_PHONE_ONBOARDING` | No | Server | Enable/disable skippable phone verification onboarding (`true` / `false`). |
-| `PHONE_VERIFICATION_MODE` | No | Server | `mock` (default) or `supabase` (Twilio Verify). |
-| `PHONE_MOCK_OTP` | No | Server | OTP accepted when `PHONE_VERIFICATION_MODE=mock` (default `123456`). |
-| `DEMO_CITIZEN_EMAIL` / `DEMO_CITIZEN_PASSWORD` | No | Server (Seed) | Credentials used by `npm run auth:seed` for the demo citizen account. |
-| `DEMO_ADMIN_EMAIL` / `DEMO_ADMIN_PASSWORD` | No | Server (Seed) | Credentials used by `npm run auth:seed` for the demo admin/superadmin account. |
-| `DEMO_OFFICER_EMAIL` / `DEMO_OFFICER_PASSWORD` | No | Server (Seed) | Optional demo field officer account credentials. |
-| `NEXT_PUBLIC_SHOW_DEMO_HINT` | No | Client | Shows collapsible demo account hint on `/login` (`true` / `false`). |
+## 4. AI & Voice
 
----
+| Variable | Value / Key Format | Explanation |
+|---|---|---|
+| `LLM_PROVIDER` | `gemini` / `ollama` | Main AI provider |
+| `LLM_FALLBACK_PROVIDER` | `gemini` / `ollama` | Backup AI provider |
+| `GEMINI_API_KEY` | `AIza...` | Google Gemini key for summaries, vision, and matching |
+| `GEMINI_MODEL` | `gemini-2.0-flash` | Gemini model name |
+| `EMBEDDING_MODEL` | `gemini-embedding-001` | Text embedding model for similar reports |
+| `EMBEDDING_DIM` | `768` | Embedding vector size |
+| `GROQ_API_KEY` | `gsk_...` | Groq key for voice-to-text (Hindi, Marathi, English) |
+| `GROQ_STT_MODEL` | `whisper-large-v3-turbo` | Groq Whisper model name |
+| `OLLAMA_BASE_URL` | `http://localhost:11434` | Local Ollama server URL |
+| `OLLAMA_MODEL` | `llama3.1` | Local Ollama model name |
 
-## 3. Supabase S3 Storage (Evidence Photo Uploads)
+## 5. Maps, Traffic & Grouping
 
-| Variable | Required | Scope | Description |
-|---|---|---|---|
-| `SUPABASE_S3_ACCESS_KEY_ID` | No* | **Server-only** | Supabase Storage S3 Access Key ID (*required in production if `SUPABASE_S3_REQUIRED=true`). |
-| `SUPABASE_S3_SECRET_ACCESS_KEY` | No* | **Server-only** | Supabase Storage S3 Secret Key. |
-| `SUPABASE_S3_BUCKET` | No | Server | Target public bucket name (default `grievance-uploads`). |
-| `SUPABASE_S3_REGION` | No | Server | Storage region (e.g., `ap-south-1`). |
-| `SUPABASE_S3_ENDPOINT` | No | Server | S3 endpoint (`https://<project-ref>.storage.supabase.co/storage/v1/s3`). |
-| `SUPABASE_S3_PUBLIC_BASE_URL` | No | Server | Optional override for public uploaded image URL base. |
-| `SUPABASE_S3_REQUIRED` | No | Server | If `true`, uploads fail fast instead of falling back to local `public/uploads`. |
+| Variable | Value / Key Format | Explanation |
+|---|---|---|
+| `TOMTOM_API_KEY` | `your-tomtom-server-api-key` | Server key for live traffic and incidents |
+| `NEXT_PUBLIC_TOMTOM_API_KEY` | `your-tomtom-domain-restricted-key` | Browser key for live traffic map lines |
+| `NEXT_PUBLIC_WARD_BOUNDARIES_URL` | `/data/ward-boundaries.geojson` | Optional ward boundary GeoJSON URL |
+| `NOMINATIM_USER_AGENT` | `civitas-lens/1.0` | App label for OpenStreetMap address lookup |
+| `CITY_CODE` | `CIV` | Short city prefix used in tracking IDs |
+| `GEOCODE_DEFAULT_LAT` | `20.5937` | Default server geocoding latitude |
+| `GEOCODE_DEFAULT_LNG` | `78.9629` | Default server geocoding longitude |
+| `GEOCODE_SEARCH_SUFFIX` | `India` | Suffix added to keep address search local |
+| `NEXT_PUBLIC_DEFAULT_LAT` | `20.5937` | Starting map latitude |
+| `NEXT_PUBLIC_DEFAULT_LNG` | `78.9629` | Starting map longitude |
+| `DATA_DIR` | `docs/hackfusion/data` | Optional folder for CSV seed files |
+| `CATEGORY_MASTER_CSV` | `grievance_category_master-BBrN-qEO.csv` | Optional category CSV filename |
+| `DEPARTMENT_DIRECTORY_CSV` | `department_directory-CyhHxWN9.csv` | Optional department CSV filename |
+| `GRIEVANCE_HISTORY_CSV` | `mock_grievance_history-DQoWAPK0.csv` | Optional history CSV filename |
+| `POLICY_CONFIDENCE_THRESHOLD` | `0.85` | Minimum AI confidence to auto-route |
+| `SLA_HIGH_RISK_THRESHOLD` | `0.70` | Score above which a case is flagged high SLA risk |
+| `CLUSTER_RADIUS_METERS` | `150` | Max distance (m) to group nearby reports |
+| `CLUSTER_TIME_WINDOW_DAYS` | `14` | Max days apart to group reports |
+| `CLUSTER_SEMANTIC_THRESHOLD` | `0.87` | Minimum text similarity to group reports |
 
----
+## 6. Activity Tracking (Langfuse)
 
-## 4. AI / LLM & Speech-to-Text Providers
+| Variable | Value / Key Format | Explanation |
+|---|---|---|
+| `LANGFUSE_PUBLIC_KEY` | `pk-lf-...` | Langfuse public key for AI logs |
+| `LANGFUSE_SECRET_KEY` | `sk-lf-...` | Langfuse secret key |
+| `LANGFUSE_BASE_URL` | `https://us.cloud.langfuse.com` | Langfuse server URL |
+| `LANGFUSE_HOST` | `https://cloud.langfuse.com` | Optional alias for `LANGFUSE_BASE_URL` |
+| `LANGFUSE_PROJECT_ID` | `cm...` | Optional Langfuse project ID |
+| `LANGFUSE_PUBLIC_TRACES` | `false` | Make AI trace links public if `true` |
 
-| Variable | Required | Scope | Description |
-|---|---|---|---|
-| `LLM_PROVIDER` | No | Server | Primary provider: `gemini` (default) or `ollama`. |
-| `LLM_FALLBACK_PROVIDER` | No | Server | Optional fallback provider (`gemini` or `ollama`). |
-| `GEMINI_API_KEY` | Yes (for AI) | **Server-only** | Google AI Studio API key for extraction, briefs, and embeddings. |
-| `GEMINI_MODEL` | No | Server | Gemini model name (e.g., `gemini-2.0-flash`). |
-| `EMBEDDING_MODEL` | No | Server | Embedding model (default `gemini-embedding-001`). |
-| `EMBEDDING_DIM` | No | Server | Vector dimension (default `768`). |
-| `GROQ_API_KEY` | No | **Server-only** | Enables Groq Whisper multilingual voice transcription (STT). |
-| `GROQ_STT_MODEL` | No | Server | STT model (default `whisper-large-v3-turbo`). |
-| `OLLAMA_BASE_URL` | No | Server | Local Ollama endpoint (default `http://localhost:11434`). |
-| `OLLAMA_MODEL` | No | Server | Local Ollama model (default `llama3.1`). |
+## 7. Email & Telegram Bot
 
----
+| Variable | Value / Key Format | Explanation |
+|---|---|---|
+| `SMTP_HOST` | `smtp.gmail.com` | Mail server address |
+| `SMTP_PORT` | `465` | Mail server port |
+| `SMTP_SECURE` | `true` | Use SSL/TLS encryption |
+| `SMTP_USER` | `your-gmail-address@gmail.com` | Sender email address |
+| `SMTP_PASS` | `your-16-char-app-password` | 16-character Gmail App Password |
+| `SMTP_FROM` | `Civitas Lens <your-gmail-address@gmail.com>` | Sender name and address shown in emails |
+| `NEXT_PUBLIC_APP_URL` | `http://localhost:3000` | App base URL for email links and Telegram webhook |
+| `TELEGRAM_BOT_ENABLED` | `true` / `false` | Turn `@civitaslens_bot` on/off |
+| `TELEGRAM_BOT_TOKEN` | `123456789:ABCdef...` | Secret bot token from `@BotFather` |
+| `TELEGRAM_WEBHOOK_SECRET` | `replace-with-random-webhook-secret` | Secret verifying incoming Telegram webhooks |
 
-## 5. Maps, Geocoding, Region & Policy Thresholds
+## 8. Rust Helper & ML Flags
 
-| Variable | Required | Scope | Description |
-|---|---|---|---|
-| `TOMTOM_API_KEY` | No | **Server-only** | Used by `/api/traffic/incidents` and `/api/traffic/flow` proxy routes. |
-| `NEXT_PUBLIC_TOMTOM_API_KEY` | No | Client | Domain-restricted browser key for TomTom live traffic flow raster tiles. |
-| `NEXT_PUBLIC_WARD_BOUNDARIES_URL` | No | Client | Optional custom GeoJSON URL for ward boundaries. |
-| `NOMINATIM_USER_AGENT` | No | Server | User-Agent header for OpenStreetMap Nominatim reverse geocoding. |
-| `CITY_CODE` | No | Server | Tracking ID city code prefix (e.g., `CIV`, `NGP`). |
-| `GEOCODE_DEFAULT_LAT` / `GEOCODE_DEFAULT_LNG` | No | Server | Default center coordinates for geocoding fallback. |
-| `GEOCODE_SEARCH_SUFFIX` | No | Server | Region suffix appended to geocoding queries (e.g., `India`). |
-| `NEXT_PUBLIC_DEFAULT_LAT` / `NEXT_PUBLIC_DEFAULT_LNG` | No | Client | Initial map center coordinates. |
-| `DATA_DIR` / `*_CSV` | No | Server | Optional overrides for CSV dataset paths. |
-| `POLICY_CONFIDENCE_THRESHOLD` | No | Server | Minimum confidence for auto-routing (default `0.85`). |
-| `SLA_HIGH_RISK_THRESHOLD` | No | Server | Score threshold for high SLA breach risk (default `0.70`). |
-| `CLUSTER_RADIUS_METERS` | No | Server | Geo-clustering radius in meters (default `150`). |
-| `CLUSTER_TIME_WINDOW_DAYS` | No | Server | Temporal window for clustering (default `14`). |
-| `CLUSTER_SEMANTIC_THRESHOLD` | No | Server | Cosine similarity threshold for clustering (default `0.87`). |
-
----
-
-## 6. Observability (Langfuse v4 OpenTelemetry)
-
-| Variable | Required | Scope | Description |
-|---|---|---|---|
-| `LANGFUSE_PUBLIC_KEY` | No | Server | Langfuse project public key (`pk-lf-...`). |
-| `LANGFUSE_SECRET_KEY` | No | **Server-only** | Langfuse project secret key (`sk-lf-...`). |
-| `LANGFUSE_BASE_URL` / `LANGFUSE_HOST` | No | Server | Langfuse endpoint (default `https://us.cloud.langfuse.com`). |
-| `LANGFUSE_PROJECT_ID` | No | Server | Optional Langfuse project identifier. |
-| `LANGFUSE_PUBLIC_TRACES` | No | Server | Mark traces public (`true` / `false`). |
-
----
-
-## 7. Email Notifications (SMTP) & Citizen Telegram Bot
-
-| Variable | Required | Scope | Description |
-|---|---|---|---|
-| `SMTP_HOST` / `SMTP_PORT` / `SMTP_SECURE` | No | Server | SMTP server settings (e.g., `smtp.gmail.com`, `465`, `true`). |
-| `SMTP_USER` / `SMTP_PASS` | No | **Server-only** | SMTP account and 16-char Gmail App Password. |
-| `SMTP_FROM` | No | Server | Sender display name and email address. |
-| `NEXT_PUBLIC_APP_URL` | No | Client + Server | Base URL for tracking links inside notification emails. |
-| `TELEGRAM_BOT_TOKEN` | No | **Server-only** | Bot token from `@BotFather` for the optional `@civitaslens_bot` citizen addon. |
-| `TELEGRAM_WEBHOOK_SECRET` | No | **Server-only** | Optional secret token validating incoming Telegram webhook requests. |
-
----
-
-## 8. Rust Core Microservice & ML Feature Flags
-
-| Variable | Required | Scope | Description |
-|---|---|---|---|
-| `RUST_CORE_ENABLED` | No | Server | Enables calls to `civitas-rust-core` (`true` / `false`). |
-| `RUST_CORE_URL` | No | Server | Internal URL (Docker: `http://rust-core:4100`). |
-| `RUST_CORE_TIMEOUT_MS` | No | Server | HTTP timeout in ms (default `3000`). |
-| `RUST_INTERNAL_SECRET` | Yes (if enabled) | **Server-only** | Shared internal auth secret between Next.js and `rust-core`. |
-| `RUST_MEDIA_REQUIRED` | No | Server | Fail closed if the Rust EXIF-free image sanitizer is unreachable (`true` / `false`). |
-| `ML_DETERMINISTIC_STATUS_ENABLED` | No | Server | Deterministic status rule helper flag. |
-| `ML_DETERMINISTIC_CLUSTER_SUMMARY_ENABLED` | No | Server | Deterministic cluster summary helper flag. |
-| `ML_FOLLOWUP_FSM_ENABLED` | No | Server | Finite-state follow-up prompt helper flag. |
-| `ML_MEDIA_QUALITY_PRECHECK_ENABLED` | No | Server | Lightweight image quality precheck flag. |
-| `ML_CATEGORY_MODE` | No | Server | `off` \| `shadow` \| `hybrid` (keep `shadow` until real labeled data exists). |
-| `ML_SLA_MODE` | No | Server | `off` \| `shadow` \| `active`. |
+| Variable | Value / Key Format | Explanation |
+|---|---|---|
+| `RUST_CORE_ENABLED` | `false` | Turn fast Rust helper service on/off |
+| `RUST_CORE_URL` | `http://rust-core:4100` | Internal Docker URL for Rust helper |
+| `RUST_CORE_TIMEOUT_MS` | `3000` | Timeout (ms) before falling back |
+| `RUST_INTERNAL_SECRET` | `replace-with-random-internal-secret` | Shared secret between Next.js and Rust helper |
+| `RUST_MEDIA_REQUIRED` | `false` | Reject uploads if Rust sanitizer is down |
+| `ML_DETERMINISTIC_STATUS_ENABLED` | `false` | Use rule-based status checks |
+| `ML_DETERMINISTIC_CLUSTER_SUMMARY_ENABLED` | `false` | Use rule-based cluster summaries |
+| `ML_FOLLOWUP_FSM_ENABLED` | `false` | Use structured follow-up question logic |
+| `ML_MEDIA_QUALITY_PRECHECK_ENABLED` | `false` | Catch blurry or blank photos early |
+| `ML_CATEGORY_MODE` | `off` / `shadow` / `hybrid` | Lightweight category ML mode |
+| `ML_SLA_MODE` | `off` / `shadow` / `active` | Lightweight SLA-risk ML mode |
