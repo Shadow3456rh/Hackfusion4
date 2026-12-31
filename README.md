@@ -193,7 +193,7 @@ NIGHTREIGN/
 ├── 03_Demo/
 │   └── Screenshots/            # 10 live product UI screenshots (public, citizen, officer, admin & superadmin views)
 ├── 04_Test_Cases/
-│   ├── Test_Cases.pdf          # Catalog of all 30 automated test suites & manual QA checks
+│   ├── Test_Cases.xlsx         # Excel test execution report (Ext 01–07 + core/QA tests & actual outcomes)
 │   └── Sample_Test_Data/       # Baseline CSVs & sample V2 policy bundle
 ├── 05_Presentation/
 │   └── Project_Presentation.pptx # 12-slide widescreen deck with real data & product screenshots
@@ -355,7 +355,7 @@ NODE_OPTIONS="--conditions=react-server" npx tsx tests/telegram-bot.test.ts
 | `POST /v1/workflow/dag-evaluate` | 100 | 10 | **3,042.2 RPS** | 3.21 ms | 5.51 ms | 0 |
 | `POST /api/policies/publish` (401 guard) | 40 | 10 | **236.7 RPS** | 40.06 ms | 53.38 ms | 0 |
 
-See [`04_Test_Cases/Test_Cases.pdf`](04_Test_Cases/Test_Cases.pdf) for the complete catalog and [`02_Documentation/supporting_docs/IMPLEMENTATION_STATUS.md`](02_Documentation/supporting_docs/IMPLEMENTATION_STATUS.md) for phase-by-phase verification results.
+See [`04_Test_Cases/Test_Cases.xlsx`](04_Test_Cases/Test_Cases.xlsx) for the complete test case execution sheet (Extensions 01–07 automated results + core & manual QA tests) and [`02_Documentation/supporting_docs/IMPLEMENTATION_STATUS.md`](02_Documentation/supporting_docs/IMPLEMENTATION_STATUS.md) for phase-by-phase verification results.
 
 ---
 
@@ -381,6 +381,6 @@ See [`04_Test_Cases/Test_Cases.pdf`](04_Test_Cases/Test_Cases.pdf) for the compl
   - High-Level Design (HLD): [`02_Documentation/diagrams/NIGHTREIGN_High_Level_Design.png`](02_Documentation/diagrams/NIGHTREIGN_High_Level_Design.png)
   - Low-Level Design (LLD): [`02_Documentation/diagrams/NIGHTREIGN_Low_Level_Design.png`](02_Documentation/diagrams/NIGHTREIGN_Low_Level_Design.png)
 - **Demo Screenshots:** [`03_Demo/Screenshots/`](03_Demo/Screenshots/)
-- **Test Cases Report:** [`04_Test_Cases/Test_Cases.pdf`](04_Test_Cases/Test_Cases.pdf)
+- **Test Cases Sheet (Excel):** [`04_Test_Cases/Test_Cases.xlsx`](04_Test_Cases/Test_Cases.xlsx)
 - **Presentation Deck:** [`05_Presentation/Project_Presentation.pptx`](05_Presentation/Project_Presentation.pptx)
 - **Setup & Env Guides:** [`06_Setup_Instructions/`](06_Setup_Instructions/)

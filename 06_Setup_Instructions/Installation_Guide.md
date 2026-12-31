@@ -121,4 +121,4 @@ npx tsx tests/policy-csv-bundle.test.ts
 NODE_OPTIONS="--conditions=react-server" npx tsx tests/telegram-bot.test.ts
 ```
 
-See [`../04_Test_Cases/Test_Cases.pdf`](../04_Test_Cases/Test_Cases.pdf) for the full list of 30 automated test suites.
+See [`../04_Test_Cases/Test_Cases.xlsx`](../04_Test_Cases/Test_Cases.xlsx) for the test case execution sheet covering Extensions 01–07 and remaining core/QA suites.
