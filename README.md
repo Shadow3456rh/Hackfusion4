@@ -202,7 +202,7 @@ NIGHTREIGN/
 │   ├── Test_Cases.xlsx         # Excel test execution report (Ext 01–07 + core/QA tests & actual outcomes)
 │   └── Sample_Test_Data/       # Baseline CSVs & sample V2 policy bundle
 ├── 05_Presentation/
-│   └── Project_Presentation.pptx # 12-slide widescreen deck with real data & product screenshots
+│   └── Project_Presentation.pptx # 8-slide widescreen deck with live screenshots & plain-English story
 ├── 06_Setup_Instructions/
 │   ├── Installation_Guide.md   # Detailed Docker & local setup instructions
 │   ├── Requirements.txt        # System runtimes, Python ML packages & key dependencies
