@@ -24,7 +24,6 @@ Add these variables to a `.env` file in the project root.
 |---|---|---|
 | `GEMINI_API_KEY` | `AQ.Ab8RN6JD0E-b17iQlCrsvIDD9V20yS2FpvKKtKvGuvM0wc7IXA` | Google Gemini API key for AI analysis |
 | `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini model used for text and vision tasks |
-| `GROQ_API_KEY` | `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` | Groq API key for voice-to-text transcription |
 | `OLLAMA_BASE_URL` | `http://localhost:11434` | Local Ollama server address (optional fallback) |
 | `OLLAMA_MODEL` | `llama3.1` | Local Ollama model name |
 
@@ -34,16 +33,6 @@ Add these variables to a `.env` file in the project root.
 |---|---|---|
 | `NOMINATIM_USER_AGENT` | `civitas-lens/1.0` | App identifier for OpenStreetMap address lookup |
 | `CITY_CODE` | `NGP` | City prefix used in complaint tracking IDs |
-
-## Supabase & S3 Storage
-
-| Variable | Value | Description |
-|---|---|---|
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | `sb_publishable_uUIgGmsTbyegrWV-6Cvu-A__zzcq9IR` | Public Supabase key used by the browser |
-| `SUPABASE_SERVICE_ROLE_KEY` | `sb_secret_38E5uib6Bu17BGNKWnj0Ow_aYKEyHPO` | Secret server key for admin user operations |
-| `NEXT_PUBLIC_SUPABASE_URL` | `https://wgpbwzsodpihjujrpztq.supabase.co` | Supabase project URL for auth and storage |
-| `SUPABASE_S3_ACCESS_KEY_ID` | `0c41e6e5b49210065023f4026572f136` | S3 access key for uploading evidence photos |
-| `SUPABASE_S3_SECRET_ACCESS_KEY` | `2b353e241ecf8bda15de2b2d2c44707debafc05d1677b6d3cc4609e91ee08e95` | S3 secret key for uploading evidence photos |
 
 ## Email & App URL
 
