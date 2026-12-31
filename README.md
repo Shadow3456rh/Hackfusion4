@@ -77,10 +77,11 @@ Municipal grievance systems across Indian Urban Local Bodies face four recurring
 - **Reverse Geocoding & Cluster Controls:** Nominatim reverse geocoding (`/api/geocode`), visual cluster rings/counts, and outlier unlinking (`/api/incidents/[id]/unlink`).
 
 ### 7. Citizen Telegram Bot (`@civitaslens_bot`)
-- **Zero Database Schema Changes:** Citizen-only addon reusing existing tables, workflows, and APIs (`/api/telegram/webhook`).
-- **Supabase GoTrue Auth:** In-chat Login and Sign Up using direct GoTrue REST calls.
-- **Guided Intake & Status UX:** Crisp icon navigation (`✓`, `✕`, `▸`), bold focused prompts, photo upload step, inline field review/editing, **`Keep Me Anonymous`** toggle, live tracking, and confirm-fixed/reopen actions.
-- **Dual Runners:** Long polling (`scripts/telegram-poll.ts`) for local development and webhooks (`scripts/telegram-set-webhook.ts`) for production.
+- **Zero Database Schema Changes:** Citizen-only intake channel that reuses the exact same PostgreSQL tables, 5-stage pipeline, policy engine, and REST APIs (`/api/telegram/webhook`).
+- **Strict Role Boundary:** Designed exclusively for citizens (`officer`, `admin`, and `super_admin` workflows stay on the web portals `/officer` and `/dashboard`).
+- **Supabase GoTrue Auth in Chat:** Direct GoTrue REST Login & Sign Up inside Telegram — no separate bot password store.
+- **Guided End-to-End Flow:** Crisp inline keyboard navigation (`✓`, `✕`, `▸`), multilingual voice/text reporting, evidence photo upload (passes through the same two-layer authenticity gate), inline field review/editing, **`Keep Me Anonymous`** toggle, live status tracking, and one-tap **Confirm Fixed / Dispute & Reopen** actions.
+- **Dual Runners:** Long polling (`scripts/telegram-poll.ts`) for local development and HTTPS webhook (`scripts/telegram-set-webhook.ts`) for production.
 
 ### 8. Dynamic Policy Engine (`V1–V4`) & Safe Rollback
 - **Official CSV Bundle Support (`/api/policies/import-csv`):** Imports departments, categories, taluka-level local rules, and dynamic schema fields (`policy_cases.csv` is strictly test-only and never imported).
@@ -191,7 +192,12 @@ NIGHTREIGN/
 │   │   └── NIGHTREIGN_Low_Level_Design.png
 │   └── supporting_docs/        # Extensions guide, status matrix, ML/Rust reports & auth notes
 ├── 03_Demo/
-│   └── Screenshots/            # 10 live product UI screenshots (public, citizen, officer, admin & superadmin views)
+│   └── Screenshots/            # 23 live product UI screenshots organized by flow & role
+│       ├── 01_Public_and_Landing/
+│       ├── 02_Report_Submission_Flow/
+│       ├── 03_Citizen_Portal/
+│       ├── 04_Officer_Portal/
+│       └── 05_Admin_and_Superadmin_Dashboard/
 ├── 04_Test_Cases/
 │   ├── Test_Cases.xlsx         # Excel test execution report (Ext 01–07 + core/QA tests & actual outcomes)
 │   └── Sample_Test_Data/       # Baseline CSVs & sample V2 policy bundle
@@ -311,8 +317,16 @@ Copy [`01_Source_Code/Other_Files/.env.example`](01_Source_Code/Other_Files/.env
 ## Optional Addons
 
 ### Citizen Telegram Bot (`@civitaslens_bot`)
+
+Civitas Lens includes an optional citizen-only Telegram bot ([`@civitaslens_bot`](https://t.me/civitaslens_bot)) for filing and tracking grievances directly from Telegram with zero extra database tables:
+
+- **Bot Handle:** `@civitaslens_bot` (citizen accounts only; staff use `/officer` and `/dashboard`)
+- **Capabilities:** In-chat Supabase GoTrue login/signup, multilingual complaint intake, photo upload with authenticity verification, inline brief review/edit, `Keep Me Anonymous` toggle, tracking ID lookup, and confirm-fixed / reopen flows
+- **Required Env Vars:** `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` (plus `TELEGRAM_BOT_ENABLED=true` when enabled)
+- **Webhook Endpoint:** `POST /api/telegram/webhook`
+
 ```bash
-# Long polling inside Docker dev container
+# Long polling inside Docker dev container (local testing)
 docker compose -f docker-compose.dev.yml exec -T -e NODE_OPTIONS="--conditions=react-server" civitas-lens npx tsx scripts/telegram-poll.ts
 
 # Webhook mode (production HTTPS URL)
@@ -380,7 +394,7 @@ See [`04_Test_Cases/Test_Cases.xlsx`](04_Test_Cases/Test_Cases.xlsx) for the com
   - Pipeline Flow: [`02_Documentation/diagrams/NIGHTREIGN_Pipeline_Flow.png`](02_Documentation/diagrams/NIGHTREIGN_Pipeline_Flow.png)
   - High-Level Design (HLD): [`02_Documentation/diagrams/NIGHTREIGN_High_Level_Design.png`](02_Documentation/diagrams/NIGHTREIGN_High_Level_Design.png)
   - Low-Level Design (LLD): [`02_Documentation/diagrams/NIGHTREIGN_Low_Level_Design.png`](02_Documentation/diagrams/NIGHTREIGN_Low_Level_Design.png)
-- **Demo Screenshots:** [`03_Demo/Screenshots/`](03_Demo/Screenshots/)
+- **Demo Screenshots (23 Live Captures):** [`03_Demo/Screenshots/`](03_Demo/Screenshots/) — landing & comparison, login, all 6 `/report` steps, citizen/officer/admin email & notification popups, officer portal, human review, supervisor SLA, incident map, reports registry, policy console, and admin accounts.
 - **Test Cases Sheet (Excel):** [`04_Test_Cases/Test_Cases.xlsx`](04_Test_Cases/Test_Cases.xlsx)
 - **Presentation Deck:** [`05_Presentation/Project_Presentation.pptx`](05_Presentation/Project_Presentation.pptx)
 - **Setup & Env Guides:** [`06_Setup_Instructions/`](06_Setup_Instructions/)
