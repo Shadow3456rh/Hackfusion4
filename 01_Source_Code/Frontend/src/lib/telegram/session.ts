@@ -1,6 +1,14 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import type { ExtractionResult } from "@/lib/ai/schemas";
+import {
+  claimTelegramUpdateInDb,
+  decryptSecretValue,
+  deleteTelegramState,
+  encryptSecretValue,
+  readTelegramStateResult,
+  writeTelegramState,
+} from "./store";
 
 export type TelegramFlowState =
   | "IDLE"
@@ -170,6 +178,111 @@ export function markUpdateProcessed(updateId: number): boolean {
   if (processedUpdates.size > MAX_PROCESSED_UPDATES) {
     const oldest = processedUpdates.values().next().value;
     if (oldest !== undefined) processedUpdates.delete(oldest);
+  }
+  return false;
+}
+
+interface SerializedTelegramAuthDraft {
+  fullName?: string;
+  email?: string;
+  passwordEnc?: string;
+}
+
+interface SerializedTelegramSession
+  extends Omit<TelegramSession, "authDraft" | "isSubmitting"> {
+  authDraft: SerializedTelegramAuthDraft;
+}
+
+/**
+ * Loads the chat's flow session from PostgreSQL so multi-step flows survive
+ * serverless cold starts and cross-instance routing.
+ */
+export async function hydrateTelegramSession(
+  chatId: number
+): Promise<TelegramSession> {
+  const res = await readTelegramStateResult<SerializedTelegramSession>(
+    `session:${chatId}`
+  );
+  if (res.status === "hit") {
+    const stored = res.value;
+    if (
+      stored &&
+      typeof stored.updatedAt === "number" &&
+      Date.now() - stored.updatedAt <= SESSION_TTL_MS
+    ) {
+      const authDraft: TelegramAuthDraft = {};
+      if (stored.authDraft?.fullName) authDraft.fullName = stored.authDraft.fullName;
+      if (stored.authDraft?.email) authDraft.email = stored.authDraft.email;
+      if (stored.authDraft?.passwordEnc) {
+        const decrypted = decryptSecretValue(stored.authDraft.passwordEnc);
+        if (decrypted) authDraft.password = decrypted;
+      }
+      const hydrated: TelegramSession = {
+        chatId,
+        state: stored.state || "IDLE",
+        draft: stored.draft || createEmptyDraft(),
+        authDraft,
+        feedbackTarget: stored.feedbackTarget,
+        isSubmitting: false,
+        updatedAt: stored.updatedAt,
+      };
+      sessions.set(chatId, hydrated);
+      return hydrated;
+    }
+    sessions.delete(chatId);
+  } else if (res.status === "miss") {
+    sessions.delete(chatId);
+  }
+  return getTelegramSession(chatId);
+}
+
+/**
+ * Persists the chat's flow session to PostgreSQL.
+ * Never stores plaintext passwords: encrypts authDraft.password with AES-256-GCM.
+ */
+export async function persistTelegramSession(chatId: number): Promise<void> {
+  const current = sessions.get(chatId);
+  if (!current) {
+    await deleteTelegramState(`session:${chatId}`);
+    return;
+  }
+
+  const serializedAuthDraft: SerializedTelegramAuthDraft = {};
+  if (current.authDraft?.fullName) {
+    serializedAuthDraft.fullName = current.authDraft.fullName;
+  }
+  if (current.authDraft?.email) {
+    serializedAuthDraft.email = current.authDraft.email;
+  }
+  if (current.authDraft?.password) {
+    const enc = encryptSecretValue(current.authDraft.password);
+    if (enc) serializedAuthDraft.passwordEnc = enc;
+  }
+
+  const payload: SerializedTelegramSession = {
+    chatId: current.chatId,
+    state: current.state,
+    draft: current.draft,
+    authDraft: serializedAuthDraft,
+    feedbackTarget: current.feedbackTarget,
+    updatedAt: current.updatedAt,
+  };
+
+  await writeTelegramState(`session:${chatId}`, payload, SESSION_TTL_MS);
+}
+
+/**
+ * Deduplicates update_id both in-memory and atomically in PostgreSQL across instances.
+ */
+export async function markUpdateProcessedPersistent(
+  updateId: number
+): Promise<boolean> {
+  if (markUpdateProcessed(updateId)) {
+    return true;
+  }
+  const claimed = await claimTelegramUpdateInDb(updateId);
+  if (claimed === false) {
+    return true;
   }
   return false;
 }

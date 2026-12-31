@@ -39,11 +39,11 @@ import {
   type TelegramUser,
 } from "./api";
 import {
-  getLoggedInCitizen,
+  clearTelegramAuth,
+  hydrateTelegramAuth,
   isValidEmail,
   loginTelegramCitizen,
-  logoutTelegramCitizen,
-  setLoggedInCitizen,
+  persistTelegramAuth,
   signupTelegramCitizen,
   TelegramAuthError,
   type TelegramCitizenIdentity,
@@ -83,7 +83,9 @@ import {
 } from "./menus";
 import {
   getTelegramSession,
-  markUpdateProcessed,
+  hydrateTelegramSession,
+  markUpdateProcessedPersistent,
+  persistTelegramSession,
   resetTelegramSession,
   updateTelegramSession,
   withChatLock,
@@ -936,7 +938,7 @@ async function handleAuthMessage(
       );
       try {
         const citizen = await loginTelegramCitizen(email, text);
-        setLoggedInCitizen(chatId, citizen);
+        await persistTelegramAuth(chatId, citizen);
         resetTelegramSession(chatId, "IDLE");
         await tgEditMessageText(
           chatId,
@@ -1059,7 +1061,7 @@ async function handleAuthMessage(
           telegramUserId: from.id,
           chatId,
         });
-        setLoggedInCitizen(chatId, citizen);
+        await persistTelegramAuth(chatId, citizen);
         resetTelegramSession(chatId, "IDLE");
         await tgEditMessageText(
           chatId,
@@ -1113,7 +1115,7 @@ async function handleAuthenticatedMessage(
   }
 
   if (text === "/logout" || text === MENU_LABELS.LOGOUT) {
-    logoutTelegramCitizen(chatId);
+    await clearTelegramAuth(chatId);
     resetTelegramSession(chatId, "IDLE");
     await tgSendMessage(
       chatId,
@@ -1484,7 +1486,7 @@ async function handleCallback(
 
   if (data === "cb:logout") {
     await tgAnswerCallbackQuery(cb.id, "Logged out");
-    logoutTelegramCitizen(chatId);
+    await clearTelegramAuth(chatId);
     resetTelegramSession(chatId, "IDLE");
     await tgSendMessage(
       chatId,
@@ -1811,7 +1813,7 @@ export async function handleTelegramUpdate(
   update: TelegramUpdate,
   options?: HandleTelegramOptions
 ): Promise<void> {
-  if (markUpdateProcessed(update.update_id)) {
+  if (await markUpdateProcessedPersistent(update.update_id)) {
     return;
   }
 
@@ -1824,8 +1826,9 @@ export async function handleTelegramUpdate(
   if (chat.type !== "private") return;
 
   await withChatLock(chat.id, async () => {
-    const citizen = getLoggedInCitizen(chat.id);
+    const citizen = await hydrateTelegramAuth(chat.id);
     try {
+      await hydrateTelegramSession(chat.id);
       const rl = await checkRateLimitAsync(`tg:${from.id}`, 40, 60_000);
       if (!rl.allowed) {
         await tgSendMessage(
@@ -1875,6 +1878,8 @@ export async function handleTelegramUpdate(
           reply_markup: citizen ? MAIN_MENU_KEYBOARD : AUTH_MENU_KEYBOARD,
         }
       ).catch(() => {});
+    } finally {
+      await persistTelegramSession(chat.id);
     }
   });
 }

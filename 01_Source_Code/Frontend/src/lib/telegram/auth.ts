@@ -1,5 +1,10 @@
 import "server-only";
 import { prisma } from "@/lib/db/prisma";
+import {
+  deleteTelegramState,
+  readTelegramStateResult,
+  writeTelegramState,
+} from "./store";
 
 export interface TelegramCitizenIdentity {
   userId: string;
@@ -89,6 +94,36 @@ export function setLoggedInCitizen(
 
 export function logoutTelegramCitizen(chatId: number): void {
   loggedInChats.delete(chatId);
+}
+
+export async function hydrateTelegramAuth(
+  chatId: number
+): Promise<TelegramCitizenIdentity | null> {
+  const res = await readTelegramStateResult<TelegramCitizenIdentity>(
+    `auth:${chatId}`
+  );
+  if (res.status === "hit") {
+    setLoggedInCitizen(chatId, res.value);
+    return res.value;
+  }
+  if (res.status === "miss") {
+    logoutTelegramCitizen(chatId);
+    return null;
+  }
+  return getLoggedInCitizen(chatId);
+}
+
+export async function persistTelegramAuth(
+  chatId: number,
+  identity: TelegramCitizenIdentity
+): Promise<void> {
+  setLoggedInCitizen(chatId, identity);
+  await writeTelegramState(`auth:${chatId}`, identity, AUTH_SESSION_TTL_MS);
+}
+
+export async function clearTelegramAuth(chatId: number): Promise<void> {
+  logoutTelegramCitizen(chatId);
+  await deleteTelegramState(`auth:${chatId}`);
 }
 
 interface GoTrueUserResponse {
