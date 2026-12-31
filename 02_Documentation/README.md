@@ -5,7 +5,11 @@ This folder contains the primary project documentation for **Civitas Lens** (Hac
 ## Contents
 - **`README.md`** (this file) — Quick navigation and summary.
 - **`Project_Overview.pdf`** — Multi-page executive and technical brief with embedded architecture diagram.
-- **`Architecture_Diagram.png`** — High-resolution 4-layer system architecture diagram.
+- **`diagrams/`** — Cleaned high-resolution architecture and design PNG diagrams:
+  - [`NIGHTREIGN_Full_System_Architecture.png`](diagrams/NIGHTREIGN_Full_System_Architecture.png) — Full System Architecture
+  - [`NIGHTREIGN_Pipeline_Flow.png`](diagrams/NIGHTREIGN_Pipeline_Flow.png) — Pipeline Flow
+  - [`NIGHTREIGN_High_Level_Design.png`](diagrams/NIGHTREIGN_High_Level_Design.png) — High-Level Design (HLD)
+  - [`NIGHTREIGN_Low_Level_Design.png`](diagrams/NIGHTREIGN_Low_Level_Design.png) — Low-Level Design (LLD)
 - **`supporting_docs/`** — Deep-dive engineering docs (`features.md`, `tech-implementation.md`, `EXTENSIONS.md`, `IMPLEMENTATION_STATUS.md`, `PITCH_DECK.md`, Rust & ML migration reports, and auth notes).
 
 ## Key Highlights

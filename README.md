@@ -258,7 +258,23 @@ flowchart LR
 | **4. External Services** | Gemini 2.x / Vision AI / Embeddings, Groq Whisper STT, Ollama fallback, TomTom Live Traffic, OSM/Esri + Nominatim, Langfuse v4 OTel, Gmail SMTP, Telegram Bot API |
 | **5. Data, Auth & Storage** | Supabase PostgreSQL 16 + `pgvector` (Prisma ORM 6), Supabase GoTrue Auth, Supabase S3 Storage |
 
-![Civitas Lens System Architecture](02_Documentation/Architecture_Diagram.png)
+### Architecture & Design Diagrams
+
+#### 1. Full System Architecture
+
+![NIGHTREIGN — Full System Architecture](02_Documentation/diagrams/NIGHTREIGN_Full_System_Architecture.png)
+
+#### 2. Pipeline Flow
+
+![NIGHTREIGN — Pipeline Flow](02_Documentation/diagrams/NIGHTREIGN_Pipeline_Flow.png)
+
+#### 3. High-Level Design (HLD)
+
+![NIGHTREIGN — High-Level Design](02_Documentation/diagrams/NIGHTREIGN_High_Level_Design.png)
+
+#### 4. Low-Level Design (LLD)
+
+![NIGHTREIGN — Low-Level Design](02_Documentation/diagrams/NIGHTREIGN_Low_Level_Design.png)
 
 ### Repository Structure
 
@@ -272,7 +288,11 @@ NIGHTREIGN/
 ├── 02_Documentation/
 │   ├── README.md               # Project documentation summary
 │   ├── Project_Overview.pdf    # Multi-page technical & executive overview PDF
-│   ├── Architecture_Diagram.png# High-resolution architecture diagram image
+│   ├── diagrams/               # Cleaned architecture & design PNG diagrams
+│   │   ├── NIGHTREIGN_Full_System_Architecture.png
+│   │   ├── NIGHTREIGN_Pipeline_Flow.png
+│   │   ├── NIGHTREIGN_High_Level_Design.png
+│   │   └── NIGHTREIGN_Low_Level_Design.png
 │   └── supporting_docs/        # Extensions guide, status matrix, ML/Rust reports & auth notes
 ├── 03_Demo/
 │   └── Screenshots/            # Product UI screenshots (citizen & admin views)
@@ -459,7 +479,11 @@ See [`04_Test_Cases/Test_Cases.pdf`](04_Test_Cases/Test_Cases.pdf) for the compl
 - **Project Overview PDF:** [`02_Documentation/Project_Overview.pdf`](02_Documentation/Project_Overview.pdf)
 - **Extensions Guide (01–07 & 4-Role RBAC):** [`02_Documentation/supporting_docs/EXTENSIONS.md`](02_Documentation/supporting_docs/EXTENSIONS.md)
 - **Implementation Status & Benchmarks:** [`02_Documentation/supporting_docs/IMPLEMENTATION_STATUS.md`](02_Documentation/supporting_docs/IMPLEMENTATION_STATUS.md)
-- **Architecture Diagram:** [`02_Documentation/Architecture_Diagram.png`](02_Documentation/Architecture_Diagram.png)
+- **Architecture & Design Diagrams:**
+  - Full System Architecture: [`02_Documentation/diagrams/NIGHTREIGN_Full_System_Architecture.png`](02_Documentation/diagrams/NIGHTREIGN_Full_System_Architecture.png)
+  - Pipeline Flow: [`02_Documentation/diagrams/NIGHTREIGN_Pipeline_Flow.png`](02_Documentation/diagrams/NIGHTREIGN_Pipeline_Flow.png)
+  - High-Level Design (HLD): [`02_Documentation/diagrams/NIGHTREIGN_High_Level_Design.png`](02_Documentation/diagrams/NIGHTREIGN_High_Level_Design.png)
+  - Low-Level Design (LLD): [`02_Documentation/diagrams/NIGHTREIGN_Low_Level_Design.png`](02_Documentation/diagrams/NIGHTREIGN_Low_Level_Design.png)
 - **Demo Screenshots:** [`03_Demo/Screenshots/`](03_Demo/Screenshots/)
 - **Test Cases Report:** [`04_Test_Cases/Test_Cases.pdf`](04_Test_Cases/Test_Cases.pdf)
 - **Presentation Deck:** [`05_Presentation/Project_Presentation.pptx`](05_Presentation/Project_Presentation.pptx)
