@@ -190,6 +190,8 @@ NIGHTREIGN/
 │   │   ├── NIGHTREIGN_High_Level_Design.png
 │   │   └── NIGHTREIGN_Low_Level_Design.png
 │   └── supporting_docs/        # Extensions guide, status matrix, ML/Rust reports & auth notes
+├── 03_Demo/
+│   └── Screenshots/            # 10 live product UI screenshots (public, citizen, officer, admin & superadmin views)
 ├── 04_Test_Cases/
 │   ├── Test_Cases.pdf          # Catalog of all 30 automated test suites & manual QA checks
 │   └── Sample_Test_Data/       # Baseline CSVs & sample V2 policy bundle
@@ -378,6 +380,7 @@ See [`04_Test_Cases/Test_Cases.pdf`](04_Test_Cases/Test_Cases.pdf) for the compl
   - Pipeline Flow: [`02_Documentation/diagrams/NIGHTREIGN_Pipeline_Flow.png`](02_Documentation/diagrams/NIGHTREIGN_Pipeline_Flow.png)
   - High-Level Design (HLD): [`02_Documentation/diagrams/NIGHTREIGN_High_Level_Design.png`](02_Documentation/diagrams/NIGHTREIGN_High_Level_Design.png)
   - Low-Level Design (LLD): [`02_Documentation/diagrams/NIGHTREIGN_Low_Level_Design.png`](02_Documentation/diagrams/NIGHTREIGN_Low_Level_Design.png)
+- **Demo Screenshots:** [`03_Demo/Screenshots/`](03_Demo/Screenshots/)
 - **Test Cases Report:** [`04_Test_Cases/Test_Cases.pdf`](04_Test_Cases/Test_Cases.pdf)
 - **Presentation Deck:** [`05_Presentation/Project_Presentation.pptx`](05_Presentation/Project_Presentation.pptx)
 - **Setup & Env Guides:** [`06_Setup_Instructions/`](06_Setup_Instructions/)
