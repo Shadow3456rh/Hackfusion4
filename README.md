@@ -198,7 +198,7 @@ NIGHTREIGN/
 │   └── Other_Files/            # .env.example, AGENTS.md, and official V2–V4 CSV policy bundles
 ├── 02_Documentation/
 │   ├── README.md               # Project documentation summary
-│   ├── Project_Overview.pdf    # Multi-page technical & executive overview PDF
+│   ├── Project_Overview.    # Multi-page technical & executive overview PDF
 │   ├── diagrams/               # Cleaned architecture & design PNG diagrams
 │   │   ├── NIGHTREIGN_Full_System_Architecture.png
 │   │   ├── NIGHTREIGN_Pipeline_Flow.png
